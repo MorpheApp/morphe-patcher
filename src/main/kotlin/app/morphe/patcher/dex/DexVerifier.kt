@@ -70,7 +70,7 @@ object NoOpDexVerifier : DexVerifier {
  */
 class SdkDexVerifier(
     androidSdkPath: File,
-    buildToolsVersion: String? = null,
+    buildToolsVersion: String? = null
 ) : DexVerifier {
     private val logger = Logger.getLogger(this::class.java.name)
 
@@ -333,7 +333,7 @@ class SdkDexVerifier(
         exec(
             listOf(dexdump.absolutePath, "-d", dexFile.absolutePath),
             toolName = "dexdump",
-            targetName = dexFile.name,
+            targetName = dexFile.name
         )
         logger.fine { "dexdump: ${dexFile.name} OK" }
     }
@@ -350,10 +350,10 @@ class SdkDexVerifier(
                 listOf(
                     d8.absolutePath,
                     "--output", tmpDir.absolutePath,
-                    dexFile.absolutePath,
+                    dexFile.absolutePath
                 ),
                 toolName = "d8",
-                targetName = dexFile.name,
+                targetName = dexFile.name
             )
             logger.fine { "d8: ${dexFile.name} OK" }
         } finally {
@@ -369,7 +369,7 @@ class SdkDexVerifier(
         exec(
             listOf(aapt2.absolutePath, "dump", "badging", apkFile.absolutePath),
             toolName = "aapt2",
-            targetName = apkFile.name,
+            targetName = apkFile.name
         )
         logger.fine { "aapt2: ${apkFile.name} OK" }
     }
@@ -382,7 +382,7 @@ class SdkDexVerifier(
         exec(
             listOf(apksigner.absolutePath, "verify", "--verbose", apkFile.absolutePath),
             toolName = "apksigner",
-            targetName = apkFile.name,
+            targetName = apkFile.name
         )
         logger.fine { "apksigner: ${apkFile.name} OK" }
     }
@@ -395,7 +395,7 @@ class SdkDexVerifier(
         exec(
             listOf(zipalign.absolutePath, "-c", "-v", "4", apkFile.absolutePath),
             toolName = "zipalign",
-            targetName = apkFile.name,
+            targetName = apkFile.name
         )
         logger.fine { "zipalign: ${apkFile.name} OK" }
     }
@@ -464,7 +464,7 @@ class SdkDexVerifier(
             // okhttp references these crypto frameworks even if not available, which can cause false alarms.
             "Lorg/conscrypt/",
             "Lorg/bouncycastle/",
-            "Lorg/openjsse/",
+            "Lorg/openjsse/"
         )
 
         /**
@@ -493,7 +493,7 @@ class SdkDexVerifier(
             methodIndex: Map<String, Set<String>>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             when (ref) {
                 is MethodReference -> validateMethodRef(ref, opcode, callerDesc, callerType, classMap, classSourceMap, methodIndex, cache, errors)
@@ -521,14 +521,14 @@ class SdkDexVerifier(
         // -----------------------------------------------------------------
 
         private val INVOKE_INTERFACE_OPCODES = setOf(
-            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE,
+            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE
         )
 
         private val INVOKE_INSTANCE_OPCODES = setOf(
             Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE,
             Opcode.INVOKE_SUPER, Opcode.INVOKE_SUPER_RANGE,
             Opcode.INVOKE_DIRECT, Opcode.INVOKE_DIRECT_RANGE,
-            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE,
+            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE
         )
 
         private fun validateMethodRef(
@@ -540,7 +540,7 @@ class SdkDexVerifier(
             classSourceMap: Map<String, String>,
             methodIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             val definingClass = ref.definingClass
             if (isFrameworkType(definingClass)) return
@@ -610,7 +610,7 @@ class SdkDexVerifier(
             classSourceMap: Map<String, String>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             val definingClass = ref.definingClass
             if (isFrameworkType(definingClass)) return
@@ -647,7 +647,7 @@ class SdkDexVerifier(
             opcode: Opcode,
             callerDesc: String,
             classMap: Map<String, ClassDef>,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             var typeDesc = ref.type
 
@@ -681,7 +681,7 @@ class SdkDexVerifier(
             methodIndex: Map<String, Set<String>>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             val member = ref.memberReference
             when (ref.methodHandleType) {
@@ -768,7 +768,7 @@ class SdkDexVerifier(
             signature: String,
             classMap: Map<String, ClassDef>,
             methodIndex: Map<String, Set<String>>,
-            cache: HierarchyCache,
+            cache: HierarchyCache
         ): Boolean {
             val bySignature = cache.methods.getOrPut(startType) { HashMap() }
             bySignature[signature]?.let { return it }
@@ -783,7 +783,7 @@ class SdkDexVerifier(
             signature: String,
             classMap: Map<String, ClassDef>,
             fieldIndex: Map<String, Set<String>>,
-            cache: HierarchyCache,
+            cache: HierarchyCache
         ): Boolean {
             val bySignature = cache.fields.getOrPut(startType) { HashMap() }
             bySignature[signature]?.let { return it }
@@ -797,7 +797,7 @@ class SdkDexVerifier(
             candidateSupertype: String,
             subtype: String,
             classMap: Map<String, ClassDef>,
-            cache: HierarchyCache,
+            cache: HierarchyCache
         ): Boolean {
             val bySubtype = cache.supertypes.getOrPut(subtype) { HashMap() }
             bySubtype[candidateSupertype]?.let { return it }
@@ -816,7 +816,7 @@ class SdkDexVerifier(
             startType: String,
             signature: String,
             classMap: Map<String, ClassDef>,
-            methodIndex: Map<String, Set<String>>,
+            methodIndex: Map<String, Set<String>>
         ): Boolean {
             val visited = HashSet<String>()
             val queue = ArrayDeque<String>()
@@ -856,7 +856,7 @@ class SdkDexVerifier(
         private fun isSupertype(
             candidateSupertype: String,
             subtype: String,
-            classMap: Map<String, ClassDef>,
+            classMap: Map<String, ClassDef>
         ): Boolean {
             val visited = HashSet<String>()
             val queue = ArrayDeque<String>()
@@ -893,7 +893,7 @@ class SdkDexVerifier(
             startType: String,
             signature: String,
             classMap: Map<String, ClassDef>,
-            fieldIndex: Map<String, Set<String>>,
+            fieldIndex: Map<String, Set<String>>
         ): Boolean {
             val visited = HashSet<String>()
             val queue = ArrayDeque<String>()

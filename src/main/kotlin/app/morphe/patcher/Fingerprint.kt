@@ -69,7 +69,7 @@ open class Fingerprint private constructor(
     private val declaredParameters: (() -> List<CharSequence>)?,
     val filters: List<InstructionFilter>?,
     val stringFilters: List<StringFilter>?,
-    val custom: ((method: Method, classDef: ClassDef) -> Boolean)?,
+    val custom: ((method: Method, classDef: ClassDef) -> Boolean)?
 ) {
     internal val name: String? = name
     internal val isStatic: Boolean? = isStatic
@@ -153,7 +153,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint,
         constantOrNull(definingClass),
@@ -166,7 +166,7 @@ open class Fingerprint private constructor(
         constantOrNull(parameters),
         filters,
         rawStringFilters(strings),
-        custom,
+        custom
     )
 
     /**
@@ -219,7 +219,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint,
         constantOrNull(definingClass),
@@ -232,7 +232,7 @@ open class Fingerprint private constructor(
         constantOrNull(parameters),
         filters,
         strings.toList(),
-        custom,
+        custom
     )
 
     //
@@ -270,7 +270,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = definingClass,
@@ -283,7 +283,7 @@ open class Fingerprint private constructor(
         declaredParameters = constantOrNull(parameters),
         filters = filters,
         stringFilters = rawStringFilters(strings),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -312,7 +312,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = definingClass,
@@ -325,7 +325,7 @@ open class Fingerprint private constructor(
         declaredParameters = constantOrNull(parameters),
         filters = filters,
         stringFilters = strings.toList(),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -351,7 +351,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = constantOrNull(definingClass),
@@ -364,7 +364,7 @@ open class Fingerprint private constructor(
         declaredParameters = constantOrNull(parameters),
         filters = filters,
         stringFilters = rawStringFilters(strings),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -392,7 +392,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = constantOrNull(definingClass),
@@ -405,7 +405,7 @@ open class Fingerprint private constructor(
         declaredParameters = constantOrNull(parameters),
         filters = filters,
         stringFilters = strings.toList(),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -432,7 +432,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = constantOrNull(definingClass),
@@ -445,7 +445,7 @@ open class Fingerprint private constructor(
         declaredParameters = constantOrNull(parameters),
         filters = filters,
         stringFilters = rawStringFilters(strings),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -474,7 +474,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = constantOrNull(definingClass),
@@ -487,7 +487,7 @@ open class Fingerprint private constructor(
         declaredParameters = constantOrNull(parameters),
         filters = filters,
         stringFilters = strings.toList(),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -513,7 +513,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = constantOrNull(definingClass),
@@ -526,7 +526,7 @@ open class Fingerprint private constructor(
         declaredParameters = constantOrNull(parameters),
         filters = filters,
         stringFilters = rawStringFilters(strings),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -554,7 +554,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = constantOrNull(definingClass),
@@ -567,7 +567,7 @@ open class Fingerprint private constructor(
         declaredParameters = constantOrNull(parameters),
         filters = filters,
         stringFilters = strings.toList(),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -593,7 +593,7 @@ open class Fingerprint private constructor(
         parameters: () -> List<CharSequence>,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = constantOrNull(definingClass),
@@ -606,7 +606,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = rawStringFilters(strings),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -634,7 +634,7 @@ open class Fingerprint private constructor(
         parameters: () -> List<CharSequence>,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = constantOrNull(definingClass),
@@ -647,7 +647,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = strings.toList(),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -687,7 +687,7 @@ open class Fingerprint private constructor(
         parameters: (() -> List<CharSequence>)? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = null,
         declaredDefiningClass = definingClass,
@@ -700,7 +700,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = rawStringFilters(strings),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -742,7 +742,7 @@ open class Fingerprint private constructor(
         parameters: (() -> List<CharSequence>)? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = null,
         declaredDefiningClass = definingClass,
@@ -755,7 +755,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = strings.toList(),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -792,7 +792,7 @@ open class Fingerprint private constructor(
         parameters: (() -> List<CharSequence>)? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = null,
@@ -805,7 +805,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = rawStringFilters(strings),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -844,7 +844,7 @@ open class Fingerprint private constructor(
         parameters: (() -> List<CharSequence>)? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = null,
@@ -857,7 +857,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = strings.toList(),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -890,7 +890,7 @@ open class Fingerprint private constructor(
         parameters: (() -> List<CharSequence>)? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = null,
@@ -903,7 +903,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = rawStringFilters(strings),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -938,7 +938,7 @@ open class Fingerprint private constructor(
         parameters: (() -> List<CharSequence>)? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = null,
@@ -951,7 +951,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = strings.toList(),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -979,7 +979,7 @@ open class Fingerprint private constructor(
         parameters: (() -> List<CharSequence>)? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = null,
@@ -992,7 +992,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = rawStringFilters(strings),
-        custom = custom,
+        custom = custom
     )
 
     /**
@@ -1022,7 +1022,7 @@ open class Fingerprint private constructor(
         parameters: (() -> List<CharSequence>)? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         declaredDefiningClass = null,
@@ -1035,7 +1035,7 @@ open class Fingerprint private constructor(
         declaredParameters = parameters,
         filters = filters,
         stringFilters = strings.toList(),
-        custom = custom,
+        custom = custom
     )
 
     //
@@ -1052,7 +1052,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         classFingerprint = classFingerprint,
         name = name,
@@ -1061,7 +1061,7 @@ open class Fingerprint private constructor(
         parameters = parameters,
         filters = filters,
         strings = strings,
-        custom = custom,
+        custom = custom
     )
 
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -1073,7 +1073,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         definingClass = definingClass,
         name = name,
@@ -1082,7 +1082,7 @@ open class Fingerprint private constructor(
         parameters = parameters,
         filters = filters,
         strings = strings,
-        custom = custom,
+        custom = custom
     )
 
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -1093,7 +1093,7 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         name = name,
         accessFlags = accessFlags,
@@ -1101,7 +1101,7 @@ open class Fingerprint private constructor(
         parameters = parameters,
         filters = filters,
         strings = strings,
-        custom = custom,
+        custom = custom
     )
 
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -1111,14 +1111,14 @@ open class Fingerprint private constructor(
         parameters: List<String>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
-        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null,
+        custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
     ) : this(
         accessFlags = accessFlags,
         returnType = returnType,
         parameters = parameters,
         filters = filters,
         strings = strings,
-        custom = custom,
+        custom = custom
     )
 
     // Holds a reference to all constructed fingerprints so that they can be later cleared.
@@ -1204,7 +1204,7 @@ open class Fingerprint private constructor(
         val interfaces: List<String>?,
         returnType: String?,
         val parameters: List<String>?,
-        accessFlags: Int?,
+        accessFlags: Int?
     ) {
         init {
             require(interfaces == null || interfaces.isNotEmpty()) {
@@ -1236,7 +1236,7 @@ open class Fingerprint private constructor(
             parameters?.size,
             parameters.orEmpty().filterIndexed { index, _ ->
                 parameterTypeComparison[index] == StringComparisonType.EQUALS
-            },
+            }
         )
     }
 
@@ -1246,7 +1246,7 @@ open class Fingerprint private constructor(
         declaredInterfaces?.invoke()?.map { it.toString() },
         declaredReturnType?.invoke()?.toString(),
         declaredParameters?.invoke()?.map { it.toString() },
-        accessFlags,
+        accessFlags
     )
 
     /**
@@ -1257,7 +1257,7 @@ open class Fingerprint private constructor(
         declaredSuperclass,
         declaredInterfaces,
         declaredReturnType,
-        declaredParameters,
+        declaredParameters
     ).all { it == null || it is ConstantValue<*> }
 
     // Values known up front are checked when the fingerprint is declared.
@@ -1368,7 +1368,7 @@ open class Fingerprint private constructor(
 
         fun machAllClassMethods(
             value: PatchClasses.ClassDefWrapper,
-            methods: Iterable<Method> = value.methods,
+            methods: Iterable<Method> = value.methods
         ): Match? {
             if (!patchClasses.canDeclare(value, methodDeclaration)) return null
             val classDef = value.classDef
@@ -1509,7 +1509,7 @@ open class Fingerprint private constructor(
      *         otherwise `null`.
      */
     fun matchOrNull(
-        method: Method,
+        method: Method
     ): Match? {
         checkClassFingerprintMatchesDefiningClass(method.definingClass)
 
@@ -1752,7 +1752,7 @@ open class Fingerprint private constructor(
             classDef,
             method,
             instructionMatches,
-            stringMatches,
+            stringMatches
         )
 
         return _matchOrNull
@@ -1769,7 +1769,7 @@ open class Fingerprint private constructor(
     private fun matchFilters(
         method: Method,
         instructions: List<Instruction>,
-        filters: List<InstructionFilter>,
+        filters: List<InstructionFilter>
     ): List<Match.InstructionMatch>? {
         val lastMethodIndex = instructions.lastIndex
         val lastFilterIndex = filters.lastIndex
@@ -1845,7 +1845,7 @@ open class Fingerprint private constructor(
     private fun matchFiltersRetryingFirstFilter(
         method: Method,
         instructions: List<Instruction>,
-        filters: List<InstructionFilter>,
+        filters: List<InstructionFilter>
     ): List<Match.InstructionMatch>? {
         val lastMethodIndex = instructions.lastIndex
         var instructionMatches : MutableList<Match.InstructionMatch>? = null
@@ -2052,7 +2052,7 @@ open class Fingerprint private constructor(
 
         fun machAllClassMethods(
             value: PatchClasses.ClassDefWrapper,
-            methods: Iterable<Method> = value.methods,
+            methods: Iterable<Method> = value.methods
         ) {
             if (!patchClasses.canDeclare(value, methodDeclaration)) return
             val classDef = value.classDef
@@ -2200,7 +2200,7 @@ open class Fingerprint private constructor(
      */
     private fun InstructionFilter.addIndexConditions(
         patchClasses: PatchClasses,
-        conditions: MutableList<PatchClasses.IndexCondition>,
+        conditions: MutableList<PatchClasses.IndexCondition>
     ): Boolean {
         val conditionsSize = conditions.size
 
@@ -2295,7 +2295,7 @@ open class Fingerprint private constructor(
      * Indexed classes with a string that each filter can match, in the order of the filters.
      */
     private fun stringIndexedClasses(
-        stringFilters: List<StringFilter>,
+        stringFilters: List<StringFilter>
     ): List<List<PatchClasses.ClassDefWrapper>> {
         if (stringFilters.isEmpty()) return emptyList()
 
@@ -2390,7 +2390,7 @@ open class Fingerprint private constructor(
      * @throws PatchException If the fingerprint failed to match.
      */
     fun match(
-        classDef: ClassDef,
+        classDef: ClassDef
     ) = matchOrNull(classDef) ?: throw patchException()
 
     /**
@@ -2402,7 +2402,7 @@ open class Fingerprint private constructor(
      * @throws PatchException If the fingerprint failed to match.
      */
     fun match(
-        method: Method,
+        method: Method
     ) = matchOrNull(method) ?: throw patchException()
 
     /**
@@ -2415,7 +2415,7 @@ open class Fingerprint private constructor(
      */
     fun match(
         method: Method,
-        classDef: ClassDef,
+        classDef: ClassDef
     ) = matchOrNull(method, classDef) ?: throw patchException()
 
     /**
@@ -2426,7 +2426,7 @@ open class Fingerprint private constructor(
      * @throws PatchException If the fingerprint failed to match methods.
      */
     fun matchAll(
-        classDef: ClassDef,
+        classDef: ClassDef
     ) = matchAllOrNull(classDef) ?: throw patchException()
 
     /**
@@ -2777,7 +2777,7 @@ class Match internal constructor(
     originalClassDef: ClassDef,
     originalMethod: Method,
     private val _instructionMatches: List<InstructionMatch>?,
-    private val _stringMatches: List<StringMatch>?,
+    private val _stringMatches: List<StringMatch>?
 ) {
     // The matched class and method are intentionally not stored, and are instead looked up
     // from the classes being patched each time they are accessed. Patches can replace classes and
@@ -2984,7 +2984,7 @@ class Match internal constructor(
 )
 fun parametersStartsWith(
     targetMethodParameters: Iterable<CharSequence>,
-    fingerprintParameters: Iterable<CharSequence>,
+    fingerprintParameters: Iterable<CharSequence>
 ) = parametersMatch(targetMethodParameters, fingerprintParameters)
 
 /**
@@ -3172,7 +3172,7 @@ class FingerprintBuilder {
             parameters = parameters,
             filters = instructionFilters,
             strings = strings,
-            custom = customBlock,
+            custom = customBlock
         )
     }
 }
@@ -3187,5 +3187,5 @@ class FingerprintBuilder {
 )
 @Suppress("DEPRECATION")
 fun fingerprint(
-    block: FingerprintBuilder.() -> Unit,
+    block: FingerprintBuilder.() -> Unit
 ) = FingerprintBuilder().apply(block).build()

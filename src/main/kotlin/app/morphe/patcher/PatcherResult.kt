@@ -12,7 +12,7 @@ import java.io.InputStream
  * @param dexFilesComplete Whether [dexFiles] replaces every dex file of the input,
  *   rather than only those it names.
  * @param storeDexUncompressed Whether the [dexFiles] are stored uncompressed in the patched APK, see
- *   [app.morphe.patcher.apk.storesDexUncompressed].
+ *   [app.morphe.patcher.apk.usesEmbeddedDex].
  * @param retainsV1Signature Whether the patched APK keeps the v1 signature files of the input, see
  *   [app.morphe.patcher.patch.retainOriginalV1Signature].
  * @param retainedV2Signature The v2 signature of the input, which the patched APK hands to the signer to keep,
@@ -27,7 +27,7 @@ class PatcherResult internal constructor(
     internal val storeDexUncompressed: Boolean = false,
     internal val retainsV1Signature: Boolean = false,
     internal val retainedV2Signature: ByteArray? = null,
-    internal val profileEntries: ProfileEntries? = null,
+    internal val profileEntries: ProfileEntries? = null
 ) {
 
     /**
@@ -50,6 +50,6 @@ class PatcherResult internal constructor(
         val resourcesApk: File?,
         val otherResources: File?,
         val doNotCompress: Set<String>,
-        val deleteResources: Set<String>,
+        val deleteResources: Set<String>
     )
 }

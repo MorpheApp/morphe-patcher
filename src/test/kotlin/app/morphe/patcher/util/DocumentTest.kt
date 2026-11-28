@@ -175,14 +175,14 @@ internal object DocumentTest {
     fun `Document saves comments, CDATA sections and empty elements`() {
         val tempFile = File(tempDir, "nodes.xml")
         tempFile.writeText(
-            """<?xml version="1.0" encoding="UTF-8"?><root><!-- a comment --><a><![CDATA[<raw>]]></a><b/></root>""",
+            """<?xml version="1.0" encoding="UTF-8"?><root><!-- a comment --><a><![CDATA[<raw>]]></a><b/></root>"""
         )
 
         Document(tempFile).close()
 
         assertEquals(
             """<?xml version="1.0" encoding="UTF-8"?><root><!-- a comment --><a><![CDATA[<raw>]]></a><b/></root>""",
-            tempFile.readText(),
+            tempFile.readText()
         )
     }
 
@@ -192,7 +192,7 @@ internal object DocumentTest {
         val tempFile = File(tempDir, "AndroidManifest.xml")
         tempFile.writeText(
             """<?xml version="1.0" encoding="UTF-8"?><manifest xmlns:android="$androidNamespace">""" +
-                """<uses-permission android:name="old"/></manifest>""",
+                """<uses-permission android:name="old"/></manifest>"""
         )
 
         Document(tempFile).use { document ->
@@ -204,7 +204,7 @@ internal object DocumentTest {
         assertEquals(
             """<?xml version="1.0" encoding="UTF-8"?><manifest xmlns:android="$androidNamespace">""" +
                 """<uses-permission android:name="new"/></manifest>""",
-            tempFile.readText(),
+            tempFile.readText()
         )
     }
 
@@ -214,7 +214,7 @@ internal object DocumentTest {
         val tempFile = File(tempDir, "undeclared.xml")
         tempFile.writeText(
             """<?xml version="1.0" encoding="UTF-8"?><manifest xmlns:android="$androidNamespace">""" +
-                """<application android:name=".App"/></manifest>""",
+                """<application android:name=".App"/></manifest>"""
         )
 
         Document(tempFile).use { document ->
@@ -229,7 +229,7 @@ internal object DocumentTest {
                 """<application xmlns:android="$androidNamespace" android:name=".App">""" +
                 """<test:child xmlns:test="urn:test"/><test:child xmlns:test="urn:test"/>""" +
                 """</application></manifest>""",
-            tempFile.readText(),
+            tempFile.readText()
         )
     }
 

@@ -9,6 +9,7 @@ import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.Base64
@@ -68,10 +69,12 @@ object PatchBundleSignature {
      * Verifies the signature of [file].
      *
      * @return The Base64 public key of the signer, or null if [file] is not signed.
+     * @throws IOException If [file] is not a whole zip archive, such as a download cut short,
+     * whose signature at the end would otherwise read as missing.
      * @throws SecurityException If [file] is signed, but the signature does not match its content.
      */
     fun verify(file: File): String? = RandomAccessFile(file, "r").use { archive ->
-        val commentOffset = commentOffset(archive) ?: return null
+        val commentOffset = commentOffset(archive) ?: throw IOException("$file is not a whole zip archive")
         val comment = ByteArray((archive.length() - commentOffset).toInt())
             .also { archive.seek(commentOffset); archive.readFully(it) }
             .toString(Charsets.US_ASCII)

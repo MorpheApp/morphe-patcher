@@ -303,8 +303,8 @@ internal object PatchClassesTest {
                 BuilderInstruction21c(
                     Opcode.NEW_INSTANCE,
                     0,
-                    ImmutableTypeReference("Lcom/test/Target;"),
-                ),
+                    ImmutableTypeReference("Lcom/test/Target;")
+                )
             )
         }
         val method = ImmutableMethod(
@@ -315,13 +315,13 @@ internal object PatchClassesTest {
             AccessFlags.PUBLIC.value,
             null,
             null,
-            implementation,
+            implementation
         )
         val classes = PatchClasses(setOf(createClassDef("Lcom/test/Referrer;", listOf(method))))
 
         assertEquals(
             listOf("Lcom/test/Referrer;"),
-            classes.getClassesReferencingType("Lcom/test/Target;")?.map { it.classDef.type },
+            classes.getClassesReferencingType("Lcom/test/Target;")?.map { it.classDef.type }
         )
         assertNull(classes.getClassesReferencingType("Lcom/test/Missing;"))
     }
@@ -339,13 +339,13 @@ internal object PatchClassesTest {
             AccessFlags.PUBLIC.value,
             null,
             null,
-            implementation,
+            implementation
         )
         val classes = PatchClasses(setOf(createClassDef("Lcom/test/LiteralOwner;", listOf(method))))
 
         assertEquals(
             listOf("Lcom/test/LiteralOwner;"),
-            classes.getClassesContainingLiteral(0x7f123456)?.map { it.classDef.type },
+            classes.getClassesContainingLiteral(0x7f123456)?.map { it.classDef.type }
         )
         assertNull(classes.getClassesContainingLiteral(0x7f654321))
     }
@@ -359,8 +359,8 @@ internal object PatchClassesTest {
                 BuilderInstruction21c(
                     Opcode.NEW_INSTANCE,
                     0,
-                    ImmutableTypeReference("Lcom/test/AddedTarget;"),
-                ),
+                    ImmutableTypeReference("Lcom/test/AddedTarget;")
+                )
             )
         }
         val method = ImmutableMethod(
@@ -371,19 +371,19 @@ internal object PatchClassesTest {
             AccessFlags.PUBLIC.value,
             null,
             null,
-            implementation,
+            implementation
         )
 
         patchClasses.addClass(createClassDef("Lcom/test/NewAfterIndex;", listOf(method)))
 
         assertEquals(
             listOf("Lcom/test/NewAfterIndex;"),
-            patchClasses.getClassesContainingLiteral(123)?.map { it.classDef.type },
+            patchClasses.getClassesContainingLiteral(123)?.map { it.classDef.type }
         )
         assertNull(patchClasses.getClassesContainingLiteral(456))
         assertEquals(
             listOf("Lcom/test/NewAfterIndex;"),
-            patchClasses.getClassesReferencingType("Lcom/test/AddedTarget;")?.map { it.classDef.type },
+            patchClasses.getClassesReferencingType("Lcom/test/AddedTarget;")?.map { it.classDef.type }
         )
         assertNull(patchClasses.getClassesReferencingType("Lcom/test/Missing;"))
     }
@@ -400,7 +400,7 @@ internal object PatchClassesTest {
 
         assertEquals(
             listOf("Lcom/test/LateClass;"),
-            patchClasses.getClassesFromOpcodeStringLiteral("lateString")?.map { it.classDef.type },
+            patchClasses.getClassesFromOpcodeStringLiteral("lateString")?.map { it.classDef.type }
         )
         assertTrue(patchClasses.getAllClassesWithStrings().any { it.classDef.type == "Lcom/test/LateClass;" })
     }
@@ -413,14 +413,14 @@ internal object PatchClassesTest {
             "Lcom/test/Class1;",
             listOf(
                 createMethodWithStrings("Lcom/test/Class1;", "method1", listOf("hello", "world")),
-                createMethodWithStrings("Lcom/test/Class1;", "extraMethod", listOf("brandNew")),
+                createMethodWithStrings("Lcom/test/Class1;", "extraMethod", listOf("brandNew"))
             )
         )
         patchClasses.addClass(mergedClass)
 
         assertEquals(
             "Lcom/test/Class1;",
-            patchClasses.getClassesFromOpcodeStringLiteral("brandNew")?.single()?.classDef?.type,
+            patchClasses.getClassesFromOpcodeStringLiteral("brandNew")?.single()?.classDef?.type
         )
         assertTrue(patchClasses.getClassesFromOpcodeStringLiteral("hello")!!.any { it.classDef === mergedClass })
         assertTrue(patchClasses.classByOrNull("Lcom/test/Class1;") === mergedClass)
@@ -433,11 +433,11 @@ internal object PatchClassesTest {
 
         assertEquals(
             listOf("Lcom/test/Class1;"),
-            patchClasses.getClassesContainingLiteral(123)?.map { it.classDef.type },
+            patchClasses.getClassesContainingLiteral(123)?.map { it.classDef.type }
         )
         assertEquals(
             listOf("Lcom/test/Class1;"),
-            patchClasses.getClassesReferencingType("Lcom/test/ChangedTarget;")?.map { it.classDef.type },
+            patchClasses.getClassesReferencingType("Lcom/test/ChangedTarget;")?.map { it.classDef.type }
         )
     }
 
@@ -452,8 +452,8 @@ internal object PatchClassesTest {
                 BuilderInstruction21c(
                     Opcode.NEW_INSTANCE,
                     0,
-                    ImmutableTypeReference(indexedType),
-                ),
+                    ImmutableTypeReference(indexedType)
+                )
             )
         }
         val method = ImmutableMethod(
@@ -464,13 +464,13 @@ internal object PatchClassesTest {
             AccessFlags.PUBLIC.value,
             null,
             null,
-            implementation,
+            implementation
         )
         val classes = PatchClasses(setOf(createClassDef("Lcom/test/CollisionOwner;", listOf(method))))
 
         assertEquals(
             listOf("Lcom/test/CollisionOwner;"),
-            classes.getClassesReferencingType(collidingType)?.map { it.classDef.type },
+            classes.getClassesReferencingType(collidingType)?.map { it.classDef.type }
         )
     }
 
@@ -531,7 +531,7 @@ internal object PatchClassesTest {
             AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
             null,
             null,
-            MutableMethodImplementation(2),
+            MutableMethodImplementation(2)
         ).toMutable().apply { addInstructions(0, smali) }
     )
 
@@ -575,7 +575,7 @@ internal object PatchClassesTest {
             createClassDef(
                 "Lcom/test/Other;",
                 listOf(createMethodWithSmali("Lcom/test/Other;", "other", "return-void"))
-            ),
+            )
         )
         val classes = PatchClasses(if (dexBacked) dexBackedClasses(*classDefs) else classDefs.toSet())
 
@@ -654,12 +654,12 @@ internal object PatchClassesTest {
             -0x3L, -0x1234L, 0x7f010000L, 0x12345678L, 0x7fffL, -0x12345678L,
             0x123456789abcdef0L, 0x4024000000000000L, -0x5L, 0x1235L,
             // Read after the payloads.
-            0x7f020304L,
+            0x7f020304L
         ).forEach { literal ->
             assertEquals(
                 listOf("Lcom/test/Literals;"),
                 classes.getIndexedClassesContainingLiteral(literal).map { it.classDef.type },
-                "Literal $literal",
+                "Literal $literal"
             )
         }
         assertTrue(classes.getIndexedClassesContainingLiteral(0x7f999999).isEmpty())
@@ -702,7 +702,7 @@ internal object PatchClassesTest {
 
         assertEquals(
             listOf("Lcom/test/ZeroWidthArray;"),
-            classes.getIndexedClassesContainingLiteral(0x7f020304).map { it.classDef.type },
+            classes.getIndexedClassesContainingLiteral(0x7f020304).map { it.classDef.type }
         )
     }
 
@@ -714,9 +714,9 @@ internal object PatchClassesTest {
                     "Lcom/test/A;",
                     listOf(
                         createMethodWithSmali("Lcom/test/A;", "a1", "const v0, 0x1234\nreturn-void"),
-                        createMethodWithSmali("Lcom/test/A;", "a2", "return-void"),
+                        createMethodWithSmali("Lcom/test/A;", "a2", "return-void")
                     )
-                ),
+                )
             )
         )
         classes.getClassesByReferenceMap()
@@ -740,12 +740,12 @@ internal object PatchClassesTest {
         assertEquals(
             listOf(wrapper),
             classes.candidateClasses(listOf(classes.getIndexedClassesContainingLiteral(0x9999))).classes,
-            "Lists of classes alone cannot exclude the changed method",
+            "Lists of classes alone cannot exclude the changed method"
         )
 
         val added = ImmutableMethod(
             "Lcom/test/A;", "added", emptyList(), "V", AccessFlags.PUBLIC.value, null, null,
-            MutableMethodImplementation(1),
+            MutableMethodImplementation(1)
         ).toMutable().apply { addInstructions(0, "const v0, 0x9999") }
         mutableClass.methods.add(added)
         assertEquals(listOf<Any>(a2, added), wrapper.changedMethods())
@@ -763,7 +763,7 @@ internal object PatchClassesTest {
                 createClassDef(
                     "Lcom/test/A;",
                     listOf(createMethodWithSmali("Lcom/test/A;", "a", "const v0, 0x1234\nreturn-void"))
-                ),
+                )
             )
         )
         val wrapper = classes.classMap.getValue("Lcom/test/A;")
@@ -791,13 +791,13 @@ internal object PatchClassesTest {
                     "Lcom/test/B;",
                     listOf(
                         createMethodWithSmali("Lcom/test/B;", "b1", "return-void"),
-                        createMethodWithSmali("Lcom/test/B;", "b2", "return-void"),
+                        createMethodWithSmali("Lcom/test/B;", "b2", "return-void")
                     )
                 ),
                 createClassDef(
                     "Lcom/test/C;",
                     listOf(createMethodWithSmali("Lcom/test/C;", "c", "const v0, 0x1234\nreturn-void"))
-                ),
+                )
             )
         )
         fun candidates() = classes.candidateClasses(listOf(classes.getIndexedClassesContainingLiteral(0x1234)))
@@ -829,14 +829,14 @@ internal object PatchClassesTest {
                 createClassDef(
                     "Lcom/test/A;",
                     listOf(createMethodWithSmali("Lcom/test/A;", "a", "return-void"))
-                ),
+                )
             )
         )
         classes.getClassesByReferenceMap()
 
         val wrapper = classes.classMap.getValue("Lcom/test/A;")
         val addedMethod = ImmutableMethod(
-            "Lcom/test/A;", "added", emptyList(), "V", AccessFlags.PUBLIC.value, null, null, null,
+            "Lcom/test/A;", "added", emptyList(), "V", AccessFlags.PUBLIC.value, null, null, null
         ).toMutable()
         wrapper.getMutableClass().methods.add(addedMethod)
 
@@ -928,7 +928,7 @@ internal object PatchClassesTest {
     private fun declaringMethod(type: String, name: String, returnType: String, vararg parameters: String) =
         ImmutableMethod(
             type, name, parameters.map { ImmutableMethodParameter(it, null, null) }, returnType,
-            AccessFlags.PUBLIC.value or AccessFlags.ABSTRACT.value, null, null, null,
+            AccessFlags.PUBLIC.value or AccessFlags.ABSTRACT.value, null, null, null
         )
 
     private fun declaringClasses() = arrayOf(
@@ -937,18 +937,18 @@ internal object PatchClassesTest {
             "Lcom/test/B;",
             listOf(
                 declaringMethod("Lcom/test/B;", "b", "Z", "I", "Lcom/test/Parameter;"),
-                declaringMethod("Lcom/test/B;", "other", "V", "I"),
+                declaringMethod("Lcom/test/B;", "other", "V", "I")
             )
         ),
         createClassDef("Lcom/test/C;", listOf(declaringMethod("Lcom/test/C;", "b", "Lcom/test/R;", "I", "J"))),
-        createClassDef("Lcom/test/Empty;"),
+        createClassDef("Lcom/test/Empty;")
     )
 
     private fun PatchClasses.typesDeclaring(
         name: String? = null,
         returnType: String? = null,
         parameterCount: Int? = null,
-        vararg parameterTypes: String,
+        vararg parameterTypes: String
     ): List<String>? {
         val declaration = PatchClasses.MethodDeclaration(name, returnType, parameterCount, parameterTypes.toList())
         val declaring = classesDeclaring(declaration) ?: return null
@@ -975,11 +975,11 @@ internal object PatchClassesTest {
         assertEquals(listOf("Lcom/test/B;", "Lcom/test/C;"), classes.typesDeclaring(parameterCount = 2))
         assertEquals(
             listOf("Lcom/test/B;"),
-            classes.typesDeclaring(parameterCount = 2, parameterTypes = arrayOf("Lcom/test/Parameter;")),
+            classes.typesDeclaring(parameterCount = 2, parameterTypes = arrayOf("Lcom/test/Parameter;"))
         )
         assertEquals(
             listOf("Lcom/test/C;"),
-            classes.typesDeclaring(parameterCount = 2, parameterTypes = arrayOf("I", "J")),
+            classes.typesDeclaring(parameterCount = 2, parameterTypes = arrayOf("I", "J"))
         )
         // The name is of a method, and the return type of another.
         assertEquals(emptyList(), classes.typesDeclaring(name = "other", returnType = "Z"))

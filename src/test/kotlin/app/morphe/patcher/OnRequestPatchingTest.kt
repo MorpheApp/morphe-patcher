@@ -89,7 +89,7 @@ internal class OnRequestPatchingTest {
     fun `an older bundle gets every resource decoded up front for every bundle`() {
         val result = patch(
             patch.builtFor(PatcherBehavior.ON_REQUEST_RESOURCE_DECODING.since.toString(), "New patches"),
-            resourcePatch("Old") { execute { } }.builtFor("1.15.1", "Old patches"),
+            resourcePatch("Old") { execute { } }.builtFor("1.15.1", "Old patches")
         )
 
         assertTrue(layoutDecoded!!)

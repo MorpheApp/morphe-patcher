@@ -505,6 +505,10 @@ public final class app/morphe/patcher/PatcherTask : java/lang/Enum {
 	public static fun values ()[Lapp/morphe/patcher/PatcherTask;
 }
 
+public final class app/morphe/patcher/PatcherVersionKt {
+	public static final fun getCurrentPatcherVersion ()Ljava/lang/String;
+}
+
 public final class app/morphe/patcher/StringComparisonType : java/lang/Enum {
 	public static final field CONTAINS Lapp/morphe/patcher/StringComparisonType;
 	public static final field ENDS_WITH Lapp/morphe/patcher/StringComparisonType;
@@ -868,6 +872,9 @@ public final class app/morphe/patcher/patch/AppTarget : java/lang/Comparable {
 	public final fun getVersionCodes ()Ljava/util/Map;
 	public fun hashCode ()I
 	public final fun isExperimental ()Z
+	public final fun supports (Ljava/lang/String;)Z
+	public final fun supports (Ljava/lang/String;Ljava/lang/Long;)Z
+	public static synthetic fun supports$default (Lapp/morphe/patcher/patch/AppTarget;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Z
 	public fun toString ()Ljava/lang/String;
 }
 

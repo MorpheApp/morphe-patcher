@@ -86,7 +86,7 @@ internal class WriteApkTest {
 
     private class Config(
         val keepArchitectures: Set<CpuArchitecture> = emptySet(),
-        val progress: PatcherProgress? = null,
+        val progress: PatcherProgress? = null
     )
 
     // region Scenarios
@@ -196,7 +196,7 @@ internal class WriteApkTest {
                         delete("assets/recreate.txt")
                         get("assets/recreate.txt").writeText("recreated ".repeat(40))
                     }
-                },
+                }
             )
         }
 
@@ -260,7 +260,7 @@ internal class WriteApkTest {
                             mutableClassDefBy("La;")
                         }
                     }
-                },
+                }
             )
         }
         val (applied, written) = patchBothWays(input, Config(), patches)
@@ -276,7 +276,7 @@ internal class WriteApkTest {
     @ParameterizedTest
     @ValueSource(strings = ["resource", "bytecode"])
     fun `a patch that retains the v2 signature keeps the v2 signature of the input beside a v3 signature`(
-        patchType: String,
+        patchType: String
     ) {
         val original = ApkSigner.newPrivateKeyCertificatePair("Original", Date(System.currentTimeMillis() + 86_400_000))
         val unsigned = inputApk {
@@ -302,7 +302,7 @@ internal class WriteApkTest {
                             mutableClassDefBy("La;")
                         }
                     }
-                },
+                }
             )
         }
         val (applied, written) = patchBothWays(input, Config(), patches)
@@ -312,20 +312,20 @@ internal class WriteApkTest {
             assertContentEquals(
                 originalV2Signature,
                 ApkSigningBlock.valueOf(apk, ApkSigningBlock.RETAINED_V2_SIGNATURE_ID),
-                "${apk.name} hands the v2 signature of the input to the signer",
+                "${apk.name} hands the v2 signature of the input to the signer"
             )
             val signingMessages = messagesLoggedBy(ApkSigner::class.java.name) { assertSigns(apk) }
             assertTrue("Signing APK (preserving v2 signature)" in signingMessages, "$signingMessages")
             assertTrue(
                 signingMessages.any { "installs only on Android 9" in it },
-                "warns about Android 8: $signingMessages",
+                "warns about Android 8: $signingMessages"
             )
 
             val entries = signingBlockEntriesOf(apk)
             assertEquals(
                 listOf(ApkSignatureScheme.V2.id, ApkSignatureScheme.V3.id, ApkSigningBlock.PADDING_ID),
                 entries.map { it.id },
-                apk.name,
+                apk.name
             )
             assertContentEquals(originalV2Signature, entries.first().value, apk.name)
             // Android 9 and later verify the v3 signature of the new key, while Android 8 verifies the original
@@ -345,7 +345,7 @@ internal class WriteApkTest {
                         retainOriginalV2Signature()
                         mutableClassDefBy("La;")
                     }
-                },
+                }
             )
         }
 
@@ -361,7 +361,7 @@ internal class WriteApkTest {
             assertEquals(
                 listOf(ApkSignatureScheme.V2.id, ApkSigningBlock.PADDING_ID),
                 signingBlockEntriesOf(apk).map { it.id },
-                apk.name,
+                apk.name
             )
             assertTrue(ApkUtils.verifiedSigningCertificates(apk, 26)!!.isNotEmpty(), "Android 8 installs ${apk.name}")
         }
@@ -437,7 +437,7 @@ internal class WriteApkTest {
                 add("assets/delete.txt", "delete ".repeat(50))
                 add("assets/kept.txt", "kept ".repeat(50))
                 add("classes.dex", dexOf("La;"))
-            },
+            }
         )
         assertTrue(generalPurposeFlags(input).getValue("assets/kept.txt").first and 8 != 0, "precondition")
         val patches: () -> Set<Patch> = {
@@ -482,7 +482,7 @@ internal class WriteApkTest {
             setOf(
                 bytecodePatch("Change a class") { execute { mutableClassDefBy("La;") } },
                 resourcePatch("Add a file") { execute { get("assets/added.txt").writeText("added ".repeat(100)) } }
-                    .builtFor(ON_REQUEST),
+                    .builtFor(ON_REQUEST)
             )
         }
         val config = Config()
@@ -517,7 +517,7 @@ internal class WriteApkTest {
             archive,
             false,
             timings,
-            overlap = false,
+            overlap = false
         ).close()
 
         assertTrue(closed, "the stream is closed")
@@ -543,7 +543,7 @@ internal class WriteApkTest {
             archive,
             false,
             timings,
-            overlap,
+            overlap
         ).use { dexFiles -> assertFails { dexFiles.await() } }
 
         assertTrue(generateSequence(failure) { it.cause }.any { it.message == "unreadable" }, failure.toString())
@@ -606,8 +606,8 @@ internal class WriteApkTest {
                 input,
                 tempDir.resolve(name),
                 keepArchitectures = config.keepArchitectures,
-                progress = config.progress,
-            ),
+                progress = config.progress
+            )
         ).also { patcher ->
             patcher += patches
             runBlocking { patcher().toList() }.forEach { assertNull(it.exception, it.exception?.stackTraceToString()) }
@@ -730,8 +730,8 @@ internal class WriteApkTest {
         ApkSigSigner.Builder(
             listOf(
                 ApkSigSigner.SignerConfig.Builder("ORIGINAL", KeyConfig.Jca(signer.privateKey), listOf(signer.certificate))
-                    .build(),
-            ),
+                    .build()
+            )
         ).setInputApk(apk).setOutputApk(output).setMinSdkVersion(21)
             .setV1SigningEnabled(true).setV2SigningEnabled(false).setV3SigningEnabled(false)
             .build().sign()
@@ -743,8 +743,8 @@ internal class WriteApkTest {
         ApkSigSigner.Builder(
             listOf(
                 ApkSigSigner.SignerConfig.Builder("ORIGINAL", KeyConfig.Jca(signer.privateKey), listOf(signer.certificate))
-                    .build(),
-            ),
+                    .build()
+            )
         ).setInputApk(apk).setOutputApk(output).setMinSdkVersion(26)
             .setV1SigningEnabled(false).setV2SigningEnabled(true).setV3SigningEnabled(false)
             .build().sign()
@@ -772,7 +772,7 @@ internal class WriteApkTest {
                                 compressedSize = contents.size.toLong()
                                 crc = CRC32().apply { update(contents) }.value
                             }
-                        },
+                        }
                     )
                     stream.write(contents)
                     stream.closeEntry()
@@ -797,7 +797,7 @@ internal class WriteApkTest {
             val header = CentralDirectoryHeader(
                 name,
                 u16(offset + 10),
-                localHeader + 30L + u16(localHeader + 26) + u16(localHeader + 28),
+                localHeader + 30L + u16(localHeader + 26) + u16(localHeader + 28)
             )
             offset += 46 + nameLength + u16(offset + 30) + u16(offset + 32)
             header

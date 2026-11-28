@@ -79,11 +79,11 @@ internal object PatcherTest {
                     every { bytecodeEnabled } returns false
                     every { validate } returns false
                     every { initializeTemporaryFilesDirectories() } just runs
-                },
+                }
             )
             setPrivateField(
                 "logger",
-                Logger.getAnonymousLogger(),
+                Logger.getAnonymousLogger()
             )
 
             every { context.bytecodeContext.patchClasses } returns mockk(relaxed = true)
@@ -125,12 +125,12 @@ internal object PatcherTest {
                         execute { executed += "2" }
                         finalize { executed += "-2" }
                     },
-                    bytecodePatch(default = true)  { execute { executed += "3" } },
+                    bytecodePatch(default = true)  { execute { executed += "3" } }
                 )
 
                 execute { executed += "4" }
                 finalize { executed += "-1" }
-            },
+            }
         )
 
         assert(executed.isEmpty())
@@ -140,7 +140,7 @@ internal object PatcherTest {
         assertEquals(
             listOf("1", "2", "3", "4", "-1", "-2"),
             executed,
-            "Expected patches to be executed in correct order.",
+            "Expected patches to be executed in correct order."
         )
     }
 
@@ -166,7 +166,7 @@ internal object PatcherTest {
                 bytecodePatch(default = true)  {
                     execute { throw PatchException("1") }
                     finalize { executed += "-2" }
-                },
+                }
             )
 
             execute { executed += "2" }
@@ -182,7 +182,7 @@ internal object PatcherTest {
                 bytecodePatch(default = true)  {
                     execute { executed += "1" }
                     finalize { executed += "-2" }
-                },
+                }
             )
 
             execute { throw PatchException("2") }
@@ -196,7 +196,7 @@ internal object PatcherTest {
                 bytecodePatch(default = true)  {
                     execute { executed += "1" }
                     finalize { throw PatchException("-2") }
-                },
+                }
             )
 
             execute { executed += "2" }
@@ -212,7 +212,7 @@ internal object PatcherTest {
                 bytecodePatch(default = true)  {
                     execute { executed += "1" }
                     finalize { executed += "-2" }
-                },
+                }
             )
 
             execute { executed += "2" }
@@ -235,7 +235,7 @@ internal object PatcherTest {
                             frame.className.startsWith("$patcherClassName$") ||
                             frame.className.startsWith("kotlinx.") ||
                             frame.className.startsWith("org.junit."),
-                        "Expected no frames below the patch, but found: $frame",
+                        "Expected no frames below the patch, but found: $frame"
                     )
                 }
             }
@@ -245,7 +245,7 @@ internal object PatcherTest {
             assertTrue(stackTrace.isNotEmpty(), "Expected the frames of the patch to be kept.")
             assertTrue(
                 stackTrace.any { it.className == Patch::class.java.name && it.methodName == method },
-                "Expected the call into the patch to be kept.",
+                "Expected the call into the patch to be kept."
             )
         }
 
@@ -318,7 +318,7 @@ internal object PatcherTest {
                             AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
                             null,
                             null,
-                            null,
+                            null
                         )
                     )
                 ),
@@ -339,7 +339,7 @@ internal object PatcherTest {
                             0,
                             null,
                             null,
-                            null,
+                            null
                         ),
                         ImmutableMethod(
                             "Lclass2;",
@@ -349,7 +349,7 @@ internal object PatcherTest {
                             0,
                             null,
                             null,
-                            null,
+                            null
                         )
                     )
                 )
@@ -409,14 +409,14 @@ internal object PatcherTest {
                 { assertNotNull(fingerprint3.originalClassDefOrNull) },
                 { assertNotNull(fingerprint9.originalMethodOrNull) },
                 { assertNotNull(fingerprint11.originalMethodOrNull) },
-                { assertNotNull(fingerprint13.originalMethodOrNull) },
+                { assertNotNull(fingerprint13.originalMethodOrNull) }
             )
 
             assertAll(
                 "Expected fingerprints to not match.",
                 { assertNull(fingerprint10.originalMethodOrNull) },
                 { assertNull(fingerprint12.originalMethodOrNull) },
-                { assertNull(fingerprint14.originalMethodOrNull) },
+                { assertNull(fingerprint14.originalMethodOrNull) }
             )
 
             assertAll(
@@ -455,17 +455,17 @@ internal object PatcherTest {
     @CsvSource(
         "custom,false", "custom,true", "any-custom,false", "any-custom,true",
         "any,false", "any,true", "nested-any,false", "nested-any,true",
-        "any-not-indexed,false", "any-not-indexed,true", "bundled,false", "bundled,true",
+        "any-not-indexed,false", "any-not-indexed,true", "bundled,false", "bundled,true"
     )
     fun `instruction indexes only filter fingerprints with bundled filters`(kind: String, matchAll: Boolean) {
         val method = ImmutableMethod(
             "Lcandidate;", "value", emptyList(), "V", AccessFlags.PUBLIC.value,
-            null, null, MutableMethodImplementation(1),
+            null, null, MutableMethodImplementation(1)
         ).toMutable().apply {
             addInstructions(0, "const/4 v0, 0x0\nreturn-void")
         }
         val classDef = ImmutableClassDef(
-            "Lcandidate;", 0, null, null, null, null, null, listOf(method),
+            "Lcandidate;", 0, null, null, null, null, null, listOf(method)
         )
         every { patcher.context.bytecodeContext.patchClasses } returns PatchClasses(setOf(classDef))
 
@@ -482,7 +482,7 @@ internal object PatcherTest {
         var visitedMethods = 0
         val fingerprint = Fingerprint(
             filters = listOf(firstFilter, literal(1)),
-            custom = { _, _ -> visitedMethods++; true },
+            custom = { _, _ -> visitedMethods++; true }
         )
 
         with(patcher.context.bytecodeContext) {
@@ -498,7 +498,7 @@ internal object PatcherTest {
         fun classWithMethod(type: String, string: String?): ImmutableClassDef {
             val method = ImmutableMethod(
                 type, "value", emptyList(), "V", AccessFlags.PUBLIC.value,
-                null, null, MutableMethodImplementation(1),
+                null, null, MutableMethodImplementation(1)
             ).toMutable().apply {
                 addInstructions(0, if (string == null) "return-void" else "const-string v0, \"$string\"\nreturn-void")
             }
@@ -510,15 +510,15 @@ internal object PatcherTest {
                 classWithMethod("Lcom/app/c;", null),
                 // Has the string, but is outside the defining class prefix.
                 classWithMethod("Lcom/other/b;", "indexed"),
-                classWithMethod("Lcom/app/a;", "indexed"),
-            ),
+                classWithMethod("Lcom/app/a;", "indexed")
+            )
         )
 
         val visitedClasses = mutableListOf<String>()
         val fingerprint = Fingerprint(
             definingClass = "Lcom/app/",
             strings = listOf("indexed"),
-            custom = { _, classDef -> visitedClasses += classDef.type; true },
+            custom = { _, classDef -> visitedClasses += classDef.type; true }
         )
 
         with(patcher.context.bytecodeContext) {
@@ -534,7 +534,7 @@ internal object PatcherTest {
         fun classWithMethod(type: String, name: String): ImmutableClassDef {
             val method = ImmutableMethod(
                 type, name, emptyList(), "V", AccessFlags.PUBLIC.value,
-                null, null, MutableMethodImplementation(1),
+                null, null, MutableMethodImplementation(1)
             ).toMutable().apply {
                 addInstructions(0, "const/4 v0, 0x5\nreturn-void")
             }
@@ -550,14 +550,14 @@ internal object PatcherTest {
 
         val fingerprint = Fingerprint(
             name = "target",
-            filters = listOf(literal(5)),
+            filters = listOf(literal(5))
         )
 
         with(patcher.context.bytecodeContext) {
             val matches = if (matchAll) fingerprint.matchAll() else listOf(fingerprint.match())
             assertEquals(
                 if (matchAll) listOf("Ltarget;", "Lmutable;") else listOf("Ltarget;"),
-                matches.map { it.originalClassDef.type },
+                matches.map { it.originalClassDef.type }
             )
         }
     }
@@ -581,7 +581,7 @@ internal object PatcherTest {
                     AccessFlags.PUBLIC.value,
                     null,
                     null,
-                    MutableMethodImplementation(1),
+                    MutableMethodImplementation(1)
                 ).toMutable().apply {
                     addInstructions(
                         0,
@@ -615,7 +615,7 @@ internal object PatcherTest {
                             AccessFlags.PUBLIC.value,
                             null,
                             null,
-                            MutableMethodImplementation(1),
+                            MutableMethodImplementation(1)
                         ).toMutable().apply {
                             addInstructions(
                                 0,
@@ -645,7 +645,7 @@ internal object PatcherTest {
                             AccessFlags.PUBLIC.value,
                             null,
                             null,
-                            MutableMethodImplementation(1),
+                            MutableMethodImplementation(1)
                         ).toMutable().apply {
                             addInstructions(
                                 0,
@@ -677,7 +677,7 @@ internal object PatcherTest {
                             AccessFlags.PUBLIC.value,
                             null,
                             null,
-                            MutableMethodImplementation(1),
+                            MutableMethodImplementation(1)
                         ).toMutable().apply {
                             addInstructions(
                                 0,
@@ -707,7 +707,7 @@ internal object PatcherTest {
                             AccessFlags.PUBLIC.value,
                             null,
                             null,
-                            MutableMethodImplementation(1),
+                            MutableMethodImplementation(1)
                         ).toMutable().apply {
                             addInstructions(
                                 0,
@@ -727,25 +727,25 @@ internal object PatcherTest {
         with(patcher.context.bytecodeContext) {
             val cachedLiteralFingerprint = Fingerprint(
                 returnType = "Ljava/lang/String;",
-                filters = listOf(literal(0)),
+                filters = listOf(literal(0))
             )
             cachedLiteralFingerprint.match(patchClasses.classBy("Lclass2;"))
             assertEquals(
                 listOf("Lclass1;", "Lclass2;", "Lclass3;", "Lclass4;", "Lclass5;"),
                 cachedLiteralFingerprint.matchAll().map { it.originalClassDef.type },
-                "matchAll must start a new search instead of consuming a cached single match",
+                "matchAll must start a new search instead of consuming a cached single match"
             )
 
             assertNull(
                 Fingerprint(filters = listOf(literal(1))).matchAllOrNull(),
-                "An empty literal candidate set must produce no match",
+                "An empty literal candidate set must produce no match"
             )
             assertEquals(
                 listOf("Lclass1;", "Lclass2;", "Lclass3;", "Lclass4;", "Lclass5;"),
                 Fingerprint(
-                    filters = listOf(anyInstruction(literal(1), literal(0))),
+                    filters = listOf(anyInstruction(literal(1), literal(0)))
                 ).matchAll().map { it.originalClassDef.type },
-                "AnyInstruction must match the classes of any of its filters",
+                "AnyInstruction must match the classes of any of its filters"
             )
 
             class ProxyFilterCounter(val filter: InstructionFilter) : InstructionFilter {
@@ -777,7 +777,7 @@ internal object PatcherTest {
             assertEquals(
                 listOf(
                     "Lclass1;",
-                    "Lclass2;",
+                    "Lclass2;"
                 ),
                 fingerprint1
                     .matchAll()
@@ -798,7 +798,7 @@ internal object PatcherTest {
             assertEquals(
                 listOf(
                     "Lclass1;",
-                    "Lclass2;", // to "method1",
+                    "Lclass2;", // to "method1"
                 ),
                 fingerprint1
                     .matchAll()
@@ -825,14 +825,14 @@ internal object PatcherTest {
             val fingerprint2 = Fingerprint(
                 filters = listOf(
                     proxyFilter,
-                    string("string_example"),
+                    string("string_example")
                 )
             )
 
             assertEquals(
                 listOf(
                     "Lclass1;",
-                    "Lclass2;",
+                    "Lclass2;"
                 ),
                 fingerprint2
                     .matchAll()
@@ -856,7 +856,7 @@ internal object PatcherTest {
                 listOf(
                     "Lclass1;",
                     "Lclass2;",
-                    "Lclass3;",
+                    "Lclass3;"
                 ),
                 fingerprint3
                     .matchAll()
@@ -934,7 +934,7 @@ internal object PatcherTest {
                             AccessFlags.PUBLIC.value,
                             null,
                             null,
-                            MutableMethodImplementation(1),
+                            MutableMethodImplementation(1)
                         ).toMutable().apply {
                             addInstructions(
                                 0,
@@ -959,7 +959,7 @@ internal object PatcherTest {
                         strings = listOf(
                             "string_example_2",
                             "string_example_1",
-                            "string_example_3",
+                            "string_example_3"
                         )
                     )
 
@@ -989,7 +989,7 @@ internal object PatcherTest {
             0,
             null,
             null,
-            null,
+            null
         )
 
         val instruction1 = ImmutableInstruction21c(
@@ -1287,7 +1287,7 @@ internal object PatcherTest {
                 "[Landroid/view/ViewGroup;",
                 "Landroid/view/ViewGroup;",
                 "Z",
-                "C",
+                "C"
             )
             var parametersFiler = listOf(
                 "L",
@@ -1297,7 +1297,7 @@ internal object PatcherTest {
                 "[Landroid/view/ViewGroup;",
                 "Landroid/view/ViewGroup;",
                 "Z",
-                "C",
+                "C"
             )
 
             assertTrue(
@@ -1314,7 +1314,7 @@ internal object PatcherTest {
                 "[Landroid/view/ViewGroup;",
                 "Landroid/view/ViewGroup;",
                 "Z",
-                "I",
+                "I"
             )
 
             assertFalse(
@@ -1338,7 +1338,7 @@ internal object PatcherTest {
     fun `MatchFirst only matches the first method instruction`() {
         val method = ImmutableMethod(
             "Lcandidate;", "value", emptyList(), "V", AccessFlags.PUBLIC.value,
-            null, null, MutableMethodImplementation(3),
+            null, null, MutableMethodImplementation(3)
         ).toMutable().apply {
             addInstructions(
                 0,
@@ -1352,7 +1352,7 @@ internal object PatcherTest {
             )
         }
         val classDef = ImmutableClassDef(
-            "Lcandidate;", 0, null, null, null, null, null, listOf(method),
+            "Lcandidate;", 0, null, null, null, null, null, listOf(method)
         )
         every { patcher.context.bytecodeContext.patchClasses } returns PatchClasses(setOf(classDef))
 
@@ -1376,7 +1376,7 @@ internal object PatcherTest {
                 Fingerprint(
                     filters = listOf(
                         literal(0, location = InstructionLocation.MatchFirst()),
-                        literal(1, location = InstructionLocation.MatchAfterImmediately()),
+                        literal(1, location = InstructionLocation.MatchAfterImmediately())
                     )
                 ).matchOrNull()
             )
@@ -1415,12 +1415,12 @@ internal object PatcherTest {
     private fun mockCandidateMethod(smali: String) {
         val method = ImmutableMethod(
             "Lcandidate;", "value", emptyList(), "V", AccessFlags.PUBLIC.value,
-            null, null, MutableMethodImplementation(3),
+            null, null, MutableMethodImplementation(3)
         ).toMutable().apply {
             addInstructions(0, smali)
         }
         val classDef = ImmutableClassDef(
-            "Lcandidate;", 0, null, null, null, null, null, listOf(method),
+            "Lcandidate;", 0, null, null, null, null, null, listOf(method)
         )
         every { patcher.context.bytecodeContext.patchClasses } returns PatchClasses(setOf(classDef))
     }
@@ -1453,7 +1453,7 @@ internal object PatcherTest {
                 listOf(3, 6),
                 matchIndexes(
                     literal(0, location = InstructionLocation.MatchAfterLast()),
-                    literal(0, location = InstructionLocation.MatchAfterLast()),
+                    literal(0, location = InstructionLocation.MatchAfterLast())
                 )
             )
 
@@ -1463,14 +1463,14 @@ internal object PatcherTest {
                 listOf(3, 4),
                 matchIndexes(
                     literal(0, location = InstructionLocation.MatchAfterLast()),
-                    literal(1, location = InstructionLocation.MatchAfterImmediately()),
+                    literal(1, location = InstructionLocation.MatchAfterImmediately())
                 )
             )
             assertEquals(
                 listOf(3, 4),
                 matchIndexes(
                     literal(0, location = InstructionLocation.MatchAfterLast()),
-                    literal(1),
+                    literal(1)
                 )
             )
 
@@ -1480,7 +1480,7 @@ internal object PatcherTest {
                 matchIndexes(
                     opcode(Opcode.NOP),
                     literal(0, location = InstructionLocation.MatchAfterLast()),
-                    literal(1, location = InstructionLocation.MatchAfterImmediately()),
+                    literal(1, location = InstructionLocation.MatchAfterImmediately())
                 )
             )
 
@@ -1489,26 +1489,26 @@ internal object PatcherTest {
                 assertNull(
                     matchIndexes(
                         literal(0, location = InstructionLocation.MatchAfterLast()),
-                        literal(0, location = InstructionLocation.MatchAfterLast()),
+                        literal(0, location = InstructionLocation.MatchAfterLast())
                     )
                 )
                 assertNull(
                     matchIndexes(
                         literal(0, location = InstructionLocation.MatchAfterLast()),
-                        literal(1, location = InstructionLocation.MatchAfterImmediately()),
+                        literal(1, location = InstructionLocation.MatchAfterImmediately())
                     )
                 )
                 assertNull(
                     matchIndexes(
                         literal(0, location = InstructionLocation.MatchAfterLast()),
-                        literal(1),
+                        literal(1)
                     )
                 )
                 assertNull(
                     matchIndexes(
                         opcode(Opcode.NOP),
                         literal(0, location = InstructionLocation.MatchAfterLast()),
-                        literal(1, location = InstructionLocation.MatchAfterImmediately()),
+                        literal(1, location = InstructionLocation.MatchAfterImmediately())
                     )
                 )
             }
@@ -1525,7 +1525,7 @@ internal object PatcherTest {
                 listOf(3, 2),
                 matchIndexes(
                     opcode(Opcode.CONST_4),
-                    opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeImmediately()),
+                    opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeImmediately())
                 )
             )
 
@@ -1533,7 +1533,7 @@ internal object PatcherTest {
             assertNull(
                 matchIndexes(
                     literal(0, location = InstructionLocation.MatchFirst()),
-                    literal(0, location = InstructionLocation.MatchBeforeImmediately()),
+                    literal(0, location = InstructionLocation.MatchBeforeImmediately())
                 )
             )
 
@@ -1573,7 +1573,7 @@ internal object PatcherTest {
                 listOf(6, 4),
                 matchIndexes(
                     literal(0, location = InstructionLocation.MatchAfterLast()),
-                    literal(1, location = InstructionLocation.MatchBeforeAnywhere()),
+                    literal(1, location = InstructionLocation.MatchBeforeAnywhere())
                 )
             )
 
@@ -1587,7 +1587,7 @@ internal object PatcherTest {
                 listOf(3, 2),
                 matchIndexes(
                     opcode(Opcode.CONST_4),
-                    opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeAnywhere()),
+                    opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeAnywhere())
                 )
             )
 
@@ -1612,7 +1612,7 @@ internal object PatcherTest {
                 matchIndexes(
                     literal(2),
                     literal(0, location = InstructionLocation.MatchBeforeFirst()),
-                    literal(1, location = InstructionLocation.MatchAfterImmediately()),
+                    literal(1, location = InstructionLocation.MatchAfterImmediately())
                 )
             )
 
@@ -1623,7 +1623,7 @@ internal object PatcherTest {
                 matchIndexes(
                     literal(2),
                     literal(0, location = InstructionLocation.MatchBeforeFirst()),
-                    opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeImmediately()),
+                    opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeImmediately())
                 )
             )
             withFirstFilterRetriedOnly {
@@ -1632,7 +1632,7 @@ internal object PatcherTest {
                     matchIndexes(
                         literal(2),
                         literal(0, location = InstructionLocation.MatchBeforeFirst()),
-                        opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeImmediately()),
+                        opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeImmediately())
                     )
                 )
             }
@@ -1647,7 +1647,7 @@ internal object PatcherTest {
                 listOf(3, 2),
                 matchIndexes(
                     opcode(Opcode.CONST_4),
-                    opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeFirst()),
+                    opcode(Opcode.NOP, location = InstructionLocation.MatchBeforeFirst())
                 )
             )
 
@@ -1655,7 +1655,7 @@ internal object PatcherTest {
                 listOf(6, 1),
                 matchIndexes(
                     literal(0, location = InstructionLocation.MatchAfterLast()),
-                    literal(1, location = InstructionLocation.MatchBeforeFirst()),
+                    literal(1, location = InstructionLocation.MatchBeforeFirst())
                 )
             )
 
@@ -1674,7 +1674,7 @@ internal object PatcherTest {
                 listOf(6, 4),
                 matchIndexes(
                     literal(0, location = InstructionLocation.MatchAfterLast()),
-                    literal(1, location = InstructionLocation.MatchBeforeWithin(5)),
+                    literal(1, location = InstructionLocation.MatchBeforeWithin(5))
                 )
             )
             assertEquals(
@@ -1682,7 +1682,7 @@ internal object PatcherTest {
                 matchIndexes(
                     opcode(Opcode.NOP),
                     literal(1, location = InstructionLocation.MatchBeforeImmediately()),
-                    literal(0, location = InstructionLocation.MatchAfterLast()),
+                    literal(0, location = InstructionLocation.MatchAfterLast())
                 )
             )
 
@@ -1692,7 +1692,7 @@ internal object PatcherTest {
                 matchIndexes(
                     literal(2),
                     literal(1, location = InstructionLocation.MatchBeforeImmediately()),
-                    literal(2, location = InstructionLocation.MatchAfterImmediately()),
+                    literal(2, location = InstructionLocation.MatchAfterImmediately())
                 )
             )
         }
@@ -1716,7 +1716,7 @@ internal object PatcherTest {
         val filters = arrayOf(
             literal(2.0),
             opcode(Opcode.INVOKE_STATIC),
-            opcode(Opcode.MOVE_RESULT_OBJECT, InstructionLocation.MatchAfterImmediately()),
+            opcode(Opcode.MOVE_RESULT_OBJECT, InstructionLocation.MatchAfterImmediately())
         )
 
         with(patcher.context.bytecodeContext) {
@@ -1750,7 +1750,7 @@ internal object PatcherTest {
         val filters = arrayOf(
             literal(1),
             literal(2, location = InstructionLocation.MatchAfterWithin(3)),
-            literal(3, location = InstructionLocation.MatchAfterImmediately()),
+            literal(3, location = InstructionLocation.MatchAfterImmediately())
         )
 
         with(patcher.context.bytecodeContext) {
@@ -1778,7 +1778,7 @@ internal object PatcherTest {
         val filters = arrayOf(
             literal(1),
             literal(2, location = InstructionLocation.MatchBeforeAnywhere()),
-            literal(3),
+            literal(3)
         )
 
         with(patcher.context.bytecodeContext) {
@@ -1822,10 +1822,10 @@ internal object PatcherTest {
     @Test
     fun `fingerprints match the superclass and interfaces of the class`() {
         fun method(definingClass: String) = ImmutableMethod(
-            definingClass, "run", emptyList(), "V", AccessFlags.PUBLIC.value, null, null, null,
+            definingClass, "run", emptyList(), "V", AccessFlags.PUBLIC.value, null, null, null
         )
         fun classDef(type: String, superclass: String?, interfaces: List<String>?) = ImmutableClassDef(
-            type, AccessFlags.PUBLIC.value, superclass, interfaces, null, null, null, listOf(method(type)),
+            type, AccessFlags.PUBLIC.value, superclass, interfaces, null, null, null, listOf(method(type))
         )
 
         val baseClass = classDef("Lbase;", "Ljava/lang/Object;", null)
@@ -1859,7 +1859,7 @@ internal object PatcherTest {
                 Fingerprint(
                     superclass = "Lbase;",
                     interfaces = listOf("Lcom/test/A;"),
-                    custom = { _, classDef -> classDef.interfaces.size == 1 },
+                    custom = { _, classDef -> classDef.interfaces.size == 1 }
                 ).match().originalClassDef.type
             )
 
@@ -1888,26 +1888,26 @@ internal object PatcherTest {
                 AccessFlags.PUBLIC.value,
                 null,
                 null,
-                null,
+                null
             )
         fun classDef(type: String, superclass: String?, interfaces: List<String>?, vararg methods: Method) =
             ImmutableClassDef(
-                type, AccessFlags.PUBLIC.value, superclass, interfaces, null, null, null, methods.toList(),
+                type, AccessFlags.PUBLIC.value, superclass, interfaces, null, null, null, methods.toList()
             )
 
         val propertiesClass = classDef(
             "Lproperties;", "Ljava/lang/Object;", null,
-            method("Lproperties;", "toString", "Ljava/lang/String;", emptyList()),
+            method("Lproperties;", "toString", "Ljava/lang/String;", emptyList())
         )
         val factoryClass = classDef(
             "Lfactory;", "Ljava/lang/Object;", listOf("Lproperties;"),
             method("Lfactory;", "create", "Lproperties;", listOf("I", "I")),
             method("Lfactory;", "other", "Lproperties;", listOf("I")),
-            method("Lfactory;", "take", "V", listOf("Lproperties;", "I")),
+            method("Lfactory;", "take", "V", listOf("Lproperties;", "I"))
         )
         val subClass = classDef(
             "Lsub;", "Lproperties;", null,
-            method("Lsub;", "run", "V", emptyList()),
+            method("Lsub;", "run", "V", emptyList())
         )
         every { patcher.context.bytecodeContext.patchClasses } returns
                 PatchClasses(setOf(propertiesClass, factoryClass, subClass))
@@ -1922,50 +1922,50 @@ internal object PatcherTest {
                 "Lfactory;->create",
                 Fingerprint(
                     returnType = { toStringFingerprint.originalClassDef.type },
-                    parameters = listOf("I", "I"),
-                ).matchedMethod(),
+                    parameters = listOf("I", "I")
+                ).matchedMethod()
             )
             assertEquals(
                 "Lfactory;->create",
                 Fingerprint(
                     returnType = { toStringFingerprint.originalClassDef },
-                    parameters = listOf("I", "I"),
-                ).matchedMethod(),
+                    parameters = listOf("I", "I")
+                ).matchedMethod()
             )
             assertEquals(
                 "Lfactory;->create",
                 Fingerprint(
                     returnType = { toStringFingerprint.originalClassDef.type },
-                    parameters = { listOf("I", "I") },
-                ).matchedMethod(),
+                    parameters = { listOf("I", "I") }
+                ).matchedMethod()
             )
             assertEquals(
                 "Lfactory;->take",
-                Fingerprint(parameters = { listOf(toStringFingerprint.originalClassDef, "I") }).matchedMethod(),
+                Fingerprint(parameters = { listOf(toStringFingerprint.originalClassDef, "I") }).matchedMethod()
             )
             assertEquals(
                 "Lfactory;->take",
                 Fingerprint(
                     definingClass = { factoryClassFingerprint.originalClassDef },
                     returnType = { "V" },
-                    parameters = { listOf(toStringFingerprint.originalClassDef, "I") },
-                ).matchedMethod(),
+                    parameters = { listOf(toStringFingerprint.originalClassDef, "I") }
+                ).matchedMethod()
             )
             assertEquals(
                 "Lproperties;->toString",
                 Fingerprint(
                     definingClass = { toStringFingerprint.originalClassDef },
-                    returnType = "Ljava/lang/String;",
-                ).matchedMethod(),
+                    returnType = "Ljava/lang/String;"
+                ).matchedMethod()
             )
             assertEquals(
                 "Lsub;->run",
-                Fingerprint(superclass = { toStringFingerprint.originalClassDef }).matchedMethod(),
+                Fingerprint(superclass = { toStringFingerprint.originalClassDef }).matchedMethod()
             )
             assertEquals(
                 setOf("create", "other", "take"),
                 Fingerprint(interfaces = { listOf(toStringFingerprint.originalClassDef) })
-                    .matchAll().map { it.originalMethod.name }.toSet(),
+                    .matchAll().map { it.originalMethod.name }.toSet()
             )
 
             // A lambda that uses a fingerprint that does not match fails to match.
@@ -2052,11 +2052,11 @@ internal object PatcherTest {
             dexBackedClasses(
                 "Lclass1;" to listOf(
                     dexBackedMethod("Lclass1;", "method1", "const-string v0, \"shared\"\nreturn-void"),
-                    dexBackedMethod("Lclass1;", "method2", "const-string v0, \"unique\"\nreturn-void"),
+                    dexBackedMethod("Lclass1;", "method2", "const-string v0, \"unique\"\nreturn-void")
                 ),
                 "Lclass2;" to listOf(
-                    dexBackedMethod("Lclass2;", "method3", "const-string v0, \"shared\"\nreturn-void"),
-                ),
+                    dexBackedMethod("Lclass2;", "method3", "const-string v0, \"shared\"\nreturn-void")
+                )
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2137,8 +2137,8 @@ internal object PatcherTest {
             dexBackedClasses(
                 "Lclass1;" to listOf(
                     dexBackedMethod("Lclass1;", "methodWithEmptyString", "const-string v0, \"\"\nreturn-void"),
-                    dexBackedMethod("Lclass1;", "methodWithText", "const-string v0, \"text\"\nreturn-void"),
-                ),
+                    dexBackedMethod("Lclass1;", "methodWithText", "const-string v0, \"text\"\nreturn-void")
+                )
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2157,11 +2157,11 @@ internal object PatcherTest {
         val patchClasses = PatchClasses(
             dexBackedClasses(
                 "Lclass1;" to listOf(
-                    dexBackedMethod("Lclass1;", "method1", "const-string v0, \"slow\"\nreturn-void"),
+                    dexBackedMethod("Lclass1;", "method1", "const-string v0, \"slow\"\nreturn-void")
                 ),
                 "Lclass2;" to listOf(
-                    dexBackedMethod("Lclass2;", "method2", "const-string v0, \"fast\"\nreturn-void"),
-                ),
+                    dexBackedMethod("Lclass2;", "method2", "const-string v0, \"fast\"\nreturn-void")
+                )
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2184,7 +2184,7 @@ internal object PatcherTest {
                     custom = { _, _ ->
                         Thread.sleep(60)
                         true
-                    },
+                    }
                 )
 
                 // Not logged without validation.
@@ -2217,7 +2217,7 @@ internal object PatcherTest {
     private fun dexBackedMethod(definingClass: String, name: String, smali: String) = ImmutableMethod.of(
         ImmutableMethod(
             definingClass, name, emptyList(), "V", AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
-            null, null, MutableMethodImplementation(2),
+            null, null, MutableMethodImplementation(2)
         ).toMutable().apply { addInstructions(0, smali) }
     )
 
@@ -2244,16 +2244,16 @@ internal object PatcherTest {
                 "Lclass1;" to listOf(
                     dexBackedMethod(
                         "Lclass1;", "method1",
-                        "const v0, 0x5678\ninvoke-static { }, Lclass9;->calledMethod()V\nreturn-void",
-                    ),
+                        "const v0, 0x5678\ninvoke-static { }, Lclass9;->calledMethod()V\nreturn-void"
+                    )
                 ),
                 "Lclass2;" to listOf(
                     dexBackedMethod("Lclass2;", "method2", "return-void"),
-                    dexBackedMethod("Lclass2;", "method3", "return-void"),
+                    dexBackedMethod("Lclass2;", "method3", "return-void")
                 ),
                 "Lclass3;" to listOf(
-                    dexBackedMethod("Lclass3;", "method4", "invoke-static { }, Lclass9;->calledMethod()V\nreturn-void"),
-                ),
+                    dexBackedMethod("Lclass3;", "method4", "invoke-static { }, Lclass9;->calledMethod()V\nreturn-void")
+                )
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2267,7 +2267,7 @@ internal object PatcherTest {
             assertEquals(
                 listOf("Lclass1;->method1", "Lclass3;->method4"),
                 Fingerprint(filters = listOf(methodCall(name = "calledMethod"))).matchedMethods(),
-                "Method calls are found by the method name",
+                "Method calls are found by the method name"
             )
 
             // Matching mutable methods must not create the mutable implementation of methods that cannot match.
@@ -2281,17 +2281,17 @@ internal object PatcherTest {
             assertEquals(
                 listOf("Lclass1;->method1", "Lclass2;->method3"),
                 Fingerprint(filters = listOf(literal(0x5678))).matchedMethods(),
-                "Instructions added to a mutable class must match",
+                "Instructions added to a mutable class must match"
             )
             assertEquals(
                 "Lclass2;->method3",
                 Fingerprint(name = "method3", filters = listOf(literal(0x5678))).matchOrNull()?.let {
                     it.originalClassDef.type + "->" + it.originalMethod.name
-                },
+                }
             )
             assertTrue(
                 mutableClass2.methods.first { it.name == "method2" }.let { !it.isImplementationCreated },
-                "Unchanged methods are matched with the instructions of the source method",
+                "Unchanged methods are matched with the instructions of the source method"
             )
         }
     }
@@ -2302,7 +2302,7 @@ internal object PatcherTest {
             dexBackedClasses(
                 "Lclass1;" to listOf(dexBackedMethod("Lclass1;", "method1", "const-string v0, \"prefix_value\"\nreturn-void")),
                 "Lclass2;" to listOf(dexBackedMethod("Lclass2;", "method2", "const-string v0, \"other\"\nreturn-void")),
-                "Lclass3;" to listOf(dexBackedMethod("Lclass3;", "method3", "const-string v0, \"prefix_other\"\nreturn-void")),
+                "Lclass3;" to listOf(dexBackedMethod("Lclass3;", "method3", "const-string v0, \"prefix_other\"\nreturn-void"))
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2311,7 +2311,7 @@ internal object PatcherTest {
             var visitedMethods = 0
             val fingerprint = Fingerprint(
                 filters = listOf(string("prefix_", StringComparisonType.STARTS_WITH)),
-                custom = { _, _ -> visitedMethods++; true },
+                custom = { _, _ -> visitedMethods++; true }
             )
             assertEquals(listOf("Lclass1;", "Lclass3;"), fingerprint.matchAll().map { it.originalClassDef.type })
             assertEquals(2, visitedMethods)
@@ -2334,7 +2334,7 @@ internal object PatcherTest {
             dexBackedClasses(
                 "Lclass1;" to listOf(dexBackedMethod("Lclass1;", "method1", "const-string v0, \"first\"\nreturn-void")),
                 "Lclass2;" to listOf(dexBackedMethod("Lclass2;", "method2", "return-void")),
-                "Lclass3;" to listOf(dexBackedMethod("Lclass3;", "method3", "return-void")),
+                "Lclass3;" to listOf(dexBackedMethod("Lclass3;", "method3", "return-void"))
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2343,7 +2343,7 @@ internal object PatcherTest {
             var visitedMethods = 0
             fun fingerprint(vararg strings: String) = Fingerprint(
                 strings = strings.toList(),
-                custom = { _, _ -> visitedMethods++; true },
+                custom = { _, _ -> visitedMethods++; true }
             )
 
             assertNull(fingerprint("first", "second").matchOrNull())
@@ -2359,11 +2359,11 @@ internal object PatcherTest {
             assertEquals(2, visitedMethods)
             assertEquals(
                 listOf("Lclass3;"),
-                fingerprint("first", "second").matchAll().map { it.originalClassDef.type },
+                fingerprint("first", "second").matchAll().map { it.originalClassDef.type }
             )
             assertEquals(
                 listOf("Lclass1;", "Lclass3;"),
-                fingerprint("first").matchAll().map { it.originalClassDef.type },
+                fingerprint("first").matchAll().map { it.originalClassDef.type }
             )
         }
     }
@@ -2372,7 +2372,7 @@ internal object PatcherTest {
     fun `fingerprints do not match classes that were replaced`() {
         fun classWithString(methodName: String, string: String) = ImmutableClassDef(
             "Lclass1;", 0, null, null, null, null, null,
-            listOf(dexBackedMethod("Lclass1;", methodName, "const-string v0, \"$string\"\nreturn-void")),
+            listOf(dexBackedMethod("Lclass1;", methodName, "const-string v0, \"$string\"\nreturn-void"))
         )
         val patchClasses = PatchClasses(setOf(classWithString("old", "replaced")))
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2408,7 +2408,7 @@ internal object PatcherTest {
                     dexBackedMethod("Lclass2;", "method2", "invoke-static { }, Lclass9;->calledMethod()V\nreturn-void")
                 ),
                 "Lclass3;" to listOf(dexBackedMethod("Lclass3;", "method3", "const v0, 0x5678\nreturn-void")),
-                "Lclass4;" to listOf(dexBackedMethod("Lclass4;", "method4", "return-void")),
+                "Lclass4;" to listOf(dexBackedMethod("Lclass4;", "method4", "return-void"))
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2425,7 +2425,7 @@ internal object PatcherTest {
                 listOf("Lclass1;", "Lclass2;", "Lclass3;"),
                 fingerprint(
                     anyInstruction(string("first"), methodCall(name = "calledMethod"), literal(0x5678))
-                ).matchedClasses(),
+                ).matchedClasses()
             )
             assertEquals(3, visitedMethods)
 
@@ -2433,8 +2433,8 @@ internal object PatcherTest {
                 listOf("Lclass1;", "Lclass2;"),
                 fingerprint(
                     anyInstruction(string("first"), methodCall(name = "calledMethod")),
-                    opcode(Opcode.RETURN_VOID),
-                ).matchedClasses(),
+                    opcode(Opcode.RETURN_VOID)
+                ).matchedClasses()
             )
             assertEquals(2, visitedMethods)
 
@@ -2442,7 +2442,7 @@ internal object PatcherTest {
                 listOf("Lclass1;", "Lclass3;"),
                 fingerprint(
                     anyInstruction(string("fir", StringComparisonType.STARTS_WITH), literal(0x5678))
-                ).matchedClasses(),
+                ).matchedClasses()
             )
             assertEquals(2, visitedMethods)
 
@@ -2465,10 +2465,10 @@ internal object PatcherTest {
                         "Lclass2;",
                         "method2",
                         "invoke-static { v0, v1 }, Lclass9;->call(Lcom/test/ParameterType;I)Lcom/test/ReturnType;\n" +
-                            "return-void",
+                            "return-void"
                     )
                 ),
-                "Lclass3;" to listOf(dexBackedMethod("Lclass3;", "method3", "return-void")),
+                "Lclass3;" to listOf(dexBackedMethod("Lclass3;", "method3", "return-void"))
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2487,7 +2487,7 @@ internal object PatcherTest {
             assertEquals(1, visitedMethods)
             assertEquals(
                 listOf("Lclass2;"),
-                matchedClasses(methodCall(parameters = listOf("Lcom/test/ParameterType;", "I"))),
+                matchedClasses(methodCall(parameters = listOf("Lcom/test/ParameterType;", "I")))
             )
             assertEquals(1, visitedMethods)
             assertNull(matchedClasses(fieldAccess(type = "Lcom/test/Missing;")))
@@ -2504,7 +2504,7 @@ internal object PatcherTest {
         val patchClasses = PatchClasses(
             dexBackedClasses(
                 "Lclass1;" to listOf(dexBackedMethod("Lclass1;", "method1", "const-string v0, \"prefix_value\"\nreturn-void")),
-                "Lclass2;" to listOf(dexBackedMethod("Lclass2;", "method2", "const-string v0, \"value\"\nreturn-void")),
+                "Lclass2;" to listOf(dexBackedMethod("Lclass2;", "method2", "const-string v0, \"value\"\nreturn-void"))
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2521,7 +2521,7 @@ internal object PatcherTest {
                     StringComparisonType.STARTS_WITH,
                     Fingerprint(strings = listOf(string("prefix_", StringComparisonType.STARTS_WITH)))
                         .stringFilters!!.single().comparison,
-                    "declared string filters keep their comparison",
+                    "declared string filters keep their comparison"
                 )
             }
         }
@@ -2553,7 +2553,7 @@ internal object PatcherTest {
                             return-void
                         """.trimIndent(),
                     )
-                ),
+                )
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2563,7 +2563,7 @@ internal object PatcherTest {
                 strings = listOf(
                     string("_suffix", StringComparisonType.ENDS_WITH),
                     string("exact"),
-                    string("prefix_", StringComparisonType.STARTS_WITH),
+                    string("prefix_", StringComparisonType.STARTS_WITH)
                 )
             )
             val match = fingerprint.match()
@@ -2577,7 +2577,7 @@ internal object PatcherTest {
                 val rawFingerprint = Fingerprint(strings = listOf("_suffix", "exact"))
                 assertEquals(
                     listOf("Lclass1;", "Lclass2;"),
-                    rawFingerprint.matchAll().map { it.originalClassDef.type }.sorted(),
+                    rawFingerprint.matchAll().map { it.originalClassDef.type }.sorted()
                 )
             }
 
@@ -2601,7 +2601,7 @@ internal object PatcherTest {
                             return-void
                         """.trimIndent(),
                     )
-                ),
+                )
             )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
@@ -2635,7 +2635,7 @@ internal object PatcherTest {
                             0,
                             null,
                             null,
-                            null,
+                            null
                         )
                     )
                 )
@@ -2672,9 +2672,9 @@ internal object PatcherTest {
                             invoke-interface {v1, v0}, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
                             return-void
                         """.trimIndent(),
-                    ),
-                ),
-            ),
+                    )
+                )
+            )
         )
         every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
 
@@ -2685,9 +2685,9 @@ internal object PatcherTest {
                     fieldAccess(type = "Ljava/lang/Object;"),
                     methodCall(
                         returnType = "Ljava/lang/Object;",
-                        parameters = listOf("Ljava/lang/Object;"),
-                    ),
-                ),
+                        parameters = listOf("Ljava/lang/Object;")
+                    )
+                )
             )
             val match = fingerprint.matchOrNull()
             assertNotNull(match)

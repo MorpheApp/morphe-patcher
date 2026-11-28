@@ -31,7 +31,7 @@ object InstructionExtensions {
      */
     fun MutableMethodImplementation.addInstructions(
         index: Int,
-        instructions: List<BuilderInstruction>,
+        instructions: List<BuilderInstruction>
     ) = instructions.asReversed().forEach { addInstruction(index, it) }
 
     /**
@@ -51,7 +51,7 @@ object InstructionExtensions {
      */
     fun MutableMethodImplementation.removeInstructions(
         index: Int,
-        count: Int,
+        count: Int
     ) = repeat(count) {
         removeInstruction(index)
     }
@@ -72,7 +72,7 @@ object InstructionExtensions {
      */
     fun MutableMethodImplementation.replaceInstructions(
         index: Int,
-        instructions: List<BuilderInstruction>,
+        instructions: List<BuilderInstruction>
     ) {
         // Remove the instructions at the given index.
         removeInstructions(index, instructions.size)
@@ -89,7 +89,7 @@ object InstructionExtensions {
      */
     fun MutableMethod.addInstruction(
         index: Int,
-        instruction: BuilderInstruction,
+        instruction: BuilderInstruction
     ) = implementation!!.addInstruction(index, instruction)
 
     /**
@@ -107,7 +107,7 @@ object InstructionExtensions {
      */
     fun MutableMethod.addInstruction(
         index: Int,
-        smaliInstructions: String,
+        smaliInstructions: String
     ) = implementation!!.addInstruction(index, smaliInstructions.toInstruction(this))
 
     /**
@@ -125,7 +125,7 @@ object InstructionExtensions {
      */
     fun MutableMethod.addInstructions(
         index: Int,
-        instructions: List<BuilderInstruction>,
+        instructions: List<BuilderInstruction>
     ) = implementation!!.addInstructions(index, instructions)
 
     /**
@@ -142,7 +142,7 @@ object InstructionExtensions {
      */
     fun MutableMethod.addInstructions(
         index: Int,
-        smaliInstructions: String,
+        smaliInstructions: String
     ) = implementation!!.addInstructions(index, smaliInstructions.toInstructions(this))
 
     /**
@@ -164,7 +164,7 @@ object InstructionExtensions {
     fun MutableMethod.addInstructionsWithLabels(
         index: Int,
         smaliInstructions: String,
-        vararg externalLabels: ExternalLabel,
+        vararg externalLabels: ExternalLabel
     ) {
         // Resolve the external label indices before any instructions are added.
         val externalLabelIndices = externalLabels.map { externalLabelIndex(it) }
@@ -183,7 +183,7 @@ object InstructionExtensions {
         // Add the compiled list of instructions to the method.
         addInstructions(
             index,
-            compiledInstructions.subList(0, compiledInstructions.size - externalLabels.size),
+            compiledInstructions.subList(0, compiledInstructions.size - externalLabels.size)
         )
 
         val addedCount = compiledInstructions.size - externalLabels.size
@@ -200,7 +200,7 @@ object InstructionExtensions {
                     fun makeNewLabel(finalIndex: Int) {
                         fun replaceOffset(
                             i: BuilderOffsetInstruction,
-                            label: Label,
+                            label: Label
                         ): BuilderOffsetInstruction {
                             return when (i) {
                                 is BuilderInstruction10t -> BuilderInstruction10t(i.opcode, label)
@@ -211,12 +211,12 @@ object InstructionExtensions {
                                         i.opcode,
                                         i.registerA,
                                         i.registerB,
-                                        label,
+                                        label
                                     )
                                 is BuilderInstruction30t -> BuilderInstruction30t(i.opcode, label)
                                 is BuilderInstruction31t -> BuilderInstruction31t(i.opcode, i.registerA, label)
                                 else -> throw IllegalStateException(
-                                    "A non-offset instruction was given, this should never happen!",
+                                    "A non-offset instruction was given, this should never happen!"
                                 )
                             }
                         }
@@ -278,7 +278,7 @@ object InstructionExtensions {
             throw PatchException(
                 "External label instruction not found in method implementation: $label. " +
                     "Make sure it's an instruction from the mutable method implementation, " +
-                    "or use an instruction index or instruction match instead.",
+                    "or use an instruction index or instruction match instead."
             )
         }
 
@@ -300,7 +300,7 @@ object InstructionExtensions {
      */
     fun MutableMethod.removeInstructions(
         index: Int,
-        count: Int,
+        count: Int
     ) = implementation!!.removeInstructions(index, count)
 
     /**
@@ -318,7 +318,7 @@ object InstructionExtensions {
      */
     fun MutableMethod.replaceInstruction(
         index: Int,
-        instruction: BuilderInstruction,
+        instruction: BuilderInstruction
     ) = implementation!!.replaceInstruction(index, instruction)
 
     /**
@@ -329,7 +329,7 @@ object InstructionExtensions {
      */
     fun MutableMethod.replaceInstruction(
         index: Int,
-        smaliInstruction: String,
+        smaliInstruction: String
     ) = implementation!!.replaceInstruction(index, smaliInstruction.toInstruction(this))
 
     /**
@@ -340,7 +340,7 @@ object InstructionExtensions {
      */
     fun MutableMethod.replaceInstructions(
         index: Int,
-        instructions: List<BuilderInstruction>,
+        instructions: List<BuilderInstruction>
     ) = implementation!!.replaceInstructions(index, instructions)
 
     /**
@@ -351,7 +351,7 @@ object InstructionExtensions {
      */
     fun MutableMethod.replaceInstructions(
         index: Int,
-        smaliInstructions: String,
+        smaliInstructions: String
     ) = implementation!!.replaceInstructions(index, smaliInstructions.toInstructions(this))
 
     /**

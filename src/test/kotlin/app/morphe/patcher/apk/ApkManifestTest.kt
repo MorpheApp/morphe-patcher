@@ -70,7 +70,7 @@ internal class ApkManifestTest {
         val bundle = zip(
             "bundle.xapk",
             "config.xxhdpi.apk" to apk(manifest(split = "config.xxhdpi")).readBytes(),
-            "com.example.apk" to labeledApk().readBytes(),
+            "com.example.apk" to labeledApk().readBytes()
         )
 
         val manifest = ApkManifest.of(bundle, resolveLabel = true)
@@ -130,7 +130,7 @@ internal class ApkManifestTest {
         return zip(
             "app-${System.nanoTime()}.apk",
             "AndroidManifest.xml" to manifest.bytes,
-            TableBlock.FILE_NAME to table.bytes,
+            TableBlock.FILE_NAME to table.bytes
         )
     }
 

@@ -44,7 +44,7 @@ internal class SplitArchiveTest {
     fun `the base goes by its conventional name`() {
         val base = withArchive(
             "split_config.en.apk" to module(MANIFEST to manifest(split = "config.en")),
-            "base.apk" to module(MANIFEST to manifest(split = null)),
+            "base.apk" to module(MANIFEST to manifest(split = null))
         ) { SplitArchive.baseModule(it)?.name }
 
         assertEquals("base.apk", base)
@@ -54,7 +54,7 @@ internal class SplitArchiveTest {
     fun `past the conventional names the base goes by its manifest`() {
         val base = withArchive(
             "config.xxhdpi.apk" to module(MANIFEST to manifest(split = "config.xxhdpi")),
-            "com.example.app.apk" to module(MANIFEST to manifest(split = null)),
+            "com.example.app.apk" to module(MANIFEST to manifest(split = null))
         ) { SplitArchive.baseModule(it)?.name }
 
         assertEquals("com.example.app.apk", base)
@@ -70,7 +70,7 @@ internal class SplitArchiveTest {
         val modules = withArchive(
             "base.apk" to module(MANIFEST to manifest(split = null)),
             "res/raw/helper.apk" to byteArrayOf(0),
-            "..\\evil.apk" to byteArrayOf(0),
+            "..\\evil.apk" to byteArrayOf(0)
         ) { zip -> SplitArchive.modules(zip).map { it.name }.toList() }
 
         assertEquals(listOf("base.apk"), modules)

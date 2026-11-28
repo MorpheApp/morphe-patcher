@@ -35,7 +35,7 @@ class ApkManifest internal constructor(
     val versionCode: Long,
     val minSdkVersion: Int?,
     val label: String?,
-    val formFactor: FormFactor,
+    val formFactor: FormFactor
 ) {
     companion object {
         // android:versionCodeMajor, absent from the public constants of ARSCLib.
@@ -64,7 +64,7 @@ class ApkManifest internal constructor(
                 minSdkVersion = manifest.minSdkVersion,
                 label = manifest.applicationLabelString
                     ?: if (resolveLabel) manifest.resourceLabel(module::resources) else null,
-                formFactor = ApkFormFactor.of(manifest),
+                formFactor = ApkFormFactor.of(manifest)
             )
         }
 

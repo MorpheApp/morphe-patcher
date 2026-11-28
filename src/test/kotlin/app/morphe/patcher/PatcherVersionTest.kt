@@ -26,7 +26,7 @@ internal class PatcherVersionTest {
             "2.0.0-alpha",
             "2.0.0-alpha.1",
             "2.0.0-beta",
-            "2.0.0",
+            "2.0.0"
         ).map(::version)
 
         assertEquals(ordered, ordered.shuffled().sorted())

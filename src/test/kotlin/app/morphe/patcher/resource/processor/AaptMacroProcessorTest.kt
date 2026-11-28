@@ -43,13 +43,13 @@ internal object AaptMacroProcessorTest {
         val resultText = sourceFile.readText(Charsets.UTF_8)
         assertTrue(
             resultText.contains($$"@drawable/$test_icon__0"),
-            "Expected drawable reference, got: $resultText",
+            "Expected drawable reference, got: $resultText"
         )
 
         // Verify the aapt:attr element was removed from the source
         assertFalse(
             resultText.contains("aapt:attr"),
-            "Expected aapt:attr to be removed from source, got: $resultText",
+            "Expected aapt:attr to be removed from source, got: $resultText"
         )
 
         // Verify comment is preserved
@@ -96,7 +96,7 @@ internal object AaptMacroProcessorTest {
         // Two extracted files should have been created
         assertTrue(
             addedResources.size >= 2,
-            "Expected at least 2 extracted files, got ${addedResources.size}",
+            "Expected at least 2 extracted files, got ${addedResources.size}"
         )
 
         val resultText = sourceFile.readText(Charsets.UTF_8)
@@ -106,7 +106,7 @@ internal object AaptMacroProcessorTest {
         // Verify all aapt:attr elements were removed from the source
         assertFalse(
             resultText.contains("aapt:attr"),
-            "Expected all aapt:attr elements to be removed from source, got: $resultText",
+            "Expected all aapt:attr elements to be removed from source, got: $resultText"
         )
     }
 
@@ -157,7 +157,7 @@ internal object AaptMacroProcessorTest {
         val modified = (valuesFiles + drawable).toMutableSet()
         AaptMacroProcessor(
             get = { path -> resDir.resolve(path.removePrefix("res/")).also { it.parentFile.mkdirs() } },
-            modifiedResResources = modified,
+            modifiedResResources = modified
         ).process()
 
         valuesFiles.zip(valuesBytes).forEach { (file, bytes) ->
@@ -200,7 +200,7 @@ internal object AaptMacroProcessorTest {
         val eAcuteUtf8 = byteArrayOf(0xC3.toByte(), 0xA9.toByte())
         assertTrue(
             containsSubArray(bytes, eAcuteUtf8),
-            "Expected UTF-8 bytes C3 A9 for é in extracted file, bytes: ${bytes.hex()}",
+            "Expected UTF-8 bytes C3 A9 for é in extracted file, bytes: ${bytes.hex()}"
         )
     }
 
@@ -228,11 +228,11 @@ internal object AaptMacroProcessorTest {
 
         assertTrue(
             containsSubArray(bytes, arrowUtf8),
-            "Expected UTF-8 bytes E2 86 90 for U+2190, bytes: ${bytes.hex()}",
+            "Expected UTF-8 bytes E2 86 90 for U+2190, bytes: ${bytes.hex()}"
         )
         assertFalse(
             containsSubArray(bytes, corruptedArrow),
-            "Found corrupted bytes E2 86 3F — UTF-8 was not used",
+            "Found corrupted bytes E2 86 3F — UTF-8 was not used"
         )
     }
 
@@ -256,7 +256,7 @@ internal object AaptMacroProcessorTest {
         val corruptedArrow = byteArrayOf(0xE2.toByte(), 0x86.toByte(), 0x3F.toByte())
         assertTrue(
             containsSubArray(corruptedBytes, corruptedArrow),
-            "Expected corruption (E2 86 3F) when emulating Windows-1252, bytes: ${corruptedBytes.hex()}",
+            "Expected corruption (E2 86 3F) when emulating Windows-1252, bytes: ${corruptedBytes.hex()}"
         )
 
         // Step 4: Now run the actual fixed processor and verify no corruption.
@@ -279,11 +279,11 @@ internal object AaptMacroProcessorTest {
 
         assertTrue(
             containsSubArray(fixedBytes, arrowUtf8),
-            "Expected correct UTF-8 bytes E2 86 90, bytes: ${fixedBytes.hex()}",
+            "Expected correct UTF-8 bytes E2 86 90, bytes: ${fixedBytes.hex()}"
         )
         assertFalse(
             containsSubArray(fixedBytes, corruptedArrow),
-            "Found corrupted bytes E2 86 3F in extracted file — UTF-8 was not used",
+            "Found corrupted bytes E2 86 3F in extracted file — UTF-8 was not used"
         )
     }
 
@@ -291,7 +291,7 @@ internal object AaptMacroProcessorTest {
 
     private fun setupAndProcess(
         xmlContent: String,
-        addedResources: MutableSet<File>,
+        addedResources: MutableSet<File>
     ): Pair<File, File> {
         val resDir = tempDir.resolve("res_${System.nanoTime()}")
         val drawableDir = resDir.resolve("drawable")

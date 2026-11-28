@@ -69,7 +69,7 @@ internal class IncrementalResourceEncoderTest {
         FULL_REBUILD,
 
         /** Resources are decoded as they are requested, and the changed ones are encoded into the input table. */
-        ON_REQUEST,
+        ON_REQUEST
     }
 
     /** Decodes a fresh input APK with a coder on the requested path. */
@@ -78,7 +78,7 @@ internal class IncrementalResourceEncoderTest {
         val coder = ArsclibResourceCoder(
             tempDir.resolve("working").apply { mkdirs() },
             apk,
-            fullResourceEncode = mode == Mode.FULL_REBUILD,
+            fullResourceEncode = mode == Mode.FULL_REBUILD
         ).also(coders::add)
         coder.decodeResources(onRequest = mode == Mode.ON_REQUEST)
         return apk to coder
@@ -89,12 +89,12 @@ internal class IncrementalResourceEncoderTest {
         coder: ArsclibResourceCoder,
         mode: Mode,
         tempDir: File,
-        omitEntry: (String) -> Boolean = { false },
+        omitEntry: (String) -> Boolean = { false }
     ): File {
         val output = coder.encodeResources(tempDir.resolve("out").apply { mkdirs() }, omitEntry)
         if (mode != Mode.FULL_REBUILD) assertTrue(
             warnings.none { it.message.orEmpty().contains("rebuilding the table") },
-            "The incremental encoder fell back: ${warnings.map { it.message }}",
+            "The incremental encoder fell back: ${warnings.map { it.message }}"
         )
         return output
     }
@@ -267,7 +267,7 @@ internal class IncrementalResourceEncoderTest {
             assertEquals(
                 listOf("sparse_b"),
                 hdpi.listEntries(true).map { it.name },
-                "only the surviving file has an entry; a phantom pair would resolve to it",
+                "only the surviving file has an entry; a phantom pair would resolve to it"
             )
             // A dense chunk, which the full rebuild produces, legitimately keeps null slots.
             if (mode != Mode.FULL_REBUILD) assertEquals(1, hdpi.entryArray.size(), "a sparse chunk holds no null entries")
@@ -411,7 +411,7 @@ internal class IncrementalResourceEncoderTest {
             val expected = mapOf(
                 Triple("bool", "enabled", DataType.BOOLEAN) to 0x7f090000,
                 Triple("dimen", "gap", DataType.DIMENSION) to 0x7f0a0000,
-                Triple("dimen", "margin", DataType.DIMENSION) to 0x7f0a0001,
+                Triple("dimen", "margin", DataType.DIMENSION) to 0x7f0a0001
             )
             expected.forEach { (resource, id) ->
                 val (type, name, dataType) = resource
@@ -432,7 +432,7 @@ internal class IncrementalResourceEncoderTest {
      */
     private fun encodeWithNewIds(
         directory: File,
-        configure: ArsclibResourceCoder.() -> Unit,
+        configure: ArsclibResourceCoder.() -> Unit
     ): File {
         val (_, coder) = decode(Mode.ON_REQUEST, directory.apply { mkdirs() })
         coder.configure()
@@ -483,7 +483,7 @@ internal class IncrementalResourceEncoderTest {
             "color" to "added_color",
             "drawable" to "new_icon",
             "id" to "new_view",
-            "id" to "other_view",
+            "id" to "other_view"
         )
         val expected = idsOf(encodeWithNewIds(tempDir.resolve("incremental")) {}, *resources)
         assertTrue(warnings.isEmpty(), "The incremental encoder fell back: ${warnings.map { it.message }}")

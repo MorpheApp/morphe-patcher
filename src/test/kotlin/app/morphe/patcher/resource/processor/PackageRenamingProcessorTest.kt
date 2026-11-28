@@ -159,21 +159,21 @@ internal object PackageRenamingProcessorTest {
         val eAcuteUtf8 = byteArrayOf(0xC3.toByte(), 0xA9.toByte())
         assertTrue(
             containsSubArray(bytes, eAcuteUtf8),
-            "Expected UTF-8 bytes C3 A9 for é, bytes: ${bytes.hex()}",
+            "Expected UTF-8 bytes C3 A9 for é, bytes: ${bytes.hex()}"
         )
     }
 
     @Test
     fun `processFile preserves U+2190 in UTF-8 output`() {
         val (text, bytes) = processFileAndReadBytes(
-            xmlContent = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<resources package=\"com.example.package\" id=\"0x7f\"><item name=\"\u2190\">@com.original.app:string/back</item></resources>",
+            xmlContent = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<resources package=\"com.example.package\" id=\"0x7f\"><item name=\"\u2190\">@com.original.app:string/back</item></resources>"
         )
 
         // ← (U+2190) in UTF-8 is E2 86 90
         val arrowUtf8 = byteArrayOf(0xE2.toByte(), 0x86.toByte(), 0x90.toByte())
         assertTrue(
             containsSubArray(bytes, arrowUtf8),
-            "Expected UTF-8 bytes E2 86 90 for U+2190, bytes: ${bytes.hex()}",
+            "Expected UTF-8 bytes E2 86 90 for U+2190, bytes: ${bytes.hex()}"
         )
 
         // Verify the replacement also happened
@@ -199,22 +199,22 @@ internal object PackageRenamingProcessorTest {
         val corruptedArrow = byteArrayOf(0xE2.toByte(), 0x86.toByte(), 0x3F.toByte())
         assertTrue(
             containsSubArray(corruptedBytes, corruptedArrow),
-            "Expected corruption (E2 86 3F) when emulating Windows-1252, bytes: ${corruptedBytes.hex()}",
+            "Expected corruption (E2 86 3F) when emulating Windows-1252, bytes: ${corruptedBytes.hex()}"
         )
 
         // Step 4: Verify the fixed processor preserves UTF-8.
         val (_, fixedBytes) = processFileAndReadBytes(
-            xmlContent = xmlContent,
+            xmlContent = xmlContent
         )
 
         val arrowUtf8 = byteArrayOf(0xE2.toByte(), 0x86.toByte(), 0x90.toByte())
         assertTrue(
             containsSubArray(fixedBytes, arrowUtf8),
-            "Expected correct UTF-8 bytes E2 86 90 for U+2190, bytes: ${fixedBytes.hex()}",
+            "Expected correct UTF-8 bytes E2 86 90 for U+2190, bytes: ${fixedBytes.hex()}"
         )
         assertFalse(
             containsSubArray(fixedBytes, corruptedArrow),
-            "Found corrupted bytes E2 86 3F — UTF-8 was not used",
+            "Found corrupted bytes E2 86 3F — UTF-8 was not used"
         )
     }
 
@@ -235,7 +235,7 @@ internal object PackageRenamingProcessorTest {
     @Test
     fun `process reports only XML files containing renamed package references`() {
         val result = processFile(
-            """<?xml version="1.0" encoding="UTF-8"?><resources><item>@com.original.app:id/value</item></resources>""",
+            """<?xml version="1.0" encoding="UTF-8"?><resources><item>@com.original.app:id/value</item></resources>"""
         )
 
         assertTrue(result.modifiedFiles.single().name == "attrs.xml")
@@ -256,7 +256,7 @@ internal object PackageRenamingProcessorTest {
     private data class ProcessResult(
         val text: String,
         val bytes: ByteArray,
-        val modifiedFiles: Set<File>,
+        val modifiedFiles: Set<File>
     )
 
     private fun processFile(xmlContent: String): ProcessResult {
@@ -280,7 +280,7 @@ internal object PackageRenamingProcessorTest {
         val publicXmlFile = publicXmlDir.resolve("public.xml")
         publicXmlFile.writeText(
             """<?xml version="1.0" encoding="UTF-8"?><resources package="$originalPackageName" id="0x7f"></resources>""",
-            Charsets.UTF_8,
+            Charsets.UTF_8
         )
 
         // Create a package.json
@@ -297,10 +297,10 @@ internal object PackageRenamingProcessorTest {
             packageDirectories = mapOf(
                 // The original package is skipped, so we put the test data under a different key
                 originalPackageName to packageDir,
-                otherPkgName to packageDir,
+                otherPkgName to packageDir
             ),
             originalPackageName = originalPackageName,
-            newPackageName = newPackageName,
+            newPackageName = newPackageName
         )
 
         processor.renameDeclarations(publicXmlManager)

@@ -21,7 +21,7 @@ import java.util.logging.Logger
 
 internal class AaptMacroProcessor(
     internal val get: (path: String) -> File,
-    internal val modifiedResResources: MutableSet<File>,
+    internal val modifiedResResources: MutableSet<File>
 ) {
     private val logger = Logger.getLogger(AaptMacroProcessor::class.java.name)
 

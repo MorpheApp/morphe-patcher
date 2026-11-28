@@ -96,8 +96,8 @@ internal class ObbFilesTest {
             PatcherConfig(
                 apkFile = apk,
                 obbFiles = obbFiles,
-                temporaryFilesPath = temporaryDirectory.resolve("temporary-files"),
-            ),
+                temporaryFilesPath = temporaryDirectory.resolve("temporary-files")
+            )
         )
     }
 

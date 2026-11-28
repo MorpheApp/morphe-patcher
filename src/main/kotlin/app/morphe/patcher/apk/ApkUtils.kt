@@ -72,8 +72,8 @@ object ApkUtils {
         ZFileOptions().setAlignmentRule(
             AlignmentRules.compose(
                 AlignmentRules.constantForSuffix(LIBRARY_EXTENSION, LIBRARY_ALIGNMENT),
-                AlignmentRules.constant(DEFAULT_ALIGNMENT),
-            ),
+                AlignmentRules.constant(DEFAULT_ALIGNMENT)
+            )
         ).setCompressor(DeflateExecutionCompressor(ForkJoinPool.commonPool(), COMPRESSION_LEVEL))
 
     /**
@@ -97,7 +97,7 @@ object ApkUtils {
         name: String,
         dexFileNames: Set<String>,
         dexFilesComplete: Boolean,
-        retainsV1Signature: Boolean,
+        retainsV1Signature: Boolean
     ) =
         name in dexFileNames ||
             (!retainsV1Signature && name.matches(v1SignatureEntryName)) ||
@@ -131,7 +131,7 @@ object ApkUtils {
      * 3. Write raw resources. This comes after the deletion so that an entry a patch deleted and
      *    then recreated ends up with the recreated content rather than removed.
      * 4. Write patched dex files, stored uncompressed only for an app that runs them from the APK, see
-     *    [storesDexUncompressed].
+     *    [usesEmbeddedDex].
      * 5. Realign the APK.
      *
      * Without a compiled resource APK, [apkFile] must be a copy of the input APK so that
@@ -258,10 +258,10 @@ object ApkUtils {
      */
     internal fun newPrivateKeyCertificatePair(
         privateKeyCertificatePairDetails: PrivateKeyCertificatePairDetails,
-        keyStoreDetails: KeyStoreDetails,
+        keyStoreDetails: KeyStoreDetails
     ) = newPrivateKeyCertificatePair(
         privateKeyCertificatePairDetails.commonName,
-        privateKeyCertificatePairDetails.validUntil,
+        privateKeyCertificatePairDetails.validUntil
     ).also { privateKeyCertificatePair ->
         val keyStoreFile = keyStoreDetails.keyStore
         // Written beside the target and moved over it, so an interrupted write cannot leave a
@@ -272,7 +272,7 @@ object ApkUtils {
                 ApkSigner.writeKeyStore(
                     stream,
                     keyStoreDetails.storePassword,
-                    mapOf(keyStoreDetails.alias to privateKeyCertificatePair),
+                    mapOf(keyStoreDetails.alias to privateKeyCertificatePair)
                 )
             }
             try {
@@ -280,7 +280,7 @@ object ApkUtils {
                     stagingFile.toPath(),
                     keyStoreFile.toPath(),
                     StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.REPLACE_EXISTING
                 )
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(stagingFile.toPath(), keyStoreFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
@@ -298,11 +298,11 @@ object ApkUtils {
      * @return The private key and certificate pair.
      */
     internal fun readPrivateKeyCertificatePairFromKeyStore(
-        keyStoreDetails: KeyStoreDetails,
+        keyStoreDetails: KeyStoreDetails
     ) = ApkSigner.readPrivateKeyCertificatePair(
         readKeyStore(keyStoreDetails),
         keyStoreDetails.alias,
-        keyStoreDetails.password,
+        keyStoreDetails.password
     )
 
     /**
@@ -328,7 +328,7 @@ object ApkUtils {
     fun exportKeyStore(keyStoreDetails: KeyStoreDetails, outputStream: OutputStream) = ApkSigner.writeKeyStore(
         outputStream,
         keyStoreDetails.password,
-        mapOf(keyStoreDetails.alias to readPrivateKeyCertificatePairFromKeyStore(keyStoreDetails)),
+        mapOf(keyStoreDetails.alias to readPrivateKeyCertificatePairFromKeyStore(keyStoreDetails))
     )
 
     /**
@@ -349,14 +349,14 @@ object ApkUtils {
         outputApkFile: File,
         signer: String,
         keyStoreDetails: KeyStoreDetails,
-        minSdkVersion: Int = 0,
+        minSdkVersion: Int = 0
     ) = newApkSigner(
         signer,
         if (keyStoreDetails.keyStore.exists()) {
             readPrivateKeyCertificatePairFromKeyStore(keyStoreDetails)
         } else {
             newPrivateKeyCertificatePair(PrivateKeyCertificatePairDetails(), keyStoreDetails)
-        },
+        }
     ).signApk(inputApkFile, outputApkFile, minSdkVersion)
 
     /**
@@ -408,7 +408,7 @@ object ApkUtils {
         val keyStore: File,
         val keyStorePassword: String? = null,
         val alias: String,
-        val password: String,
+        val password: String
     ) {
         internal val storePassword get() = keyStorePassword ?: password
     }
@@ -421,6 +421,6 @@ object ApkUtils {
      */
     class PrivateKeyCertificatePairDetails(
         val commonName: String = "Morphe",
-        val validUntil: Date = Date(System.currentTimeMillis() + (365.days * 8).inWholeMilliseconds * 24),
+        val validUntil: Date = Date(System.currentTimeMillis() + (365.days * 8).inWholeMilliseconds * 24)
     )
 }

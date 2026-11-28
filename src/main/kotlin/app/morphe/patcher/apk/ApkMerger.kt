@@ -82,7 +82,7 @@ class ApkMerger(
         validateResDir: Boolean = true,
         extractNativeLibs: Boolean? = null,
         device: TargetDevice? = null,
-        onStep: (Step) -> Unit = {},
+        onStep: (Step) -> Unit = {}
     ) {
         outputFile.safelyDelete()
         val extracted = inputFile.isFile
@@ -140,7 +140,7 @@ class ApkMerger(
         bundleFile: File,
         workDir: File,
         device: TargetDevice? = null,
-        onStep: (Step) -> Unit = {},
+        onStep: (Step) -> Unit = {}
     ): MergedBundle {
         val apk = File(workDir, "${bundleFile.nameWithoutExtension}-merged.apk")
         merge(bundleFile, apk, validateResDir = false, device = device, onStep = onStep)

@@ -16,6 +16,7 @@ import app.morphe.patcher.apk.ApkUtils.writeAlignedApk
 import app.morphe.patcher.apk.CompressedDexFiles
 import app.morphe.patcher.apk.DexArchiveWriter
 import app.morphe.patcher.apk.compressedEntry
+import app.morphe.patcher.apk.usesEmbeddedDex
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.logging.measure
 import app.morphe.patcher.patch.PatchException
@@ -159,7 +160,7 @@ internal class ArsclibResourceCoder(
     internal val apkFile: File,
     private val keepArchitectures: Set<CpuArchitecture> = emptySet(),
     private val fullResourceEncode: Boolean = System.getProperty(FULL_RESOURCE_ENCODE_PROPERTY).toBoolean(),
-    private val progress: PatcherProgress? = null,
+    private val progress: PatcherProgress? = null
 ) : ResourceCoder {
     private val logger = Logger.getLogger(ArsclibResourceCoder::class.java.name)
 
@@ -199,7 +200,7 @@ internal class ArsclibResourceCoder(
         val lastModified: FileTime,
         val size: Long,
         val fileKey: Any?,
-        val checksum: Long? = null,
+        val checksum: Long? = null
     )
     internal var fileSnapshotCache: MutableMap<String, FileSnapshot> = mutableMapOf()
 
@@ -452,7 +453,7 @@ internal class ArsclibResourceCoder(
     private val excludedPaths = setOf(
         "AndroidManifest.xml",
         "res/values/public.xml",
-        "res/values/ids.xml",
+        "res/values/ids.xml"
     )
 
     class PackageInfo(
@@ -463,7 +464,8 @@ internal class ArsclibResourceCoder(
         // targetSdkVersion, as old APKs that only carry minSdkVersion do. ARSCLib then loads its
         // latest framework by itself.
         val frameworkVersion: Int?,
-        val signatureBlock: ApkSignatureBlock?
+        val signatureBlock: ApkSignatureBlock?,
+        val usesEmbeddedDex: Boolean
     )
 
     /**
@@ -496,7 +498,8 @@ internal class ArsclibResourceCoder(
             manifest.versionCode.toString(),
             // Read before the preferred framework is set, which this would return.
             module.androidFrameworkVersion,
-            module.apkSignatureBlock
+            module.apkSignatureBlock,
+            manifest.usesEmbeddedDex()
         ).also { packageInfoOrNull = it }
     }
 
@@ -597,7 +600,8 @@ internal class ArsclibResourceCoder(
             packageInfo.packageName,
             packageInfo.versionName,
             packageInfo.versionCode,
-            packageInfo.signatureBlock
+            packageInfo.signatureBlock,
+            usesEmbeddedDex = packageInfo.usesEmbeddedDex
         )
     }
 
@@ -692,12 +696,12 @@ internal class ArsclibResourceCoder(
 
             StringsXmlSanitizeProcessor(
                 { path, pkg -> getFile(path, pkg) },
-                packageDirectories,
+                packageDirectories
             ).process()
 
             StringsXmlEscapeProcessor(
                 { path, pkg -> getFile(path, pkg) },
-                packageDirectories,
+                packageDirectories
             ).process()
 
             // Build a snapshot of all file metadata after decoding, so we can detect
@@ -910,7 +914,7 @@ internal class ArsclibResourceCoder(
     private fun encodeResources(
         outputDir: File,
         omitEntry: (String) -> Boolean,
-        writeModule: ((ApkModule) -> Unit)?,
+        writeModule: ((ApkModule) -> Unit)?
     ): File {
         val outputApk = outputDir.resolve("resources.apk")
         // Compiling ends where writing the output begins, which the encoders reach on their own.
@@ -961,7 +965,7 @@ internal class ArsclibResourceCoder(
             { path, pkg -> getFile(path, pkg, false) },
             packageDirectories,
             originalPackageName,
-            newPackageName,
+            newPackageName
         )
         val changedFiles = modifiedResResources.toList()
 
@@ -1003,7 +1007,7 @@ internal class ArsclibResourceCoder(
                     { path -> getFile(path, null, false) },
                     publicIds,
                     modifiedResResources,
-                    heldDeclarations = heldDeclarations(originalPackageName),
+                    heldDeclarations = heldDeclarations(originalPackageName)
                 ).process { done, total -> compiling.report(CompilingStage.GENERATING_IDS, done.toLong(), total.toLong()) }
             }
 
@@ -1053,7 +1057,7 @@ internal class ArsclibResourceCoder(
                 try {
                     return encodeResourcesIncrementally(
                         outputApk, idsToDeclare, originalPackageName, newPackageName, packagesToEncode, omitEntry, write,
-                        compiling, timings,
+                        compiling, timings
                     ).also { timings.log() }
                 } catch (failure: DexFilesFailure) {
                     // Not a failure of encoding the resources, which rebuilding the table would not help.
@@ -1087,7 +1091,7 @@ internal class ArsclibResourceCoder(
                 edits.elements.values.map {
                     ResourceIdProcessor.declaredType(it.tag, it.attributes["type"]) to it.attributes["name"]
                 },
-                emptyList(),
+                emptyList()
             )
         }
         val files = xmlStore.changedResourceFiles().filter { it.packageName == packageName }.map { state ->
@@ -1145,7 +1149,7 @@ internal class ArsclibResourceCoder(
         omitEntry: (String) -> Boolean,
         write: (ApkModule) -> Unit,
         compiling: StagedProgress<CompilingStage>,
-        timings: PhaseTimings,
+        timings: PhaseTimings
     ): File {
         takeInputModule().use { module ->
             val encoder = IncrementalResourceEncoder(
@@ -1160,7 +1164,7 @@ internal class ArsclibResourceCoder(
                 originalNameOf = pathMap::getOriginalName,
                 // A values file that was not decoded never held the resources it leaves out.
                 isAddition = { file -> fileSnapshotCache[pathKey(file)] == null },
-                timings = timings,
+                timings = timings
             )
 
             val scanDuration = measureTime {
@@ -1177,7 +1181,7 @@ internal class ArsclibResourceCoder(
                         onProgress = { done, total -> compiling.report(CompilingStage.ENCODING, done.toLong(), total.toLong()) },
                         heldValues = xmlStore.changedValues(),
                         heldFiles = xmlStore.changedResourceFiles(),
-                        heldManifest = if (manifestDecoded) null else xmlStore.changedManifest(),
+                        heldManifest = if (manifestDecoded) null else xmlStore.changedManifest()
                     )
                 }
                 if (failIncrementalForTest) throw IllegalStateException("The incremental encoder fails for a test")
@@ -1196,7 +1200,7 @@ internal class ArsclibResourceCoder(
             logger.info(
                 "Reusing ${module.zipEntryMap.listInputSources().size - encoder.encodedEntries.size} " +
                         "unchanged archive entries, rebuilding ${encoder.encodedEntries.size} entries, " +
-                        "dropping $droppedEntries entries, leaving out $omittedEntries replaced entries",
+                        "dropping $droppedEntries entries, leaving out $omittedEntries replaced entries"
             )
 
             val writeDuration = measureTime {
@@ -1217,7 +1221,7 @@ internal class ArsclibResourceCoder(
         packageRenamed: Boolean,
         omitEntry: (String) -> Boolean,
         write: (ApkModule) -> Unit,
-        timings: PhaseTimings,
+        timings: PhaseTimings
     ): File {
         val patchedConfigurations = stashPatchedConfigurations()
 
@@ -1241,7 +1245,7 @@ internal class ArsclibResourceCoder(
 
                     logger.info(
                         "Resource APK inputs: reusing ${reusedEntries - omittedEntries} unchanged archive entries, " +
-                                "rebuilding $rebuiltEntries entries, leaving out $omittedEntries entries the patched APK replaces",
+                                "rebuilding $rebuiltEntries entries, leaving out $omittedEntries entries the patched APK replaces"
                     )
 
                     val writeDuration = measureTime {
@@ -1315,7 +1319,7 @@ internal class ArsclibResourceCoder(
     internal fun reuseUnchangedArchiveEntries(
         originalModule: ApkModule,
         encodedModule: ApkModule,
-        changedEntries: Set<String>,
+        changedEntries: Set<String>
     ): Int {
         val encodedEntries = encodedModule.zipEntryMap
         var reusedEntries = 0
@@ -1483,7 +1487,7 @@ internal class ArsclibResourceCoder(
             attributes.lastModifiedTime(),
             attributes.size(),
             attributes.fileKey(),
-            if (withChecksum) crc32() else null,
+            if (withChecksum) crc32() else null
         )
     }
 
@@ -1599,7 +1603,7 @@ internal class ArsclibResourceCoder(
         resourceMode: ResourceMode,
         omitEntry: (String) -> Boolean,
         dexFiles: CompressedDexFiles,
-        timings: PhaseTimings,
+        timings: PhaseTimings
     ) {
         try {
             if (resourceMode == ResourceMode.FULL) {
@@ -1642,7 +1646,7 @@ internal class ArsclibResourceCoder(
         resourceMode: ResourceMode,
         omitEntry: (String) -> Boolean,
         dexFiles: CompressedDexFiles,
-        timings: PhaseTimings,
+        timings: PhaseTimings
     ) {
         val zipEntryMap = module.zipEntryMap
         val uncompressedFiles = module.uncompressedFiles
@@ -1741,7 +1745,7 @@ internal class ArsclibResourceCoder(
         return UncompressedFiles(
             uncompressedJsonFile.readText(Charsets.UTF_8),
             pathMap,
-            uncompressedOverrides.toSet(),
+            uncompressedOverrides.toSet()
         )
     }
 
@@ -1798,7 +1802,7 @@ internal class ArsclibResourceCoder(
     override fun getFile(
         path: String,
         packageName: String?,
-        copy: Boolean,
+        copy: Boolean
     ): File {
         val aliasedPath = pathMap.getAlias(path) ?: path
         val decodesOnRequest = onRequestDecoder != null || rawEntriesOnRequest != null
@@ -1841,7 +1845,7 @@ internal class ArsclibResourceCoder(
                             // Unsigned: ids are 0x7fxxxxxx for the app, so this is a plain Long.
                             ids.putIfAbsent(
                                 "${typeBlock.typeName}/${entry.name}",
-                                entry.resourceId.toLong() and 0xffffffffL,
+                                entry.resourceId.toLong() and 0xffffffffL
                             )
                         }
                     }

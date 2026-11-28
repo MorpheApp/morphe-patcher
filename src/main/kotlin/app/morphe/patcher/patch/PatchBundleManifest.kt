@@ -6,6 +6,7 @@
 package app.morphe.patcher.patch
 
 import app.morphe.patcher.PatcherVersion
+import app.morphe.patcher.currentPatcherVersion
 import java.io.File
 import java.util.jar.Attributes
 import java.util.jar.JarFile
@@ -25,14 +26,14 @@ class PatchBundleManifest internal constructor(
     val contact: String?,
     val website: String?,
     val license: String?,
-    val patcherVersion: String?,
+    val patcherVersion: String?
 ) {
     /**
      * Whether the bundle was built for a newer Morphe Patcher than [currentVersion], which is this
      * one unless given. Such a bundle may use API this patcher lacks. An unknown version is not newer.
      */
     @JvmOverloads
-    fun requiresNewerPatcher(currentVersion: String? = PatcherVersion.current?.toString()): Boolean {
+    fun requiresNewerPatcher(currentVersion: String? = currentPatcherVersion): Boolean {
         val required = PatcherVersion.parse(patcherVersion?.removePrefix("v")) ?: return false
         val current = PatcherVersion.parse(currentVersion?.removePrefix("v")) ?: return false
         return required > current
@@ -58,7 +59,7 @@ class PatchBundleManifest internal constructor(
                 contact = attributes.value("Contact"),
                 website = attributes.value("Website"),
                 license = attributes.value("License"),
-                patcherVersion = attributes.value(PATCHER_VERSION_ATTRIBUTE),
+                patcherVersion = attributes.value(PATCHER_VERSION_ATTRIBUTE)
             )
         }
     }

@@ -75,7 +75,7 @@ internal class PublicXmlIds(val manager: PublicXmlManager) : PublicIds {
  */
 internal class TablePublicIds(
     packageBlock: PackageBlock,
-    private val timings: PhaseTimings? = null,
+    private val timings: PhaseTimings? = null
 ) : PublicIds {
     /** Null once [releaseTable] let go of it. */
     private var packageBlock: PackageBlock? = packageBlock

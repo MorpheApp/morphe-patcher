@@ -41,6 +41,7 @@ class PackageMetadata internal constructor(
     val versionCode: String,
     private val signatureBlock: ApkSignatureBlock?,
     val obbFiles: Map<String, File> = emptyMap(),
+    internal val usesEmbeddedDex: Boolean = false
 ) {
     /**
      * A copy of this metadata with [obbFiles] set to a read-only copy of [files], so neither the caller
@@ -52,6 +53,7 @@ class PackageMetadata internal constructor(
         versionCode,
         signatureBlock,
         Collections.unmodifiableMap(LinkedHashMap(files)),
+        usesEmbeddedDex
     )
 
     /**

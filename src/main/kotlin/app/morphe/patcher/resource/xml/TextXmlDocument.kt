@@ -18,7 +18,7 @@ import java.io.InputStream
  */
 internal class TextXmlDocument private constructor(
     internal val file: File?,
-    private val onClosed: (TextXmlDocument) -> Unit,
+    private val onClosed: (TextXmlDocument) -> Unit
 ) : TreeDocument() {
     override lateinit var root: TreeElement
         private set

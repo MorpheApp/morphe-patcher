@@ -9,7 +9,7 @@ import java.io.File
 
 internal class StringsXmlEscapeProcessor(
     get: (String, String) -> File,
-    packageDirectories: Map<String, File>,
+    packageDirectories: Map<String, File>
 ) : StringsXmlProcessor(get, packageDirectories, "Escaping strings") {
 
     /**

@@ -55,7 +55,7 @@ internal class AbiTest {
         val file = zip(
             "bundle.apks",
             "base.apk" to module("AndroidManifest.xml", "lib/arm64-v8a/libapp.so", "lib/armeabi-v7a/libapp.so", "classes.dex"),
-            "split_config.xxhdpi.apk" to module("resources.arsc"),
+            "split_config.xxhdpi.apk" to module("resources.arsc")
         )
 
         assertEquals(listOf("arm64-v8a", "armeabi-v7a"), Abi.of(file))
@@ -66,7 +66,7 @@ internal class AbiTest {
         val file = zip(
             "bundle.apks",
             "base.apk" to module("lib/armeabi-v7a/libapp.so"),
-            "split_config.arm64_v8a.apk" to module("lib/arm64-v8a/libapp.so"),
+            "split_config.arm64_v8a.apk" to module("lib/arm64-v8a/libapp.so")
         )
 
         assertEquals(listOf("arm64-v8a"), Abi.of(file))

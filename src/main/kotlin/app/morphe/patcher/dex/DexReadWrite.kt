@@ -50,7 +50,7 @@ import kotlin.math.min
 internal class MultidexReadResult(
     dexFile: DexFile,
     val entryClassCounts: Map<String, Int>,
-    val mappedFiles: List<MappedFile>,
+    val mappedFiles: List<MappedFile>
 ) : Closeable {
     private var dexFileOrNull: DexFile? = dexFile
 
@@ -105,7 +105,7 @@ internal object DexReadWrite {
         inputFile: File,
         outputDir: File,
         inMemory: Boolean = false,
-        logger: Logger? = null,
+        logger: Logger? = null
     ): MultidexReadResult {
         require(inputFile.exists()) { "input file does not exist: $inputFile" }
 
@@ -217,7 +217,7 @@ internal object DexReadWrite {
      */
     private fun <T> List<Pair<ZipEntry, File>>.readInParallel(
         zip: ZipFile,
-        read: (ZipEntry, File, InputStream) -> T,
+        read: (ZipEntry, File, InputStream) -> T
     ): List<T> {
         val largestFirst = indices.sortedByDescending { index -> this[index].first.size }
         val results = largestFirst.mapInParallel { index ->
@@ -277,7 +277,7 @@ internal object DexReadWrite {
         classTypes: Collection<String>,
         keptClasses: Collection<ClassDef>,
         opcodes: Opcodes,
-        outputFile: File,
+        outputFile: File
     ): Boolean {
         // Newer versions can be a container of multiple DEX files.
         val dexVersion = HeaderItem.getVersion(dexBytes, 0)
@@ -305,7 +305,7 @@ internal object DexReadWrite {
         dexBytes: ByteArray,
         keptClasses: Collection<ClassDef>,
         opcodes: Opcodes,
-        dexVersion: Int,
+        dexVersion: Int
     ): Boolean {
         if (dexVersion < METHOD_HANDLES_DEX_VERSION) {
             val dexFile = DexBackedDexFile(null, ByteBuffer.wrap(dexBytes))
@@ -354,7 +354,7 @@ internal object DexReadWrite {
         opcodes: Opcodes,
         maxThreads: Int = -1,
         logger: Logger? = null,
-        progress: TaskProgress? = null,
+        progress: TaskProgress? = null
     ): List<File> {
         require(!outputDir.exists() || outputDir.isDirectory) { "Output path must be a directory: $outputDir" }
 
@@ -459,7 +459,7 @@ internal object DexReadWrite {
         opcodes: Opcodes,
         outputDir: File,
         segmentIndex: Int,
-        progress: TaskProgress?,
+        progress: TaskProgress?
     ): List<File> {
         val tempFiles = mutableListOf<File>()
         var currentDexPool = DexPool(opcodes)

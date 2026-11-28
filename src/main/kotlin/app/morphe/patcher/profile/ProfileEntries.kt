@@ -34,7 +34,7 @@ internal class ProfileEntries(val entries: Map<String, ByteArray>) {
 internal class ApkProfile(
     val profile: BaselineProfile?,
     val dexChecksums: Map<String, Int>,
-    val hasProfileEntries: Boolean,
+    val hasProfileEntries: Boolean
 ) {
     companion object {
         /**

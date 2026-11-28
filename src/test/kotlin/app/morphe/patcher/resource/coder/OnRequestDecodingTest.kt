@@ -84,7 +84,7 @@ internal class OnRequestDecodingTest {
         assertTrue(coder.packageDirectory.resolve("res").files().isEmpty())
         assertTrue(
             coder.packageDirectory.resolve("res/drawable-xxhdpi").isDirectory,
-            "the directories exist as when every resource is decoded",
+            "the directories exist as when every resource is decoded"
         )
         assertTrue(coder.otherResourcesRootDirectory.files().isEmpty())
     }
@@ -106,7 +106,7 @@ internal class OnRequestDecodingTest {
 
         listOf(
             { coder: ArsclibResourceCoder -> coder.workingDir.resolve("resources") },
-            { coder: ArsclibResourceCoder -> coder.otherResourcesRootDirectory },
+            { coder: ArsclibResourceCoder -> coder.otherResourcesRootDirectory }
         ).forEach { directory ->
             val expected = directory(upFront).normalizedFiles()
             val actual = directory(onRequest).normalizedFiles()
@@ -115,7 +115,7 @@ internal class OnRequestDecodingTest {
         }
         assertEquals(
             upFront.workingDir.resolve("AndroidManifest.xml").readText(),
-            onRequest.workingDir.resolve("AndroidManifest.xml").readText(),
+            onRequest.workingDir.resolve("AndroidManifest.xml").readText()
         )
     }
 
@@ -133,14 +133,14 @@ internal class OnRequestDecodingTest {
             "res/layout/main.xml",
             "res/values/public.xml",
             "res/values/strings.xml",
-            "res/values-de/strings.xml",
+            "res/values-de/strings.xml"
         ).forEach { assertTrue(it in files, "$it is not listed: $files") }
         assertFalse(files.any { it == "resources.arsc" || it.endsWith(".dex") || it == "package.json" })
         assertEquals(files.sorted(), files)
 
         assertEquals(
             listOf("res/values-de/strings.xml", "res/values/strings.xml"),
-            coder.listDecodableFiles("res/values*/strings.xml"),
+            coder.listDecodableFiles("res/values*/strings.xml")
         )
         assertTrue(coder.packageDirectory.resolve("res").files().isEmpty(), "listing decodes nothing")
     }
@@ -170,7 +170,7 @@ internal class OnRequestDecodingTest {
 
         assertEquals(
             listOf("res/values-de/strings.xml", "res/values-fr/strings.xml", "res/values/strings.xml"),
-            strings,
+            strings
         )
         assertEquals(listOf("res/layout/main.xml"), coder.decode(listOf("res/layout")))
         assertTrue(coder.packageDirectory.resolve("res/drawable").files().isEmpty())
@@ -191,7 +191,7 @@ internal class OnRequestDecodingTest {
             listOf("assets"),
             listOf("AndroidManifest.xml"),
             listOf("res/drawable-?dpi/*"),
-            listOf("nothing/here"),
+            listOf("nothing/here")
         ).forEach { patterns ->
             val matcher = PathPatterns(patterns)
             listOf(upFront, onRequest).forEach { coder ->
@@ -319,7 +319,7 @@ internal class OnRequestDecodingTest {
         assertTrue(data.isFile)
         assertNull(
             coder.getOtherResourceFiles(tempDir.resolve("raw-out").apply { mkdirs() }, ResourceMode.RAW_ONLY),
-            "an entry a patch only read is not written again",
+            "an entry a patch only read is not written again"
         )
     }
 }

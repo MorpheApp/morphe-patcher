@@ -124,7 +124,7 @@ object ApkSigner {
         entries.forEach { (alias, pair) ->
             val keyEncryptor = BcPKCS12PBEOutputEncryptorBuilder(
                 PKCSObjectIdentifiers.pbeWithSHAAnd3_KeyTripleDES_CBC,
-                CBCBlockCipher.newInstance(DESedeEngine()),
+                CBCBlockCipher.newInstance(DESedeEngine())
             ).setIterationCount(KEY_STORE_ITERATION_COUNT).build(passwordChars)
 
             // The shared local key id is what pairs a key with its certificate
@@ -132,12 +132,12 @@ object ApkSigner {
             val localKeyId = extensionUtils.createSubjectKeyIdentifier(pair.certificate.publicKey)
             listOf(
                 JcaPKCS12SafeBagBuilder(pair.certificate),
-                JcaPKCS12SafeBagBuilder(pair.privateKey, keyEncryptor),
+                JcaPKCS12SafeBagBuilder(pair.privateKey, keyEncryptor)
             ).forEach {
                 builder.addData(
                     it.addBagAttribute(PKCSObjectIdentifiers.pkcs_9_at_friendlyName, friendlyName)
                         .addBagAttribute(PKCSObjectIdentifiers.pkcs_9_at_localKeyId, localKeyId)
-                        .build(),
+                        .build()
                 )
             }
         }
@@ -160,7 +160,7 @@ object ApkSigner {
      */
     fun readKeyStore(
         keyStoreInputStream: InputStream,
-        keyStorePassword: String?,
+        keyStorePassword: String?
     ): KeyStore {
         val data = keyStoreInputStream.readBytes()
         return readKeyStore(data, keyStoreType(data), keyStorePassword)
@@ -197,7 +197,7 @@ object ApkSigner {
      */
     fun newPrivateKeyCertificatePair(
         commonName: String,
-        validUntil: Date,
+        validUntil: Date
     ): PrivateKeyCertificatePair {
         logger.fine { "Creating certificate for $commonName" }
 
@@ -216,7 +216,7 @@ object ApkSigner {
             validUntil,
             Locale.ENGLISH,
             name,
-            SubjectPublicKeyInfo.getInstance(keyPair.public.encoded),
+            SubjectPublicKeyInfo.getInstance(keyPair.public.encoded)
         ).build(contentSigner)
         val certificate = JcaX509CertificateConverter().getCertificate(certificateHolder)
 
@@ -240,7 +240,7 @@ object ApkSigner {
     fun readPrivateKeyCertificatePair(
         keyStore: KeyStore,
         keyStoreEntryAlias: String,
-        keyStoreEntryPassword: String,
+        keyStoreEntryPassword: String
     ): PrivateKeyCertificatePair {
         logger.fine { "Reading key and certificate pair from keystore entry $keyStoreEntryAlias" }
 
@@ -275,7 +275,7 @@ object ApkSigner {
      */
     fun newApkSigner(
         signer: String,
-        privateKeyCertificatePair: PrivateKeyCertificatePair,
+        privateKeyCertificatePair: PrivateKeyCertificatePair
     ) = Signer(signer, privateKeyCertificatePair)
 
     /**
@@ -286,12 +286,12 @@ object ApkSigner {
      */
     class PrivateKeyCertificatePair(
         val privateKey: PrivateKey,
-        val certificate: X509Certificate,
+        val certificate: X509Certificate
     )
 
     class Signer internal constructor(
         private val name: String,
-        privateKeyCertificatePair: PrivateKeyCertificatePair,
+        privateKeyCertificatePair: PrivateKeyCertificatePair
     ) {
         private val keyConfig = KeyConfig.Jca(privateKeyCertificatePair.privateKey)
         private val certificates = listOf(privateKeyCertificatePair.certificate)
@@ -325,26 +325,26 @@ object ApkSigner {
             }
             val preserved = listOfNotNull(
                 "v1".takeIf { preservesV1Signature },
-                "v2".takeIf { retainedV2Signature != null },
+                "v2".takeIf { retainedV2Signature != null }
             )
             logger.info(
                 when (preserved.size) {
                     0 -> "Signing APK"
                     1 -> "Signing APK (preserving ${preserved.single()} signature)"
                     else -> "Signing APK (preserving ${preserved.joinToString(" and ")} signatures)"
-                },
+                }
             )
 
             val lowestSdkVersion = RandomAccessFile(inputApkFile, "r").use { file ->
                 ApkSigUtils.getMinSdkVersionFromBinaryAndroidManifest(
-                    ApkSigUtils.getAndroidManifest(DataSources.asDataSource(file)),
+                    ApkSigUtils.getAndroidManifest(DataSources.asDataSource(file))
                 )
             }.coerceAtLeast(maxOf(minSdkVersion, MIN_SDK_VERSION))
             if (retainedV2Signature != null && lowestSdkVersion < V3_MIN_SDK_VERSION) {
                 logger.warning(
                     "The APK is signed with v3 to keep its original v2 signature, so it installs only on " +
                         "Android 9 (API $V3_MIN_SDK_VERSION) and later: Android 8 verifies the v2 signature, " +
-                        "which no longer matches the patched files",
+                        "which no longer matches the patched files"
                 )
             }
 
@@ -355,7 +355,7 @@ object ApkSigner {
         private fun signInPlace(
             apkFile: File,
             minSdkVersion: Int,
-            retainedV2Signature: ByteArray?,
+            retainedV2Signature: ByteArray?
         ) = RandomAccessFile(apkFile, "rw").use { file ->
             val apk = DataSources.asDataSource(file)
             val sections = ApkSigUtils.findZipSections(apk)
@@ -366,7 +366,7 @@ object ApkSigner {
             }
             val centralDirectory = apk.getByteBuffer(
                 sections.zipCentralDirectoryOffset,
-                sections.zipCentralDirectorySizeBytes.toInt(),
+                sections.zipCentralDirectorySizeBytes.toInt()
             )
             val endOfCentralDirectory = sections.zipEndOfCentralDirectory
             // A retained v2 signature takes the v2 slot, so the APK is signed with v3 alone in its place.
@@ -374,19 +374,19 @@ object ApkSigner {
 
             DefaultApkSignerEngine.Builder(
                 listOf(DefaultApkSignerEngine.SignerConfig.Builder(name, keyConfig, certificates).build()),
-                minSdkVersion,
+                minSdkVersion
             ).setV1SigningEnabled(false).setV2SigningEnabled(!v3Only).setV3SigningEnabled(v3Only)
                 .build().use { engine ->
                 val request = engine.outputZipSections2(
                     apk.slice(0, contentsEnd),
                     DataSources.asDataSource(centralDirectory.duplicate()),
-                    DataSources.asDataSource(endOfCentralDirectory.duplicate()),
+                    DataSources.asDataSource(endOfCentralDirectory.duplicate())
                 )
                 val padding = ByteBuffer.wrap(ByteArray(request.paddingSizeBeforeApkSigningBlock))
                 // The digests leave the block out, so adding the v2 signature to it keeps the v3 signature valid.
                 val block = ByteBuffer.wrap(
                     retainedV2Signature?.let { ApkSigningBlock.withV2Signature(request.apkSigningBlock, it) }
-                        ?: request.apkSigningBlock,
+                        ?: request.apkSigningBlock
                 )
                 request.done()
 

@@ -82,7 +82,7 @@ internal class StripFastTest {
 
         assertEquals(
             mapOf("classes.dex" to setOf("La;"), "classes2.dex" to setOf("Lc;"), "classes3.dex" to setOf("Lb;")),
-            dexFiles.mapValues { (_, dex) -> typesIn(dex) },
+            dexFiles.mapValues { (_, dex) -> typesIn(dex) }
         )
     }
 
@@ -144,7 +144,7 @@ internal class StripFastTest {
         assertEquals(
             HeaderItem.getVersion(dexFiles.getValue("classes2.dex"), 0),
             HeaderItem.getVersion(dexFiles.getValue("classes3.dex"), 0),
-            "The copy has the dex version of the written classes",
+            "The copy has the dex version of the written classes"
         )
     }
 

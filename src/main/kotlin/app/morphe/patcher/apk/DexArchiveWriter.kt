@@ -35,7 +35,7 @@ internal class DexArchiveWriter(file: File) : Closeable {
         val crc: Long,
         val size: Int,
         val data: ByteArray,
-        val dataLength: Int,
+        val dataLength: Int
     )
 
     private val output = RandomAccessFile(file, "rw").apply { setLength(0) }

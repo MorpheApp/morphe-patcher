@@ -32,7 +32,7 @@ private val logger = Logger.getLogger("PatchUtils")
  */
 fun Set<Patch>.mostCommonCompatibleVersions(
     packageNames: Set<String>? = null,
-    countUnusedPatches: Boolean = false,
+    countUnusedPatches: Boolean = false
 ): Map<String, LinkedHashMap<String, Count>> = buildMap {
     fun filterWantedPackages(compatiblePackages: List<Pair<String, Set<String>?>>): List<Pair<String, Set<String>?>> {
         val wantedPackages = packageNames?.toHashSet() ?: return compatiblePackages
@@ -78,14 +78,14 @@ fun Set<Patch>.setOptions(options: PatchesOptions) = filter { it.name != null }.
 private fun Patch.setOptions(values: Map<OptionKey, OptionValue>) = values.forEach setOption@{ (optionKey, optionValue) ->
     if (optionKey !in options) {
         return@setOption logger.warning(
-            "Could not set option for the \"$name\" patch because option with key \"$optionKey\" does not exist",
+            "Could not set option for the \"$name\" patch because option with key \"$optionKey\" does not exist"
         )
     }
 
     val option = options[optionKey]
     val value = optionValue?.let {
         coerceOptionValue(option.type, it) ?: return@setOption logger.warning(
-            "Could not set option \"$optionKey\" of the \"$name\" patch, as it does not take \"$it\" as ${option.type}",
+            "Could not set option \"$optionKey\" of the \"$name\" patch, as it does not take \"$it\" as ${option.type}"
         )
     }
 
@@ -113,7 +113,7 @@ fun Patch.supports(
     packageName: String,
     versionName: String?,
     versionCode: Long? = null,
-    formFactor: FormFactor? = null,
+    formFactor: FormFactor? = null
 ): Boolean {
     val entries = compatibility ?: return true
     val own = entries.filter { it.covers(packageName, formFactor) }

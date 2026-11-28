@@ -40,7 +40,7 @@ internal object InlineSmaliCompilerTest {
             0,
             arrayOfNulls<String>(instructionCount).also {
                 Arrays.fill(it, "const/4 v0, 0x0")
-            }.joinToString("\n"),
+            }.joinToString("\n")
         )
         method.addInstructionsWithLabels(
             targetIndex,
@@ -79,7 +79,7 @@ internal object InlineSmaliCompilerTest {
                 if-eqz v0, :test
                 return-void
             """,
-            ExternalLabel("test", method.getInstruction(1)),
+            ExternalLabel("test", method.getInstruction(1))
         )
 
         val instruction = method.getInstruction<BuilderInstruction21t>(instructionIndex)
@@ -91,7 +91,7 @@ internal object InlineSmaliCompilerTest {
         name: String = "dummy",
         returnType: String = "V",
         accessFlags: Int = AccessFlags.STATIC.value,
-        registerCount: Int = 1,
+        registerCount: Int = 1
     ) = ImmutableMethod(
         "Ldummy;",
         name,
@@ -100,7 +100,7 @@ internal object InlineSmaliCompilerTest {
         accessFlags,
         emptySet(),
         emptySet(),
-        MutableMethodImplementation(registerCount),
+        MutableMethodImplementation(registerCount)
     ).toMutable()
 
     private fun assertInstructionsEqual(want: BuilderInstruction, have: BuilderInstruction) {

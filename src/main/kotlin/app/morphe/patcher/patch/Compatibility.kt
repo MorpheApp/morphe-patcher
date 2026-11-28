@@ -114,6 +114,17 @@ data class AppTarget(
     private val semanticParts: List<Int>? = parseSemantic(version)
 
     /**
+     * Whether this target is [versionName], or any version. One that names [versionCodes] applies
+     * only to an APK built as one of them, which [versionCode] null skips. Only the low 32 bits of
+     * [versionCode] are compared, as targets name no major version.
+     */
+    @JvmOverloads
+    fun supports(versionName: String?, versionCode: Long? = null): Boolean =
+        version == null || version == versionName && versionCodes.let { codes ->
+            codes.isNullOrEmpty() || versionCode == null || versionCode.toInt() in codes.values
+        }
+
+    /**
      * Convenience constructor for a universal APK app target,
      * where a specific app version is required.
      *
@@ -124,7 +135,7 @@ data class AppTarget(
         versionCode: Int,
         isExperimental: Boolean = false,
         minSdk: Int? = null,
-        description: String? = null,
+        description: String? = null
     ) : this(
         version = version,
         versionCodes = SupportedAbi.entries.associateWith { versionCode },
@@ -140,7 +151,7 @@ data class AppTarget(
     constructor(
         version: String?,
         isExperimental: Boolean = false,
-        minSdk: Int? = null,
+        minSdk: Int? = null
     ) : this(
         version = version,
         versionCodes = null,
@@ -284,7 +295,7 @@ data class Compatibility internal constructor(
      * @param description User facing description of the app.
      */
     constructor(
-        description: String,
+        description: String
     ) : this(
         packageName = null,
         name = null,
@@ -344,7 +355,7 @@ data class Compatibility internal constructor(
         apkFileType: ApkFileType? = null,
         appIconColor: String,
         signatures: Set<String>? = null,
-        targets: List<AppTarget>,
+        targets: List<AppTarget>
     ) : this(
         packageName = packageName,
         name = name,
@@ -463,16 +474,12 @@ data class Compatibility internal constructor(
     fun supports(formFactor: FormFactor): Boolean = formFactor.isCoveredBy(this.formFactor)
 
     /**
-     * Whether a target of this declaration is [versionName], or any version. A target that names
-     * version codes applies only to an APK built as one of them, which [versionCode] null skips.
-     * Only the low 32 bits of [versionCode] are compared, as targets name no major version.
+     * Whether a target of this declaration supports [versionName] built as [versionCode], see
+     * [AppTarget.supports].
      */
     @JvmOverloads
-    fun supports(versionName: String?, versionCode: Long? = null): Boolean = targets.any { target ->
-        target.version == null || target.version == versionName && target.versionCodes.let { codes ->
-            codes.isNullOrEmpty() || versionCode == null || versionCode.toInt() in codes.values
-        }
-    }
+    fun supports(versionName: String?, versionCode: Long? = null): Boolean =
+        targets.any { it.supports(versionName, versionCode) }
 
     @Deprecated(
         "Here only for binary backwards compatibility",

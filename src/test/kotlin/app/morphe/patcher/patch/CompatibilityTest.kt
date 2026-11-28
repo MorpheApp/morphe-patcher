@@ -23,7 +23,7 @@ internal object CompatibilityTest {
             versionCode = 123,
             isExperimental = true,
             minSdk = 26,
-            description = "Recommended release",
+            description = "Recommended release"
         )
 
         assertEquals("1.2.3", target.version)
@@ -40,7 +40,7 @@ internal object CompatibilityTest {
             String::class.java,
             Boolean::class.javaPrimitiveType,
             Int::class.javaObjectType,
-            String::class.java,
+            String::class.java
         )
         val target = constructor.newInstance("1.2.3", true, 26, "Recommended release")
 
@@ -56,14 +56,14 @@ internal object CompatibilityTest {
         assertDoesNotThrow {
             Compatibility(
                 name = "Example app",
-                packageName = "com.example",
+                packageName = "com.example"
             )
         }
 
         assertDoesNotThrow {
             Compatibility(
                 name = "Example app",
-                packageName = "com.example.app_123",
+                packageName = "com.example.app_123"
             )
         }
 
@@ -107,7 +107,7 @@ internal object CompatibilityTest {
     fun `legacy to Compatibility`() {
         var patch = bytecodePatch(name = "Test") {
             compatibleWith(
-                Compatibility.fromLegacy("compatible.package" to setOf("1.0.0")),
+                Compatibility.fromLegacy("compatible.package" to setOf("1.0.0"))
             )
         }
         assertEquals(
@@ -117,7 +117,7 @@ internal object CompatibilityTest {
 
         patch = bytecodePatch(name = "Test") {
             compatibleWith(
-                Compatibility.fromLegacy("compatible.package" to null),
+                Compatibility.fromLegacy("compatible.package" to null)
             )
         }
         assertEquals(
@@ -205,7 +205,7 @@ internal object CompatibilityTest {
     @Test
     fun `universal app`() {
         val compatibility = Compatibility(
-            description = "Universal patch",
+            description = "Universal patch"
         )
 
         assertEquals(1, compatibility.targets.count())
@@ -289,7 +289,7 @@ internal object CompatibilityTest {
 
         val version_any = Compatibility(
             name = "Example app",
-            packageName = "compatible.package",
+            packageName = "compatible.package"
         )
 
         assertNotEquals(version_1, version1_2)
@@ -297,27 +297,27 @@ internal object CompatibilityTest {
 
         assertEquals(
             version1_2,
-            version_1.including(AppTarget(version = "2.0.0")),
+            version_1.including(AppTarget(version = "2.0.0"))
         )
 
         assertEquals(
             version_1,
-            version1_2.excluding("2.0.0"),
+            version1_2.excluding("2.0.0")
         )
 
         assertEquals(
             version1_2,
-            version1_2.excluding("non-existent-version"),
+            version1_2.excluding("non-existent-version")
         )
 
         assertEquals(
             version_any,
-            version1_2.excluding("1.0.0", "2.0.0"),
+            version1_2.excluding("1.0.0", "2.0.0")
         )
 
         assertEquals(
             version_any,
-            version1_2_any.excluding("1.0.0", "2.0.0"),
+            version1_2_any.excluding("1.0.0", "2.0.0")
         )
 
         assertEquals(
@@ -330,7 +330,7 @@ internal object CompatibilityTest {
                 AppTarget(version = null),
                 AppTarget(version = "2.0.0"),
                 AppTarget(version = "1.5.0"),
-                AppTarget(version = "1.0.0"),
+                AppTarget(version = "1.0.0")
             ),
             version1_2.including(
                 AppTarget(version = "1.5.0"),
@@ -616,7 +616,7 @@ internal object CompatibilityTest {
             ApkFileType::class.java,
             Int::class.javaObjectType,
             Set::class.java,
-            List::class.java,
+            List::class.java
         )
         val intColor = intColorConstructor.newInstance(
             "com.example", "Example app", null, null, 0xFF0000, null, listOf(AppTarget(version = null))
@@ -630,7 +630,7 @@ internal object CompatibilityTest {
             ApkFileType::class.java,
             String::class.java,
             Set::class.java,
-            List::class.java,
+            List::class.java
         )
         val stringColor = stringColorConstructor.newInstance(
             "com.example", "Example app", null, null, "#FF0000", null, listOf(AppTarget(version = null))

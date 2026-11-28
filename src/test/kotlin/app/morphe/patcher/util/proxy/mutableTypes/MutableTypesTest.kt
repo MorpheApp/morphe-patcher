@@ -152,10 +152,10 @@ internal object MutableClassTest {
             addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
         }
         val method = ImmutableMethod(
-            "Lcom/test/Stamped;", "method", null, "V", AccessFlags.PUBLIC.value, null, null, implementation,
+            "Lcom/test/Stamped;", "method", null, "V", AccessFlags.PUBLIC.value, null, null, implementation
         )
         val mutableClass = ImmutableClassDef(
-            "Lcom/test/Stamped;", AccessFlags.PUBLIC.value, null, null, null, null, null, listOf(method),
+            "Lcom/test/Stamped;", AccessFlags.PUBLIC.value, null, null, null, null, null, listOf(method)
         ).toMutable()
 
         val mutableMethod = mutableClass.methods.single()
@@ -168,7 +168,7 @@ internal object MutableClassTest {
         assertEquals(mutableMethod.instructionsChangeStamp, mutableClass.methodsChangeStamp)
 
         val addedMethod = ImmutableMethod(
-            "Lcom/test/Stamped;", "added", null, "V", AccessFlags.PUBLIC.value, null, null, null,
+            "Lcom/test/Stamped;", "added", null, "V", AccessFlags.PUBLIC.value, null, null, null
         ).toMutable()
         mutableClass.methods.add(addedMethod)
         assertTrue(mutableClass.methodsChangeStamp > mutableMethod.instructionsChangeStamp)

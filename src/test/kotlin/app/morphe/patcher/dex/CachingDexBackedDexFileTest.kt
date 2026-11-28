@@ -26,12 +26,12 @@ internal object CachingDexBackedDexFileTest {
             implementation.addInstruction(BuilderInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference(string)))
         }
         val method = ImmutableMethod(
-            "Lcom/test/Strings;", "strings", emptyList(), "V", AccessFlags.PUBLIC.value, null, null, implementation,
+            "Lcom/test/Strings;", "strings", emptyList(), "V", AccessFlags.PUBLIC.value, null, null, implementation
         )
         val dexPool = DexPool(Opcodes.getDefault())
         dexPool.internClass(
             ImmutableClassDef(
-                "Lcom/test/Strings;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;", null, null, null, null, listOf(method),
+                "Lcom/test/Strings;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;", null, null, null, null, listOf(method)
             )
         )
         val dataStore = MemoryDataStore()
@@ -44,7 +44,7 @@ internal object CachingDexBackedDexFileTest {
         val strings = listOf(
             "", "a", "Lcom/test/A;", "x".repeat(300),
             // Characters of two and three bytes, of a surrogate pair, and the null character, which has two bytes.
-            "café", "中文", "smile 😀", "null ${Char(0)} character",
+            "café", "中文", "smile 😀", "null ${Char(0)} character"
         )
         val dexFile = dexFile(strings)
         val expected = dexFile(strings).stringSection.map { it.hashCode() }

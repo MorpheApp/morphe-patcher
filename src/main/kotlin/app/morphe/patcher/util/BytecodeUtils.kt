@@ -328,7 +328,7 @@ fun Method.cloneMutable(
     accessFlags: Int = this.accessFlags,
     parameters: List<MethodParameter> = this.parameters,
     returnType: String = this.returnType,
-    additionalRegisters: Int = 0,
+    additionalRegisters: Int = 0
 ): MutableMethod {
     check(additionalRegisters >= 0) {
         "Additional registers cannot be negative"
@@ -342,7 +342,7 @@ fun Method.cloneMutable(
             it.registerCount + additionalRegisters,
             it.instructions,
             it.tryBlocks,
-            it.debugItems,
+            it.debugItems
         )
     }
 

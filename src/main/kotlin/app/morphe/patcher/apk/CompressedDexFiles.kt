@@ -9,6 +9,7 @@ import app.morphe.patcher.PatcherResult.PatchedDexFile
 import app.morphe.patcher.dex.DexBytesInputStream
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.util.forEachInParallel
+import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import com.reandroid.arsc.value.DataType
 import java.io.Closeable
 import java.io.File
@@ -29,20 +30,15 @@ internal var overlapDexCompression = true
 internal const val ID_USE_EMBEDDED_DEX = 0x0101059e
 
 /**
- * Whether the patched DEX files are stored uncompressed, which they are only for an app whose manifest in
- * [inputApk] sets `android:useEmbeddedDex`: the system installs it only with its DEX files stored, to run
- * them from the APK. Any other app gets every DEX file compressed, however the input stores them, as the
- * base of a bundle stores them for apps on Android 9 and up. The platform copies the code of an APK out of
- * it as soon as one of its DEX files is compressed, so storing only some would make the APK larger and save
- * nothing. An input that cannot be read stores none.
+ * Whether the patched DEX files are stored uncompressed, which they are only for an app whose manifest
+ * sets `android:useEmbeddedDex`: the system installs it only with its DEX files stored, to run them from
+ * the APK. Any other app gets every DEX file compressed, however the input stores them, as the base of a
+ * bundle stores them for apps on Android 9 and up. The platform copies the code of an APK out of it as
+ * soon as one of its DEX files is compressed, so storing only some would make the APK larger and save nothing.
  */
-internal fun storesDexUncompressed(inputApk: File): Boolean = try {
-    BaseModule.read(inputApk) { module ->
-        val attribute = module.manifest.applicationElement?.searchAttributeByResourceId(ID_USE_EMBEDDED_DEX)
-        attribute?.dataType == DataType.BOOLEAN && attribute.dataAsBoolean
-    }
-} catch (_: Exception) {
-    false
+internal fun AndroidManifestBlock.usesEmbeddedDex(): Boolean {
+    val attribute = applicationElement?.searchAttributeByResourceId(ID_USE_EMBEDDED_DEX)
+    return attribute?.dataType == DataType.BOOLEAN && attribute.dataAsBoolean
 }
 
 /**
@@ -75,7 +71,7 @@ internal fun storedDexFilesIn(inputApk: File, exceptNames: Set<String>, dir: Fil
  *
  * The streams of [dexFiles] are closed once they are read, or by [close] if they never are.
  *
- * @param storeUncompressed Whether to store the DEX files rather than compress them, see [storesDexUncompressed].
+ * @param storeUncompressed Whether to store the DEX files rather than compress them, see [usesEmbeddedDex].
  * @param timings Where compressing and waiting for it are measured.
  * @param overlap Whether to start compressing at once rather than in [await].
  * @param storedEntries Entries the archive also stores, as the baseline profile, which belongs to the
@@ -87,7 +83,7 @@ internal class CompressedDexFiles(
     private val storeUncompressed: Boolean,
     private val timings: PhaseTimings,
     overlap: Boolean = true,
-    private val storedEntries: Map<String, ByteArray> = emptyMap(),
+    private val storedEntries: Map<String, ByteArray> = emptyMap()
 ) : Closeable {
     private val dexFiles = dexFiles.toList()
 

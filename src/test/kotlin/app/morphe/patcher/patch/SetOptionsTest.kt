@@ -12,7 +12,7 @@ internal class OptionsTest {
     @Test
     fun `serializes and deserializes`() {
         val options = mapOf(
-            "Test patch" to mapOf("key1" to "test", "key2" to false),
+            "Test patch" to mapOf("key1" to "test", "key2" to false)
         )
 
         val patch = bytecodePatch("Test patch") {

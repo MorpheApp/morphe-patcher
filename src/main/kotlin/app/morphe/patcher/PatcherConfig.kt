@@ -48,7 +48,7 @@ class PatcherConfig(
     internal val targetPatcherVersion: String? = null,
     internal val validate: Boolean = false,
     internal val progress: PatcherProgress? = null,
-    internal val obbFiles: Map<String, File> = emptyMap(),
+    internal val obbFiles: Map<String, File> = emptyMap()
 ) {
     private val logger = Logger.getLogger(PatcherConfig::class.java.name)
 

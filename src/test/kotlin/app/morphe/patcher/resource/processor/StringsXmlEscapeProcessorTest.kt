@@ -91,7 +91,7 @@ internal object StringsXmlEscapeProcessorTest {
     @Test
     fun `process preserves XML namespace prefix declarations`() {
         val result = processAndRead(
-            """<resources xmlns:android="http://schemas.android.com/apk/res/android"><string name="t" android:translatable="false">it's</string></resources>""",
+            """<resources xmlns:android="http://schemas.android.com/apk/res/android"><string name="t" android:translatable="false">it's</string></resources>"""
         )
 
         assertContains(result, "xmlns:android=\"http://schemas.android.com/apk/res/android\"")
@@ -103,7 +103,7 @@ internal object StringsXmlEscapeProcessorTest {
     @Test
     fun `process preserves multiple namespace prefixes`() {
         val result = processAndRead(
-            """<resources xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><string name="t" tools:ignore="Typos" android:translatable="false">hello</string></resources>""",
+            """<resources xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><string name="t" tools:ignore="Typos" android:translatable="false">hello</string></resources>"""
         )
 
         assertContains(result, "xmlns:android=")
@@ -135,7 +135,7 @@ internal object StringsXmlEscapeProcessorTest {
         val oAcuteUtf8 = byteArrayOf(0xC3.toByte(), 0xB3.toByte())
         assertTrue(
             containsSubArray(bytes, oAcuteUtf8),
-            "Expected UTF-8 bytes C3 B3 for ó in attribute value, but bytes were: ${bytes.hex()}",
+            "Expected UTF-8 bytes C3 B3 for ó in attribute value, but bytes were: ${bytes.hex()}"
         )
     }
 
@@ -163,7 +163,7 @@ internal object StringsXmlEscapeProcessorTest {
         assertTrue(
             containsSubArray(corruptedBytes, corruptedArrow),
             "Expected corruption (E2 86 3F) when round-tripping through Windows-1252, " +
-                "bytes: ${corruptedBytes.hex()}",
+                "bytes: ${corruptedBytes.hex()}"
         )
 
         // Step 4: Now verify the FIXED processor preserves UTF-8.
@@ -176,7 +176,7 @@ internal object StringsXmlEscapeProcessorTest {
 
         val processor = StringsXmlEscapeProcessor(
             get = { _, _ -> stringsXml },
-            packageDirectories = mapOf("com.test.escape.win" to packageDir),
+            packageDirectories = mapOf("com.test.escape.win" to packageDir)
         )
         processor.process()
 
@@ -184,7 +184,7 @@ internal object StringsXmlEscapeProcessorTest {
         // The attribute should survive as UTF-8 bytes. The key: no corruption bytes (E2 86 3F).
         assertFalse(
             containsSubArray(fixedBytes, corruptedArrow),
-            "Found corrupted bytes E2 86 3F — UTF-8 was not used",
+            "Found corrupted bytes E2 86 3F — UTF-8 was not used"
         )
     }
 
@@ -203,7 +203,7 @@ internal object StringsXmlEscapeProcessorTest {
 
         val processor = StringsXmlEscapeProcessor(
             get = { _, _ -> stringsXml },
-            packageDirectories = mapOf("com.test" to packageDir),
+            packageDirectories = mapOf("com.test" to packageDir)
         )
 
         processor.process()
@@ -223,7 +223,7 @@ internal object StringsXmlEscapeProcessorTest {
 
         val processor = StringsXmlEscapeProcessor(
             get = { _, _ -> stringsXml },
-            packageDirectories = mapOf("com.test" to packageDir),
+            packageDirectories = mapOf("com.test" to packageDir)
         )
 
         processor.process()

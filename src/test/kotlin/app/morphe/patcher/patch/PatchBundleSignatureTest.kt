@@ -7,6 +7,7 @@ package app.morphe.patcher.patch
 
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -49,6 +50,13 @@ class PatchBundleSignatureTest {
     fun `unsigned bundle has no signer`() {
         assertNull(PatchBundleSignature.verify(bundle()))
         assertNull(PatchBundleSignature.verify(bundle(comment = "built by hand")))
+    }
+
+    @Test
+    fun `bundle cut short fails instead of reading as unsigned`() {
+        val file = bundle().also { PatchBundleSignature.sign(it, PRIVATE_KEY) }
+        file.writeBytes(file.readBytes().copyOf(file.length().toInt() / 2))
+        assertFailsWith<IOException> { PatchBundleSignature.verify(file) }
     }
 
     @Test

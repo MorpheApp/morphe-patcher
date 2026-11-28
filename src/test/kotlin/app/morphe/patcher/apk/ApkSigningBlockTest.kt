@@ -71,7 +71,7 @@ internal class ApkSigningBlockTest {
     @Test
     fun `the v2 signature goes first, in place of the one the block has`() {
         val block = ApkSigningBlock.build(
-            listOf(entry(ApkSignatureScheme.V3.id, 40), entry(ApkSignatureScheme.V2.id, 20)),
+            listOf(entry(ApkSignatureScheme.V3.id, 40), entry(ApkSignatureScheme.V2.id, 20))
         )
         val signature = ByteArray(1671) { it.toByte() }
 
@@ -79,7 +79,7 @@ internal class ApkSigningBlockTest {
 
         assertEquals(
             listOf(ApkSignatureScheme.V2.id, ApkSignatureScheme.V3.id, ApkSigningBlock.PADDING_ID),
-            read.map { it.id },
+            read.map { it.id }
         )
         assertContentEquals(signature, read.first().value)
     }
@@ -101,7 +101,7 @@ internal class ApkSigningBlockTest {
 
         assertEquals(
             listOf(2, ApkSigningBlock.PADDING_ID),
-            RandomAccessFile(apk, "r").use { ApkSigningBlock.entriesOf(DataSources.asDataSource(it)) }.map { it.id },
+            RandomAccessFile(apk, "r").use { ApkSigningBlock.entriesOf(DataSources.asDataSource(it)) }.map { it.id }
         )
         assertEquals(4096L, blockSizeOf(apk), "the first block is gone")
         ZipFile(apk).use { zip ->

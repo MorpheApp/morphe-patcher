@@ -74,7 +74,7 @@ internal class PhaseTimings(private val logger: Logger, private val name: String
         logger.info(
             values.entries.joinToString(" ", prefix = "Timings $name: ") { (label, value) ->
                 if (value.isCounter) "$label=${value.amount}" else "$label=${value.amount.nanoseconds.toLogString()}"
-            },
+            }
         )
     }
 }

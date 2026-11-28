@@ -30,7 +30,7 @@ internal data class PatchBundleInfo(
     val name: String?,
     val version: String?,
     val patcherVersion: String?,
-    val retryingFiltersCanChangeMatches: Boolean = true,
+    val retryingFiltersCanChangeMatches: Boolean = true
 ) {
     override fun toString() = buildString {
         append(name ?: file.name)
@@ -59,7 +59,7 @@ internal data class PatchBundleInfo(
             // Creates MatchAfterImmediately filters inside Morphe Patcher.
             "opcodesToFilters",
             // Implemented by custom locations.
-            "indexIsValidForMatching",
+            "indexIsValidForMatching"
         )
 
         /**
@@ -78,7 +78,7 @@ internal data class PatchBundleInfo(
                 manifest?.name,
                 manifest?.version,
                 patcherVersion,
-                builtForRetryingAllFilters || retryingFiltersCanChangeMatches(file),
+                builtForRetryingAllFilters || retryingFiltersCanChangeMatches(file)
             )
         }
 

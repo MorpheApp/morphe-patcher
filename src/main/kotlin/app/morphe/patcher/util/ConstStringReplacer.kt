@@ -53,7 +53,7 @@ internal fun PatchClasses.replaceConstStrings(replacements: List<Pair<StringFilt
  */
 internal fun PatchClasses.replaceConstStrings(
     filters: List<StringFilter>,
-    replacement: (method: Method, index: Int, string: String) -> String?,
+    replacement: (method: Method, index: Int, string: String) -> String?
 ): Int {
     val matcher = StringFilterMatcher(filters, rejectDuplicateExactStrings = false)
 
@@ -70,7 +70,7 @@ internal fun PatchClasses.replaceConstStrings(
  */
 private fun PatchClasses.replaceConstStrings(
     matcher: StringFilterMatcher,
-    replacement: (filterIndex: Int, method: Method, index: Int, string: String) -> String?,
+    replacement: (filterIndex: Int, method: Method, index: Int, string: String) -> String?
 ): Int {
     if (matcher.isEmpty) return 0
 
@@ -99,7 +99,7 @@ private fun replaceInClass(
     wrapper: PatchClasses.ClassDefWrapper,
     methods: Iterable<Method>,
     matcher: StringFilterMatcher,
-    replacement: (filterIndex: Int, method: Method, index: Int, string: String) -> String?,
+    replacement: (filterIndex: Int, method: Method, index: Int, string: String) -> String?
 ): Int {
     val classDef = wrapper.classDef
     var changedMethods: ArrayList<MethodReplacements>? = null
@@ -152,7 +152,7 @@ private fun replaceInClass(
         replacements.forEach { (index, register, string) ->
             mutableMethod.replaceInstruction(
                 index,
-                BuilderInstruction21c(Opcode.CONST_STRING, register, ImmutableStringReference(string)),
+                BuilderInstruction21c(Opcode.CONST_STRING, register, ImmutableStringReference(string))
             )
         }
         replacedCount += replacements.size
@@ -181,7 +181,7 @@ private data class InstructionReplacement(val index: Int, val register: Int, val
 private data class MethodReplacements(
     val methodIndex: Int,
     val method: Method,
-    val replacements: List<InstructionReplacement>,
+    val replacements: List<InstructionReplacement>
 )
 
 /**
@@ -245,7 +245,7 @@ private class StringFilterMatcher(filters: List<StringFilter>, rejectDuplicateEx
      * Indexed classes with a string that a filter matches, without duplicates.
      */
     fun indexedClasses(
-        stringMap: Map<String, List<PatchClasses.ClassDefWrapper>>,
+        stringMap: Map<String, List<PatchClasses.ClassDefWrapper>>
     ): List<PatchClasses.ClassDefWrapper> {
         val classes = LinkedHashSet<PatchClasses.ClassDefWrapper>()
 

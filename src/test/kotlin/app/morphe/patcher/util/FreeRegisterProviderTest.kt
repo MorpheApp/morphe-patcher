@@ -47,7 +47,7 @@ class FreeRegisterProviderTest {
         registers: Int,
         body: String,
         parameters: String = "",
-        returnType: String = "V",
+        returnType: String = "V"
     ): MutableMethod {
         val smali = """
             .class public LTest;

@@ -55,7 +55,7 @@ class BytecodeUtilsTest {
         body: String,
         modifiers: String = "public",
         parameters: String = "",
-        returnType: String = "V",
+        returnType: String = "V"
     ): MutableClass {
         val smali = """
             .class public LTest;

@@ -7,6 +7,9 @@ package app.morphe.patcher
 
 import java.util.Properties
 
+/** The version of this Morphe Patcher, such as `2.7.0`, or null if its build recorded none. */
+val currentPatcherVersion: String? get() = PatcherVersion.current?.toString()
+
 /**
  * A version of Morphe Patcher, such as `2.0.0` or `2.0.0-dev.2`, ordered the way semantic versions
  * are: a pre-release comes before the release it leads up to.
@@ -14,7 +17,7 @@ import java.util.Properties
 internal class PatcherVersion private constructor(
     private val text: String,
     private val core: List<Int>,
-    private val preRelease: List<String>,
+    private val preRelease: List<String>
 ) : Comparable<PatcherVersion> {
     override fun compareTo(other: PatcherVersion): Int {
         for (index in core.indices) {
@@ -63,7 +66,7 @@ internal class PatcherVersion private constructor(
             return PatcherVersion(
                 trimmed,
                 listOf(major, minor, patch).map { it.toIntOrNull() ?: return null },
-                if (preRelease.isEmpty()) emptyList() else preRelease.split('.'),
+                if (preRelease.isEmpty()) emptyList() else preRelease.split('.')
             )
         }
 

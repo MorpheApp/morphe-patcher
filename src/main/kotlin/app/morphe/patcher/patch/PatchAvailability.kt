@@ -26,7 +26,7 @@ enum class InstallerType {
      * An elevated non-root install performed via Shizuku. Behaves like [STANDARD]
      * for most patches; separated so a patch can differentiate if needed.
      */
-    SHIZUKU,
+    SHIZUKU
 }
 
 /**
@@ -41,7 +41,7 @@ enum class ApkArchitecture {
     ARMEABI_V7A,
     X86_64,
     X86,
-    UNIVERSAL,
+    UNIVERSAL
 }
 
 /**
@@ -61,7 +61,7 @@ enum class PatchAvailability {
     REQUIRED,
 
     /** Force-excluded. The user cannot add it. */
-    UNAVAILABLE,
+    UNAVAILABLE
 }
 
 /**

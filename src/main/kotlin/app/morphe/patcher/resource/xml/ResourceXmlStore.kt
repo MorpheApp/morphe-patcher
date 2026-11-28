@@ -170,7 +170,7 @@ internal class ResourceXmlStore(private val host: ResourceXmlHost) {
         decoder: OnRequestDecoder,
         decodablePackage: DecodablePackage,
         edits: ValuesEdits,
-        copy: Boolean,
+        copy: Boolean
     ): ResourceXml {
         claim(key)
         val table = if (copy) decodablePackage.valuesFiles[key.path]?.let { decoder.valuesTable(decodablePackage, it) } else null

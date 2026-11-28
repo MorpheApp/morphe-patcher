@@ -58,7 +58,7 @@ internal class ApkFormFactorTest {
         val bundle = zip(
             "bundle.apkm",
             "split_config.arm64_v8a.apk" to apk(manifest(split = "config.arm64_v8a")).readBytes(),
-            "base.apk" to apk(manifest(features = mapOf(WATCH to true))).readBytes(),
+            "base.apk" to apk(manifest(features = mapOf(WATCH to true))).readBytes()
         )
 
         assertEquals(FormFactor.WEARABLE, ApkFormFactor.of(bundle))
@@ -69,7 +69,7 @@ internal class ApkFormFactorTest {
         val bundle = zip(
             "bundle.xapk",
             "config.xxhdpi.apk" to apk(manifest(split = "config.xxhdpi")).readBytes(),
-            "com.example.apk" to apk(manifest(features = mapOf(LEANBACK to true))).readBytes(),
+            "com.example.apk" to apk(manifest(features = mapOf(LEANBACK to true))).readBytes()
         )
 
         assertEquals(FormFactor.TV, ApkFormFactor.of(bundle))
@@ -103,7 +103,7 @@ internal class ApkFormFactorTest {
     private fun manifest(
         features: Map<String, Boolean?> = emptyMap(),
         launchers: List<String> = emptyList(),
-        split: String? = null,
+        split: String? = null
     ) = AndroidManifestBlock().apply {
         setPackageName("com.example")
         versionCode = 1

@@ -29,7 +29,7 @@ object ApkFormFactor {
     private val TV_FEATURES = setOf(
         "android.software.leanback",
         "android.software.leanback_only",
-        "android.hardware.type.television",
+        "android.hardware.type.television"
     )
 
     private const val CATEGORY_LAUNCHER = "android.intent.category.LAUNCHER"

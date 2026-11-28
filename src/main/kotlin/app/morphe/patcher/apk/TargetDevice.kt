@@ -19,7 +19,7 @@ import java.util.Locale
 class TargetDevice @JvmOverloads constructor(
     val supportedAbis: List<String>,
     val localeTags: List<String> = emptyList(),
-    val densityDpi: Int? = null,
+    val densityDpi: Int? = null
 ) {
     private val abiTokens = supportedAbis.firstOrNull()?.let(Abi::tokensOf).orEmpty()
 
@@ -66,7 +66,7 @@ class TargetDevice @JvmOverloads constructor(
             213 to "tvdpi",
             240 to "hdpi",
             320 to "xhdpi",
-            480 to "xxhdpi",
+            480 to "xxhdpi"
         )
 
         fun bucketOf(dpi: Int) = DENSITY_BUCKETS.firstOrNull { (maxDpi, _) -> dpi <= maxDpi }?.second ?: "xxxhdpi"

@@ -97,7 +97,7 @@ enum class StringComparisonType {
  */
 fun parametersMatch(
     targetMethodParameters: Iterable<CharSequence>,
-    fingerprintParameters: Iterable<CharSequence>,
+    fingerprintParameters: Iterable<CharSequence>
 ): Boolean {
     if (fingerprintParameters.count() != targetMethodParameters.count()) return false
     val fingerprintIterator = fingerprintParameters.iterator()

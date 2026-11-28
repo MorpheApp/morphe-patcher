@@ -32,7 +32,7 @@ internal constructor(
     val description: String? = null,
     val required: Boolean = false,
     val type: KType,
-    val validator: Option<T>.(T?) -> Boolean = { true },
+    val validator: Option<T>.(T?) -> Boolean = { true }
 )
 {
     /**
@@ -62,7 +62,7 @@ internal constructor(
         description: String? = null,
         required: Boolean = false,
         type: KType,
-        validator: Option<T>.(T?) -> Boolean = { true },
+        validator: Option<T>.(T?) -> Boolean = { true }
     ) : this(name, default, values, name, description, required, type, validator)
 
     /**
@@ -120,13 +120,13 @@ internal constructor(
 
     operator fun getValue(
         thisRef: Any?,
-        property: KProperty<*>,
+        property: KProperty<*>
     ) = value
 
     operator fun setValue(
         thisRef: Any?,
         property: KProperty<*>,
-        value: T?,
+        value: T?
     ) {
         this.value = value
     }
@@ -140,7 +140,7 @@ internal constructor(
  * @constructor Create a new [Options].
  */
 class Options internal constructor(
-    private val options: Map<String, Option<*>>,
+    private val options: Map<String, Option<*>>
 ) : Map<String, Option<*>> by options {
     internal constructor(options: Set<Option<*>>) : this(options.associateBy { it.name })
 
@@ -161,7 +161,7 @@ class Options internal constructor(
         } catch (e: ClassCastException) {
             throw OptionException.InvalidValueTypeException(
                 value?.let { it::class.java.name } ?: "null",
-                option.value?.let { it::class.java.name } ?: "null",
+                option.value?.let { it::class.java.name } ?: "null"
             )
         }
     }
@@ -198,7 +198,7 @@ fun stringOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ): Option<String> = StringOption(key, default, values, title, description, required, validator)
 
 /**
@@ -223,9 +223,9 @@ fun PatchBuilder<*>.stringOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ): Option<String> = app.morphe.patcher.patch.stringOption(
-    key, default, values, title, description, required, validator,
+    key, default, values, title, description, required, validator
 ).also { it() }
 
 /**
@@ -250,7 +250,7 @@ fun intOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Int>.(Int?) -> Boolean = { true },
+    validator: Option<Int>.(Int?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -258,7 +258,7 @@ fun intOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -283,7 +283,7 @@ fun PatchBuilder<*>.intOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Int>.(Int?) -> Boolean = { true },
+    validator: Option<Int>.(Int?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -291,7 +291,7 @@ fun PatchBuilder<*>.intOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -316,7 +316,7 @@ fun booleanOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Boolean>.(Boolean?) -> Boolean = { true },
+    validator: Option<Boolean>.(Boolean?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -324,7 +324,7 @@ fun booleanOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -349,7 +349,7 @@ fun PatchBuilder<*>.booleanOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Boolean>.(Boolean?) -> Boolean = { true },
+    validator: Option<Boolean>.(Boolean?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -357,7 +357,7 @@ fun PatchBuilder<*>.booleanOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -382,7 +382,7 @@ fun floatOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Float>.(Float?) -> Boolean = { true },
+    validator: Option<Float>.(Float?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -390,7 +390,7 @@ fun floatOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -415,7 +415,7 @@ fun PatchBuilder<*>.floatOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Float>.(Float?) -> Boolean = { true },
+    validator: Option<Float>.(Float?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -423,7 +423,7 @@ fun PatchBuilder<*>.floatOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -448,7 +448,7 @@ fun longOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Long>.(Long?) -> Boolean = { true },
+    validator: Option<Long>.(Long?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -456,7 +456,7 @@ fun longOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -481,7 +481,7 @@ fun PatchBuilder<*>.longOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Long>.(Long?) -> Boolean = { true },
+    validator: Option<Long>.(Long?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -489,7 +489,7 @@ fun PatchBuilder<*>.longOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -514,7 +514,7 @@ fun stringsOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<String>>.(List<String>?) -> Boolean = { true },
+    validator: Option<List<String>>.(List<String>?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -522,7 +522,7 @@ fun stringsOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -547,7 +547,7 @@ fun PatchBuilder<*>.stringsOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<String>>.(List<String>?) -> Boolean = { true },
+    validator: Option<List<String>>.(List<String>?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -555,7 +555,7 @@ fun PatchBuilder<*>.stringsOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -580,7 +580,7 @@ fun intsOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true },
+    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -588,7 +588,7 @@ fun intsOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -613,7 +613,7 @@ fun PatchBuilder<*>.intsOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true },
+    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -621,7 +621,7 @@ fun PatchBuilder<*>.intsOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -646,7 +646,7 @@ fun booleansOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Boolean>>.(List<Boolean>?) -> Boolean = { true },
+    validator: Option<List<Boolean>>.(List<Boolean>?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -654,7 +654,7 @@ fun booleansOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -679,7 +679,7 @@ fun PatchBuilder<*>.booleansOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Boolean>>.(List<Boolean>?) -> Boolean = { true },
+    validator: Option<List<Boolean>>.(List<Boolean>?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -687,7 +687,7 @@ fun PatchBuilder<*>.booleansOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -712,7 +712,7 @@ fun PatchBuilder<*>.floatsOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Float>>.(List<Float>?) -> Boolean = { true },
+    validator: Option<List<Float>>.(List<Float>?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -720,7 +720,7 @@ fun PatchBuilder<*>.floatsOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -745,7 +745,7 @@ fun longsOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Long>>.(List<Long>?) -> Boolean = { true },
+    validator: Option<List<Long>>.(List<Long>?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -753,7 +753,7 @@ fun longsOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -778,7 +778,7 @@ fun PatchBuilder<*>.longsOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Long>>.(List<Long>?) -> Boolean = { true },
+    validator: Option<List<Long>>.(List<Long>?) -> Boolean = { true }
 ) = option(
     key,
     default,
@@ -786,7 +786,7 @@ fun PatchBuilder<*>.longsOption(
     title,
     description,
     required,
-    validator,
+    validator
 )
 
 /**
@@ -811,7 +811,7 @@ inline fun <reified T> option(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    noinline validator: Option<T>.(T?) -> Boolean = { true },
+    noinline validator: Option<T>.(T?) -> Boolean = { true }
 ) = Option(
     key,
     default,
@@ -820,7 +820,7 @@ inline fun <reified T> option(
     description,
     required,
     typeOf<T>(),
-    validator,
+    validator
 )
 
 /**
@@ -845,7 +845,7 @@ inline fun <reified T> PatchBuilder<*>.option(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    noinline validator: Option<T>.(T?) -> Boolean = { true },
+    noinline validator: Option<T>.(T?) -> Boolean = { true }
 ) = app.morphe.patcher.patch.option(
     key,
     default,
@@ -853,7 +853,7 @@ inline fun <reified T> PatchBuilder<*>.option(
     title,
     description,
     required,
-    validator,
+    validator
 ).also { it() }
 
 /**

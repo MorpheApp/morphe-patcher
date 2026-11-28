@@ -25,7 +25,7 @@ internal class BaselineProfile(val dexFiles: List<DexProfile>) {
     fun toApkEntries(): Map<String, ByteArray> = mapOf(
         PROFILE_ENTRY to writeAsset(),
         METADATA_ENTRY to writeMetadata(),
-        EMBEDDED_PROFILE_ENTRY to writeArtProfile(ArtProfileVersion.V015),
+        EMBEDDED_PROFILE_ENTRY to writeArtProfile(ArtProfileVersion.V015)
     )
 
     /** The profile as `baseline.prof` holds it, keyed by DEX entry name. */
@@ -141,7 +141,7 @@ internal class BaselineProfile(val dexFiles: List<DexProfile>) {
                     classes = classes,
                     classDefs = IntArray(0),
                     methods = methods,
-                    methodFlags = flags,
+                    methodFlags = flags
                 )
             }
             require(!body.hasRemaining()) { "The profile has data after its DEX files" }
@@ -341,7 +341,7 @@ internal class DexProfile(
     val classes: IntArray,
     val classDefs: IntArray,
     val methods: IntArray,
-    val methodFlags: ByteArray,
+    val methodFlags: ByteArray
 ) {
     val isEmpty get() = classes.isEmpty() && methods.isEmpty()
 

@@ -65,7 +65,7 @@ fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     smali: String,
-    parameters: List<String>? = null,
+    parameters: List<String>? = null
 ): MutableMethod = addPatchInterface(::classDefByOrNull, interfaceName, methodName, smali, parameters)
 
 /**
@@ -96,7 +96,7 @@ fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     reference: MethodReference,
-    parameters: List<String>? = null,
+    parameters: List<String>? = null
 ): MutableMethod = addPatchInterface(::classDefByOrNull, interfaceName, methodName, reference, parameters)
 
 /**
@@ -127,7 +127,7 @@ fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     field: FieldReference,
-    parameters: List<String>? = null,
+    parameters: List<String>? = null
 ): MutableMethod = addPatchInterface(::classDefByOrNull, interfaceName, methodName, field, parameters)
 
 internal fun MutableClass.addPatchInterface(
@@ -135,7 +135,7 @@ internal fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     smali: String,
-    parameters: List<String>?,
+    parameters: List<String>?
 ): MutableMethod {
     val interfaceType = interfaceName.toClassType()
     val interfaceMethod = findInterfaceMethod(resolver, interfaceType, methodName, parameters)
@@ -144,7 +144,7 @@ internal fun MutableClass.addPatchInterface(
         interfaceType,
         interfaceMethod,
         localRegisters = localRegisterCount(smali),
-        smali,
+        smali
     )
 }
 
@@ -153,7 +153,7 @@ internal fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     reference: MethodReference,
-    parameters: List<String>?,
+    parameters: List<String>?
 ): MutableMethod {
     val interfaceType = interfaceName.toClassType()
     val interfaceMethod = findInterfaceMethod(resolver, interfaceType, methodName, parameters)
@@ -241,7 +241,7 @@ internal fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     field: FieldReference,
-    parameters: List<String>?,
+    parameters: List<String>?
 ): MutableMethod {
     val interfaceType = interfaceName.toClassType()
     val interfaceMethod = findInterfaceMethod(resolver, interfaceType, methodName, parameters)
@@ -301,7 +301,7 @@ private fun MutableClass.addImplementation(
     interfaceType: String,
     interfaceMethod: Method,
     localRegisters: Int,
-    smali: String,
+    smali: String
 ): MutableMethod {
     val parameterTypes = interfaceMethod.parameterTypes.map(CharSequence::toString)
 
@@ -331,7 +331,7 @@ private fun MutableClass.addImplementation(
         methodAccessFlags,
         null,
         null,
-        MutableMethodImplementation(localRegisters + parameterRegisters),
+        MutableMethodImplementation(localRegisters + parameterRegisters)
     ).toMutable()
 
     try {
@@ -340,7 +340,7 @@ private fun MutableClass.addImplementation(
         throw PatchException(
             "Could not compile the instructions of ${interfaceMethod.describe()} " +
                 "added to $type:\n${smali.trimIndent()}",
-            ex,
+            ex
         )
     }
 
@@ -356,7 +356,7 @@ private fun findInterfaceMethod(
     resolver: ClassResolver,
     interfaceType: String,
     methodName: String,
-    parameters: List<String>?,
+    parameters: List<String>?
 ): Method {
     val interfaceClass = resolver(interfaceType)
         ?: throw PatchException("Could not find interface: $interfaceType")
@@ -411,7 +411,7 @@ private fun findInterfaceMethod(
 private fun MutableClass.requireMemberOfThisClass(
     resolver: ClassResolver,
     definingClass: String,
-    member: Any,
+    member: Any
 ) {
     if (definingClass == type) return
 

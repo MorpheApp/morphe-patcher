@@ -26,7 +26,7 @@ internal class StrippedDexProfile private constructor(
     private val movedClasses: Set<String>,
     private val movedMethods: Map<String, Int>,
     /** The classes that declare [movedMethods], whose methods an added DEX file is searched for. */
-    private val movedMethodOwners: Set<String>,
+    private val movedMethodOwners: Set<String>
 ) {
     /**
      * A DEX file of the patched APK. The contents are read once, when they are needed, so that only one
@@ -69,7 +69,7 @@ internal class StrippedDexProfile private constructor(
         val (classes, classDefs) = definedClasses(profile.classes, ids.classDefTypes(), ids.typeCount)
         return DexProfile(
             dex.name, crc32(contents), ids.typeCount, ids.methodCount, classes, classDefs,
-            profile.methods, profile.methodFlags,
+            profile.methods, profile.methodFlags
         )
     }
 
@@ -117,7 +117,7 @@ internal class StrippedDexProfile private constructor(
             classes = classes.toIntArray().apply { sort() },
             classDefs = classDefs.toIntArray().apply { sort() },
             methods = methods.toIntArray(),
-            methodFlags = flags.toByteArray(),
+            methodFlags = flags.toByteArray()
         )
     }
 
@@ -137,7 +137,7 @@ internal class StrippedDexProfile private constructor(
             profile: BaselineProfile,
             originalDex: Map<String, ByteBuffer>,
             originalChecksums: Map<String, Int>,
-            changedClasses: Set<String>,
+            changedClasses: Set<String>
         ): StrippedDexProfile {
             val kept = HashMap<String, DexProfile>()
             val movedClasses = HashSet<String>()
@@ -179,7 +179,7 @@ internal class StrippedDexProfile private constructor(
                 val (classes, classDefs) = definedClasses(stayingClasses.toIntArray(), definitionTypes, ids.typeCount)
                 kept[dexProfile.name] = DexProfile(
                     dexProfile.name, dexProfile.checksum, ids.typeCount, ids.methodCount, classes, classDefs,
-                    methods.toIntArray(), flags.toByteArray(),
+                    methods.toIntArray(), flags.toByteArray()
                 )
             }
 

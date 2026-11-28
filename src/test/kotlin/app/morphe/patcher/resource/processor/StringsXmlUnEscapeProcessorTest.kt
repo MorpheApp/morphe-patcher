@@ -43,7 +43,7 @@ internal object StringsXmlUnEscapeProcessorTest {
         // After unescaping, \n becomes actual newline and \t becomes actual tab
         assertTrue(
             result.contains("\n") || result.contains("&#10;"),
-            "Expected unescaped newline in output",
+            "Expected unescaped newline in output"
         )
     }
 
@@ -54,7 +54,7 @@ internal object StringsXmlUnEscapeProcessorTest {
         // After unescaping, \u2190 should become the literal ← character
         assertTrue(
             result.contains("\u2190") || result.contains("&#8592;"),
-            "Expected unescaped U+2190 (←) in output, but got: $result",
+            "Expected unescaped U+2190 (←) in output, but got: $result"
         )
     }
 
@@ -63,7 +63,7 @@ internal object StringsXmlUnEscapeProcessorTest {
         val result = processAndRead("""<resources><string name="t">line1\rline2</string></resources>""")
         assertTrue(
             result.contains("\r") || result.contains("&#13;"),
-            "Expected unescaped carriage return in output",
+            "Expected unescaped carriage return in output"
         )
     }
 
@@ -127,7 +127,7 @@ internal object StringsXmlUnEscapeProcessorTest {
     @Test
     fun `process preserves XML namespace prefix declarations`() {
         val result = processAndRead(
-            """<resources xmlns:android="http://schemas.android.com/apk/res/android"><string name="t" android:translatable="false">it\'s</string></resources>""",
+            """<resources xmlns:android="http://schemas.android.com/apk/res/android"><string name="t" android:translatable="false">it\'s</string></resources>"""
         )
 
         assertContains(result, "xmlns:android=\"http://schemas.android.com/apk/res/android\"")
@@ -139,7 +139,7 @@ internal object StringsXmlUnEscapeProcessorTest {
     @Test
     fun `process preserves multiple namespace prefixes`() {
         val result = processAndRead(
-            """<resources xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><string name="t" tools:ignore="Typos" android:translatable="false">hello</string></resources>""",
+            """<resources xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><string name="t" tools:ignore="Typos" android:translatable="false">hello</string></resources>"""
         )
 
         assertContains(result, "xmlns:android=")
@@ -162,7 +162,7 @@ internal object StringsXmlUnEscapeProcessorTest {
         val eAcuteUtf8 = byteArrayOf(0xC3.toByte(), 0xA9.toByte())
         assertTrue(
             containsSubArray(bytes, eAcuteUtf8),
-            "Expected UTF-8 bytes C3 A9 for é in attribute value, bytes: ${bytes.hex()}",
+            "Expected UTF-8 bytes C3 A9 for é in attribute value, bytes: ${bytes.hex()}"
         )
     }
 
@@ -175,7 +175,7 @@ internal object StringsXmlUnEscapeProcessorTest {
         val arrowUtf8 = byteArrayOf(0xE2.toByte(), 0x86.toByte(), 0x90.toByte())
         assertTrue(
             containsSubArray(bytes, arrowUtf8),
-            "Expected UTF-8 bytes E2 86 90 for U+2190 in output, bytes: ${bytes.hex()}",
+            "Expected UTF-8 bytes E2 86 90 for U+2190 in output, bytes: ${bytes.hex()}"
         )
     }
 
@@ -201,7 +201,7 @@ internal object StringsXmlUnEscapeProcessorTest {
         assertTrue(
             containsSubArray(corruptedBytes, corruptedArrow),
             "Expected corruption (E2 86 3F) when round-tripping through Windows-1252, " +
-                "bytes: ${corruptedBytes.hex()}",
+                "bytes: ${corruptedBytes.hex()}"
         )
 
         // Step 4: Verify the fixed processor preserves UTF-8.
@@ -214,7 +214,7 @@ internal object StringsXmlUnEscapeProcessorTest {
 
         val processor = StringsXmlUnEscapeProcessor(
             get = { _, _ -> stringsXml },
-            packageDirectories = mapOf("com.test.unescape.win" to packageDir),
+            packageDirectories = mapOf("com.test.unescape.win" to packageDir)
         )
         processor.process()
 
@@ -224,11 +224,11 @@ internal object StringsXmlUnEscapeProcessorTest {
         val arrowUtf8 = byteArrayOf(0xE2.toByte(), 0x86.toByte(), 0x90.toByte())
         assertTrue(
             containsSubArray(fixedBytes, arrowUtf8),
-            "Expected UTF-8 bytes E2 86 90 for U+2190 after processor, bytes: ${fixedBytes.hex()}",
+            "Expected UTF-8 bytes E2 86 90 for U+2190 after processor, bytes: ${fixedBytes.hex()}"
         )
         assertFalse(
             containsSubArray(fixedBytes, corruptedArrow),
-            "Found corrupted bytes E2 86 3F — UTF-8 was not used",
+            "Found corrupted bytes E2 86 3F — UTF-8 was not used"
         )
     }
 
@@ -244,7 +244,7 @@ internal object StringsXmlUnEscapeProcessorTest {
 
         val processor = StringsXmlUnEscapeProcessor(
             get = { _, _ -> stringsXml },
-            packageDirectories = mapOf("com.test" to packageDir),
+            packageDirectories = mapOf("com.test" to packageDir)
         )
 
         processor.process()
@@ -261,7 +261,7 @@ internal object StringsXmlUnEscapeProcessorTest {
 
         val processor = StringsXmlUnEscapeProcessor(
             get = { _, _ -> stringsXml },
-            packageDirectories = mapOf("com.test" to packageDir),
+            packageDirectories = mapOf("com.test" to packageDir)
         )
 
         processor.process()

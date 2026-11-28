@@ -16,7 +16,6 @@ import app.morphe.patcher.apk.ApkUtils
 import app.morphe.patcher.apk.CompressedDexFiles
 import app.morphe.patcher.apk.overlapDexCompression
 import app.morphe.patcher.apk.storedDexFilesIn
-import app.morphe.patcher.apk.storesDexUncompressed
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.logging.toLogString
 import app.morphe.patcher.patch.BytecodePatch
@@ -110,7 +109,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
      */
     operator fun invoke(onPatchExecuting: (Patch) -> Unit = {}) = flow {
         fun Patch.execute(
-            executedPatches: LinkedHashMap<Patch, PatchResult>,
+            executedPatches: LinkedHashMap<Patch, PatchResult>
         ): PatchResult {
             // If the patch was executed before or failed, return it's the result.
             executedPatches[this]?.let { patchResult ->
@@ -126,8 +125,8 @@ class Patcher(private val config: PatcherConfig) : Closeable {
                         this,
                         PatchException(
                             "The patch \"$this\" depends on \"$dependency\", which raised an exception",
-                            it,
-                        ).withoutStackTrace(),
+                            it
+                        ).withoutStackTrace()
                     )
                 }
             }
@@ -232,7 +231,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
             dex.storeUncompressed,
             context.retainsV1Signature,
             retainedV2Signature(),
-            dex.profile,
+            dex.profile
         )
     }
 
@@ -263,7 +262,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
             dex.storeUncompressed,
             timings,
             overlapDexCompression,
-            dex.profile?.entries.orEmpty(),
+            dex.profile?.entries.orEmpty()
         ).use { compressedDexFiles ->
             context.resourceContext.writeApk(outputApk, compressedDexFiles, timings)
         }
@@ -288,14 +287,14 @@ class Patcher(private val config: PatcherConfig) : Closeable {
      * The DEX files the patched APK gets, see [compileDexFiles].
      *
      * @param complete Whether [files] replaces every DEX file of the input APK.
-     * @param storeUncompressed Whether [files] are stored rather than compressed, see [storesDexUncompressed].
+     * @param storeUncompressed Whether [files] are stored rather than compressed, see [app.morphe.patcher.apk.usesEmbeddedDex].
      * @param profile The baseline profile entries that replace those of the input APK, if any do.
      */
     private class CompiledDexFiles(
         val files: Set<PatcherResult.PatchedDexFile>,
         val complete: Boolean,
         val storeUncompressed: Boolean,
-        val profile: ProfileEntries?,
+        val profile: ProfileEntries?
     )
 
     /**
@@ -312,7 +311,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
         val patchedDexFiles = context.bytecodeContext.get()
         context.bytecodeContext.close()
         val dexFilesComplete = !config.bytecodeEnabled || context.bytecodeContext.dexFilesComplete
-        val storeUncompressed = storesDexUncompressed(config.apkFile)
+        val storeUncompressed = context.packageMetadata.usesEmbeddedDex
         // A partial set leaves the DEX files it does not name as the input holds them, so the stored ones
         // are written again, to be compressed with the rest rather than kept stored beside them
         val dexFiles = if (dexFilesComplete || storeUncompressed) {
@@ -344,7 +343,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
             Patch::class.java.name,
             BytecodePatch::class.java.name,
             RawResourcePatch::class.java.name,
-            ResourcePatch::class.java.name,
+            ResourcePatch::class.java.name
         )
 
         /**

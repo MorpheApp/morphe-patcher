@@ -70,7 +70,7 @@ internal class TablePublicIdsTest {
             "string" to "added", // created already
             "attr" to "newAttr",
             "bool" to "flag", // another type without ids
-            "dimen" to "third",
+            "dimen" to "third"
         )
         calls.forEach { (type, name) ->
             table.createPublicId(type, name)

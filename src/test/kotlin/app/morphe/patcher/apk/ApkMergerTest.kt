@@ -29,7 +29,7 @@ internal class ApkMergerTest {
     fun `extracts the OBB files of a bundle under the path they have inside it`() {
         val obb = ByteArray(4096) { it.toByte() }
         val bundle = writeBundle(
-            "Android/obb/com.example/game/main.1.com.example.obb" to obb,
+            "Android/obb/com.example/game/main.1.com.example.obb" to obb
         )
 
         val files = bundler.extractObbFiles(bundle, temporaryDirectory.resolve("out"))
@@ -42,7 +42,7 @@ internal class ApkMergerTest {
     fun `extracts every OBB file of a bundle`() {
         val bundle = writeBundle(
             "Android/obb/com.example/main.1.com.example.obb" to "one".toByteArray(),
-            "Android/obb/com.example/patch.2.com.example.obb" to "two".toByteArray(),
+            "Android/obb/com.example/patch.2.com.example.obb" to "two".toByteArray()
         )
 
         val files = bundler.extractObbFiles(bundle, temporaryDirectory.resolve("out"))
@@ -50,9 +50,9 @@ internal class ApkMergerTest {
         assertEquals(
             mapOf(
                 "Android/obb/com.example/main.1.com.example.obb" to "one",
-                "Android/obb/com.example/patch.2.com.example.obb" to "two",
+                "Android/obb/com.example/patch.2.com.example.obb" to "two"
             ),
-            files.mapValues { it.value.readText() },
+            files.mapValues { it.value.readText() }
         )
     }
 
@@ -64,7 +64,7 @@ internal class ApkMergerTest {
             "manifest.json" to "{}".toByteArray(),
             "icon.png" to "png".toByteArray(),
             "Android/data/com.example/files/save.dat" to "save".toByteArray(),
-            "Android/obb/com.example/main.1.com.example.obb" to "obb".toByteArray(),
+            "Android/obb/com.example/main.1.com.example.obb" to "obb".toByteArray()
         )
 
         val files = bundler.extractObbFiles(bundle, temporaryDirectory.resolve("out"))
@@ -90,7 +90,7 @@ internal class ApkMergerTest {
         assertFailsWith<FileNotFoundException> {
             bundler.extractObbFiles(
                 temporaryDirectory.resolve("missing.xapk"),
-                temporaryDirectory.resolve("out"),
+                temporaryDirectory.resolve("out")
             )
         }
     }
@@ -100,7 +100,7 @@ internal class ApkMergerTest {
         val bundle = writeBundle(
             "base.apk" to "apk".toByteArray(),
             "game.obb" to "obb".toByteArray(),
-            "extra/data.obb" to "nested".toByteArray(),
+            "extra/data.obb" to "nested".toByteArray()
         )
 
         val files = bundler.extractObbFiles(bundle, temporaryDirectory.resolve("out"))
@@ -135,7 +135,7 @@ internal class ApkMergerTest {
             "../escaped.obb" to "a".toByteArray(),
             "nested/../../escaped-two.obb" to "b".toByteArray(),
             caseDir.resolve("absolute.obb").absolutePath to "c".toByteArray(),
-            "Android/obb/com.example/ok.obb" to "d".toByteArray(),
+            "Android/obb/com.example/ok.obb" to "d".toByteArray()
         )
 
         val files = bundler.extractObbFiles(bundle, outputDir)
@@ -145,7 +145,7 @@ internal class ApkMergerTest {
         files.values.forEach { file ->
             assertTrue(
                 file.canonicalFile.toPath().startsWith(outputRoot),
-                "escaped to ${file.canonicalPath}",
+                "escaped to ${file.canonicalPath}"
             )
         }
         assertFalse(caseDir.resolve("escaped.obb").exists(), "wrote outside the output directory")
@@ -157,7 +157,7 @@ internal class ApkMergerTest {
     fun `logs the OBBs it skips for their path`() {
         val bundle = writeBundle(
             "../escaped.obb" to "a".toByteArray(),
-            "Android/obb/com.example/ok.obb" to "b".toByteArray(),
+            "Android/obb/com.example/ok.obb" to "b".toByteArray()
         )
         val logger = RecordingLogger()
 
@@ -165,7 +165,7 @@ internal class ApkMergerTest {
 
         assertEquals(
             listOf(LogLevel.WARN to "Skipping OBB file with a path outside the output directory: ../escaped.obb"),
-            logger.messages.filter { it.first == LogLevel.WARN },
+            logger.messages.filter { it.first == LogLevel.WARN }
         )
     }
 

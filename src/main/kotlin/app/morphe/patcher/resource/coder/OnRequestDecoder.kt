@@ -122,7 +122,7 @@ internal class DecodablePackage(val name: String, val id: Int, val directory: Fi
 internal class OnRequestDecoder(
     private val workingDir: File,
     private val module: () -> ApkModule,
-    timings: PhaseTimings? = null,
+    timings: PhaseTimings? = null
 ) {
     /** The packages of the resource table by their name. */
     val packages: Map<String, DecodablePackage>
@@ -167,7 +167,7 @@ internal class OnRequestDecoder(
             packageBlock.name to DecodablePackage(
                 packageBlock.name,
                 packageBlock.id,
-                workingDir.resolve(TableBlock.DIRECTORY_NAME).resolve(packageBlock.buildDecodeDirectoryName()),
+                workingDir.resolve(TableBlock.DIRECTORY_NAME).resolve(packageBlock.buildDecodeDirectoryName())
             ).also { it.hasOverlayables = !packageBlock.overlayableList.isEmpty }
         }
 
@@ -368,7 +368,7 @@ internal class OnRequestDecoder(
             AndroidManifestBlock.FILE_NAME,
             AndroidManifestBlock.FILE_NAME,
             packageBlock?.name.orEmpty(),
-            manifestBlock,
+            manifestBlock
         )
     }
 
@@ -454,7 +454,7 @@ internal class OnRequestDecoder(
     private fun decodeValues(
         packageBlock: PackageBlock,
         valuesFile: DecodablePackage.ValuesFile,
-        file: File,
+        file: File
     ) {
         val specTypePair = packageBlock.getSpecTypePair(valuesFile.type)
             ?: throw PatchException("No resources of type ${valuesFile.type} in ${packageBlock.name}")
@@ -469,7 +469,7 @@ internal class OnRequestDecoder(
             ArchiveNameAliasingSerializer(serializer),
             specTypePair,
             resConfig,
-            isFileEntry,
+            isFileEntry
         )
         serializers.onFinish(serializer, decoded)
 

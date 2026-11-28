@@ -20,7 +20,7 @@ import com.reandroid.json.JSONArray
  */
 internal class PathMap(
     /** Original APK names paired with the on-disk alias each is decoded to. */
-    entries: Iterable<Pair<String, String>>,
+    entries: Iterable<Pair<String, String>>
 ) {
     /** Original APK name → on-disk alias. */
     private val nameToAlias = mutableMapOf<String, String>()

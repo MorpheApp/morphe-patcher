@@ -44,8 +44,8 @@ internal class ApkUtilsTest {
                 mapOf(
                     "assets/original-only.txt" to "original".toByteArray(),
                     "res/raw/old.txt" to "old".toByteArray(),
-                    "classes.dex" to "original dex".toByteArray(),
-                ),
+                    "classes.dex" to "original dex".toByteArray()
+                )
             )
         }
         val resourcesApk = temporaryDirectory.resolve("resources.apk").also { apk ->
@@ -56,8 +56,8 @@ internal class ApkUtilsTest {
                     "assets/delete-me.txt" to "delete me".toByteArray(),
                     "res/raw/new.txt" to "new".toByteArray(),
                     "classes.dex" to "stale dex".toByteArray(),
-                    "classes99.dex" to "stale dex 99".toByteArray(),
-                ),
+                    "classes99.dex" to "stale dex 99".toByteArray()
+                )
             )
         }
         val otherResources = temporaryDirectory.resolve("other-resources").also { directory ->
@@ -71,14 +71,14 @@ internal class ApkUtilsTest {
         val result = PatcherResult(
             linkedSetOf(
                 PatcherResult.PatchedDexFile("classes.dex", primaryDex),
-                PatcherResult.PatchedDexFile("classes2.dex", secondaryDex),
+                PatcherResult.PatchedDexFile("classes2.dex", secondaryDex)
             ),
             PatcherResult.PatchedResources(
                 resourcesApk,
                 otherResources,
                 setOf("assets/raw-added.txt"),
-                setOf("assets/delete-me.txt"),
-            ),
+                setOf("assets/delete-me.txt")
+            )
         )
 
         result.applyTo(targetApk)
@@ -110,8 +110,8 @@ internal class ApkUtilsTest {
                     "META-INF/MANIFEST.MF" to "manifest".toByteArray(),
                     "META-INF/CERT.SF" to "signature file".toByteArray(),
                     "META-INF/CERT.RSA" to "signature block".toByteArray(),
-                    "META-INF/services/kept" to "service".toByteArray(),
-                ),
+                    "META-INF/services/kept" to "service".toByteArray()
+                )
             )
         }
         val otherResources = temporaryDirectory.resolve("other-resources").also { directory ->
@@ -127,9 +127,9 @@ internal class ApkUtilsTest {
                 null,
                 otherResources,
                 emptySet(),
-                setOf("assets/delete-me.txt"),
+                setOf("assets/delete-me.txt")
             ),
-            dexFilesComplete = false,
+            dexFilesComplete = false
         )
 
         result.applyTo(targetApk)
@@ -151,13 +151,13 @@ internal class ApkUtilsTest {
                 apk,
                 mapOf(
                     "classes.dex" to "original dex".toByteArray(),
-                    "classes2.dex" to "stale dex".toByteArray(),
-                ),
+                    "classes2.dex" to "stale dex".toByteArray()
+                )
             )
         }
         val result = PatcherResult(
             setOf(PatcherResult.PatchedDexFile("classes.dex", "patched dex".byteInputStream())),
-            PatcherResult.PatchedResources(null, null, emptySet(), emptySet()),
+            PatcherResult.PatchedResources(null, null, emptySet(), emptySet())
         )
 
         result.applyTo(targetApk)
@@ -177,7 +177,7 @@ internal class ApkUtilsTest {
         val result = PatcherResult(
             setOf(
                 PatcherResult.PatchedDexFile("classes.dex", ByteArrayInputStream(dex)),
-                PatcherResult.PatchedDexFile("classes2.dex", ByteArrayInputStream(dex)),
+                PatcherResult.PatchedDexFile("classes2.dex", ByteArrayInputStream(dex))
             ),
             PatcherResult.PatchedResources(resourcesApk, null, emptySet(), emptySet()),
             storeDexUncompressed = true
@@ -221,7 +221,7 @@ internal class ApkUtilsTest {
         }
         val result = PatcherResult(
             emptySet(),
-            PatcherResult.PatchedResources(null, otherResources, emptySet(), setOf("assets/data.bin")),
+            PatcherResult.PatchedResources(null, otherResources, emptySet(), setOf("assets/data.bin"))
         )
 
         result.applyTo(targetApk)
@@ -237,14 +237,14 @@ internal class ApkUtilsTest {
                 mapOf(
                     "resources.arsc" to "table".toByteArray(),
                     "classes.dex" to "original dex".toByteArray(),
-                    "classes2.dex" to "original dex 2".toByteArray(),
-                ),
+                    "classes2.dex" to "original dex 2".toByteArray()
+                )
             )
         }
         val targetApk = temporaryDirectory.resolve("target.apk")
         val result = PatcherResult(
             emptySet(),
-            PatcherResult.PatchedResources(resourcesApk, null, emptySet(), emptySet()),
+            PatcherResult.PatchedResources(resourcesApk, null, emptySet(), emptySet())
         )
 
         result.applyTo(targetApk)
@@ -268,7 +268,7 @@ internal class ApkUtilsTest {
 
         val result = PatcherResult(
             emptySet(),
-            PatcherResult.PatchedResources(null, null, emptySet(), setOf("assets/second.bin")),
+            PatcherResult.PatchedResources(null, null, emptySet(), setOf("assets/second.bin"))
         )
         result.applyTo(targetApk)
 
@@ -285,7 +285,7 @@ internal class ApkUtilsTest {
 
         assertEquals(
             listOf(signingKey.certificate),
-            ApkUtils.verifiedSigningCertificates(signedApk, PLATFORM_VERSION),
+            ApkUtils.verifiedSigningCertificates(signedApk, PLATFORM_VERSION)
         )
     }
 
@@ -332,7 +332,7 @@ internal class ApkUtilsTest {
         assertEquals(
             listOf(ApkSignatureScheme.V2.id, ApkSignatureScheme.V3.id, ApkSigningBlock.PADDING_ID),
             entries.map { it.id },
-            "the hand-off pair is gone",
+            "the hand-off pair is gone"
         )
         assertContentEquals(originalV2Signature, entries.first().value)
         assertEquals(0, signingBlockOf(apk).size % 4096, "the block fills whole pages")
@@ -340,7 +340,7 @@ internal class ApkUtilsTest {
             assertEquals(
                 listOf(signingKey.certificate),
                 ApkUtils.verifiedSigningCertificates(apk, platformVersion),
-                "Android $platformVersion verifies the v3 signature",
+                "Android $platformVersion verifies the v3 signature"
             )
         }
         assertEquals(emptyList(), warnings, "an APK for Android 9 and later needs no warning")
@@ -453,14 +453,14 @@ internal class ApkUtilsTest {
                     size = library.size.toLong()
                     compressedSize = library.size.toLong()
                     crc = CRC32().apply { update(library) }.value
-                },
+                }
             )
             output.write(library)
             output.closeEntry()
         }
         val result = PatcherResult(
             emptySet(),
-            PatcherResult.PatchedResources(null, temporaryDirectory.resolve("none"), emptySet(), emptySet()),
+            PatcherResult.PatchedResources(null, temporaryDirectory.resolve("none"), emptySet(), emptySet())
         )
 
         result.applyTo(targetApk)

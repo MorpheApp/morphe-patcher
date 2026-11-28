@@ -79,7 +79,7 @@ object DexMetadata {
             if (ids.methodCount != dex.methodCount) return null
             DexProfile(
                 dex.name, dex.checksum, ids.typeCount, dex.methodCount,
-                dex.classes, dex.classDefs, dex.methods, dex.methodFlags,
+                dex.classes, dex.classDefs, dex.methods, dex.methodFlags
             )
         }
         return dexFiles.takeIf { it.isNotEmpty() }?.let(::BaselineProfile)

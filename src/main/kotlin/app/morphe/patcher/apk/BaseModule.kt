@@ -20,7 +20,7 @@ import java.util.zip.ZipInputStream
  */
 internal class BaseModule private constructor(
     val manifest: AndroidManifestBlock,
-    private val readResources: () -> TableBlock?,
+    private val readResources: () -> TableBlock?
 ) {
     /** The resource table of the module, read only on request as it is by far its largest part. */
     fun resources(): TableBlock? = readResources()

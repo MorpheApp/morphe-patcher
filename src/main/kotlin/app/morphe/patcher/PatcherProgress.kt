@@ -37,7 +37,7 @@ enum class PatcherTask {
     COMPILING_RESOURCES,
 
     /** Writing the entries of the patched APK. Counted in entries. */
-    WRITING_APK,
+    WRITING_APK
 }
 
 /**
@@ -64,7 +64,7 @@ fun interface PatcherProgress {
 internal class TaskProgress(
     private val listener: PatcherProgress?,
     private val task: PatcherTask,
-    total: Long,
+    total: Long
 ) {
     private val total = AtomicLong(total)
     private val done = AtomicLong()
@@ -170,7 +170,7 @@ internal class StagedProgress<S : Enum<S>>(listener: PatcherProgress?, task: Pat
 internal inline fun <T> PatcherProgress?.runTask(
     task: PatcherTask,
     total: Long = 1,
-    block: (TaskProgress) -> T,
+    block: (TaskProgress) -> T
 ): T {
     val progress = TaskProgress(this, task, total)
     return block(progress).also { progress.finish() }

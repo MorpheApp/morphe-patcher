@@ -27,7 +27,7 @@ internal class CachingDexBackedDexFile private constructor(
     /**
      * The contents of this DEX file if they were read into memory, or null if the file is memory mapped.
      */
-    val bytes: ByteArray?,
+    val bytes: ByteArray?
 ) : DexBackedDexFile(opcodes, buffer) {
     constructor(opcodes: Opcodes?, buffer: ByteBuffer) : this(opcodes, buffer, null)
 
@@ -85,7 +85,7 @@ internal class CachingDexBackedDexFile private constructor(
     override fun createMethodImplementation(
         dexFile: DexBackedDexFile,
         method: DexBackedMethod,
-        codeOffset: Int,
+        codeOffset: Int
     ): DexBackedMethodImplementation = MethodImplementation(dexFile, method, codeOffset)
 
     /**
@@ -95,7 +95,7 @@ internal class CachingDexBackedDexFile private constructor(
     internal class MethodImplementation(
         dexFile: DexBackedDexFile,
         method: DexBackedMethod,
-        codeOffset: Int,
+        codeOffset: Int
     ) : DexBackedMethodImplementation(dexFile, method, codeOffset) {
         /**
          * The offset of the first instruction in the data buffer of the DEX file.

@@ -20,13 +20,13 @@ internal class PatchCompatibilityTest {
     private val phone = Compatibility(
         packageName = APP,
         name = "App",
-        targets = listOf(AppTarget("1.0.0"), AppTarget(version = "2.0.0", versionCode = 200)),
+        targets = listOf(AppTarget("1.0.0"), AppTarget(version = "2.0.0", versionCode = 200))
     )
     private val tv = Compatibility(
         packageName = APP,
         name = "App",
         targets = listOf(AppTarget("3.0.0")),
-        formFactor = FormFactor.TV,
+        formFactor = FormFactor.TV
     )
 
     @Test

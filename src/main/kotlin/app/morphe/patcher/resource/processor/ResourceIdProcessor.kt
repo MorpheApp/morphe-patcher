@@ -26,7 +26,7 @@ internal class ResourceIdProcessor(
     internal val publicIdManager: PublicIds,
     internal val modifiedResResources: Set<File>,
     private val listFiles: (directory: File) -> Array<File>? = File::listFiles,
-    private val heldDeclarations: List<HeldDeclarations> = emptyList(),
+    private val heldDeclarations: List<HeldDeclarations> = emptyList()
 ) {
     /**
      * What a file patches changed as a document, rather than as a file, declares.
@@ -38,14 +38,14 @@ internal class ResourceIdProcessor(
     internal class HeldDeclarations(
         val file: File,
         val resources: List<Pair<String, String?>>,
-        val ids: List<String>,
+        val ids: List<String>
     )
 
     constructor(
         get: (path: String) -> File,
         publicIdManager: PublicXmlManager,
         modifiedResResources: Set<File>,
-        listFiles: (directory: File) -> Array<File>? = File::listFiles,
+        listFiles: (directory: File) -> Array<File>? = File::listFiles
     ) : this(get, PublicXmlIds(publicIdManager), modifiedResResources, listFiles)
 
     private val logger = Logger.getLogger(ResourceIdProcessor::class.java.name)
@@ -173,7 +173,7 @@ internal class ResourceIdProcessor(
      */
     private inner class Declarations(
         val publicIds: List<Pair<String, String?>>,
-        val needsRewrite: Boolean,
+        val needsRewrite: Boolean
     ) {
         fun createPublicIds() = publicIds.forEach { (type, name) -> publicIdManager.createPublicId(type, name) }
     }

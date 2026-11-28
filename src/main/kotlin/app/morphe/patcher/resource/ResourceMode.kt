@@ -27,5 +27,5 @@ enum class ResourceMode {
     /**
      * Do not decode or compile any resources.
      */
-    NONE,
+    NONE
 }

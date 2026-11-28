@@ -49,8 +49,8 @@ internal class BaselineProfileTest {
         val profile = BaselineProfile(
             listOf(
                 dexProfile("classes.dex", 0x12345678, methodCount = 40, classes = intArrayOf(1, 5, 9), methods = mapOf(0 to HOT, 3 to (STARTUP or HOT), 39 to POST_STARTUP)),
-                dexProfile("classes2.dex", -7, methodCount = 3, classes = intArrayOf(), methods = mapOf(2 to (STARTUP or POST_STARTUP))),
-            ),
+                dexProfile("classes2.dex", -7, methodCount = 3, classes = intArrayOf(), methods = mapOf(2 to (STARTUP or POST_STARTUP)))
+            )
         )
 
         val read = BaselineProfile.read(profile.writeAsset())
@@ -63,8 +63,8 @@ internal class BaselineProfileTest {
         val profile = BaselineProfile(
             listOf(
                 dexProfile("classes.dex", 1, methodCount = 2, classes = intArrayOf(0), methods = mapOf(1 to HOT)),
-                dexProfile("classes3.dex", 2, methodCount = 2, classes = intArrayOf(1), methods = mapOf(0 to STARTUP)),
-            ),
+                dexProfile("classes3.dex", 2, methodCount = 2, classes = intArrayOf(1), methods = mapOf(0 to STARTUP))
+            )
         )
 
         val read = BaselineProfile.read(profile.writeArtProfile(ArtProfileVersion.V010))
@@ -92,10 +92,10 @@ internal class BaselineProfileTest {
                     // The changed class moved to the new DEX file with its methods.
                     "classes.dex" to Described(setOf("Lb;"), mapOf("Lb;->c()V" to POST_STARTUP)),
                     "classes2.dex" to Described(setOf("Lc;"), mapOf("Lc;->d()V" to HOT)),
-                    "classes3.dex" to Described(setOf("La;"), mapOf("La;->a()V" to HOT, "La;->b()V" to STARTUP)),
+                    "classes3.dex" to Described(setOf("La;"), mapOf("La;->a()V" to HOT, "La;->b()V" to STARTUP))
                 ),
                 profile,
-                apk.name,
+                apk.name
             )
             assertMetadataMatches(apk)
             assertEmbeddedProfileMatches(apk)
@@ -139,7 +139,7 @@ internal class BaselineProfileTest {
         val primary = ZipInputStream(ByteArrayInputStream(DexMetadata.of(written, 29)!!)).use { it.nextEntry; it.readBytes() }
         assertEquals(
             setOf("base.apk", "base.apk!classes2.dex", "base.apk!classes3.dex").map { it.substringAfter('!').let { name -> if (name == "base.apk") "classes.dex" else name } }.toSet(),
-            BaselineProfile.read(primary).dexFiles.map { it.name }.toSet(),
+            BaselineProfile.read(primary).dexFiles.map { it.name }.toSet()
         )
     }
 
@@ -181,8 +181,8 @@ internal class BaselineProfileTest {
         val profile = BaselineProfile(
             listOf(
                 profileOf("classes.dex", classes, checksumOffset, setOf("La;", "Lb;"), mapOf("La;->a()V" to HOT, "La;->b()V" to STARTUP, "Lb;->c()V" to POST_STARTUP)),
-                profileOf("classes2.dex", classes2, checksumOffset, setOf("Lc;"), mapOf("Lc;->d()V" to HOT)),
-            ),
+                profileOf("classes2.dex", classes2, checksumOffset, setOf("Lc;"), mapOf("Lc;->d()V" to HOT))
+            )
         )
         ZFile.openReadWrite(apk).use { zFile ->
             zFile.add("classes.dex", ByteArrayInputStream(classes))
@@ -208,7 +208,7 @@ internal class BaselineProfileTest {
             classes = classTypes,
             classDefs = classTypes.map { definitionTypes.indexOf(it) }.sorted().toIntArray(),
             methods = sortedMethods.map { it.first }.toIntArray(),
-            methodFlags = sortedMethods.map { it.second.toByte() }.toByteArray(),
+            methodFlags = sortedMethods.map { it.second.toByte() }.toByteArray()
         )
     }
 
@@ -217,9 +217,9 @@ internal class BaselineProfileTest {
         methods.map { name ->
             ImmutableMethod(
                 type, name, null, "V", AccessFlags.PUBLIC.value, null, null,
-                ImmutableMethodImplementation(1, listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)), null, null),
+                ImmutableMethodImplementation(1, listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)), null, null)
             )
-        },
+        }
     )
 
     private fun dexOf(vararg classes: ImmutableClassDef): ByteArray {
@@ -253,7 +253,7 @@ internal class BaselineProfileTest {
             assertEquals(ids.methodCount, dex.methodCount, dex.name)
             dex.name to Described(
                 dex.classes.mapTo(HashSet()) { ids.typeDescriptor(it) },
-                dex.methods.indices.associate { ids.methodSignature(dex.methods[it]) to dex.methodFlags[it].toInt() },
+                dex.methods.indices.associate { ids.methodSignature(dex.methods[it]) to dex.methodFlags[it].toInt() }
             )
         }
     }
@@ -314,7 +314,7 @@ internal class BaselineProfileTest {
         val sorted = methods.toSortedMap()
         return DexProfile(
             name, checksum, DexProfile.UNKNOWN, methodCount, classes, IntArray(0),
-            sorted.keys.toIntArray(), sorted.values.map { it.toByte() }.toByteArray(),
+            sorted.keys.toIntArray(), sorted.values.map { it.toByte() }.toByteArray()
         )
     }
 

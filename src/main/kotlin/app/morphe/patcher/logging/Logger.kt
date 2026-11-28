@@ -51,7 +51,7 @@ enum class LogLevel {
     TRACE,
     INFO,
     WARN,
-    ERROR,
+    ERROR
 }
 
 object NoOpLogger : Logger() {

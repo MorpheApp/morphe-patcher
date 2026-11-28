@@ -47,7 +47,7 @@ internal class PatcherBehaviorTest {
     private fun resolve(
         patches: List<Patch>,
         configured: String? = null,
-        adoption: Adoption = onRequest.adoption,
+        adoption: Adoption = onRequest.adoption
     ) = resolvePatcherBehaviors(configured, patches, logger, listOf(onRequest)) { adoption }
 
     private val oldAndNew
@@ -55,7 +55,7 @@ internal class PatcherBehaviorTest {
             resourcePatch("Old resources") {}.from(bundle("Old patches", "1.15.1")),
             bytecodePatch("Old bytecode") {}.from(bundle("Old bytecode patches", "1.15.1")),
             resourcePatch("Unknown") {}.from(bundle("Unknown patches", null)),
-            resourcePatch("New") {}.from(bundle("New patches", newVersion)),
+            resourcePatch("New") {}.from(bundle("New patches", newVersion))
         )
 
     @Test
@@ -89,7 +89,7 @@ internal class PatcherBehaviorTest {
     fun `a behavior of every bundle applies if every bundle is built for it`() {
         val patches = listOf(
             resourcePatch("A") {}.from(bundle("A patches", newVersion)),
-            resourcePatch("B") {}.from(bundle("B patches", "2.1.0")),
+            resourcePatch("B") {}.from(bundle("B patches", "2.1.0"))
         )
 
         assertEquals(setOf(onRequest), resolve(patches, adoption = Adoption.EVERY_BUNDLE))
@@ -107,7 +107,7 @@ internal class PatcherBehaviorTest {
     fun `a behavior of every bundle ignores bundles whose patches it does not affect`() {
         val patches = listOf(
             bytecodePatch("Old") {}.from(bundle("Old patches", "1.15.1")),
-            resourcePatch("New") {}.from(bundle("New patches", newVersion)),
+            resourcePatch("New") {}.from(bundle("New patches", newVersion))
         )
 
         assertEquals(setOf(onRequest), resolve(patches, adoption = Adoption.EVERY_BUNDLE))
@@ -132,7 +132,7 @@ internal class PatcherBehaviorTest {
             assertEquals(
                 emptySet(),
                 resolve(listOf(resourcePatch("Patch") {}.from(bundle("Patches", null))), adoption = adoption),
-                "a bundle without a patcher version counts as the oldest",
+                "a bundle without a patcher version counts as the oldest"
             )
         }
         assertTrue(warnings.isEmpty())
@@ -160,7 +160,7 @@ internal class PatcherBehaviorTest {
         val patches = listOf(
             bytecodePatch("Old") {}.from(bundle("Old patches", "1.15.1")),
             resourcePatch("Old resources") {}.from(bundle("Old resource patches", "1.15.1")),
-            bytecodePatch("New") {}.from(bundle("New patches", newVersion)),
+            bytecodePatch("New") {}.from(bundle("New patches", newVersion))
         )
         val resolved = resolvePatcherBehaviors(null, patches, logger, listOf(exactStrings))
 
@@ -204,7 +204,7 @@ internal class PatcherBehaviorTest {
         val patches = listOf(
             bytecodePatch("Old") {}.from(bundle("Old patches", "1.15.1")),
             resourcePatch("Old resources") {}.from(bundle("Old resource patches", "1.15.1")),
-            bytecodePatch("New") {}.from(bundle("New patches", newVersion)),
+            bytecodePatch("New") {}.from(bundle("New patches", newVersion))
         )
         val resolved = resolvePatcherBehaviors(null, patches, logger, listOf(retryAll))
 
@@ -221,7 +221,7 @@ internal class PatcherBehaviorTest {
         assertEquals(
             setOf(retryAll),
             resolvePatcherBehaviors(null, listOf(bytecodePatch("Patch") {}), logger, listOf(retryAll)),
-            "patches built for an unknown version retry all filters",
+            "patches built for an unknown version retry all filters"
         )
 
         val unchanged = bytecodePatch("Unchanged") {}.from(
@@ -248,11 +248,11 @@ internal class PatcherBehaviorTest {
         assertEquals(
             setOf(strict),
             resolve(universal, compatible.from(bundle("Old patches", "1.15.1"))),
-            "bundles without such patches do not count",
+            "bundles without such patches do not count"
         )
         assertEquals(
             emptySet(),
-            resolve(universal, bytecodePatch("Old universal") {}.from(bundle("Old patches", "1.15.1"))),
+            resolve(universal, bytecodePatch("Old universal") {}.from(bundle("Old patches", "1.15.1")))
         )
         assertTrue(warnings.isEmpty(), warnings.toString())
     }
@@ -261,7 +261,7 @@ internal class PatcherBehaviorTest {
     fun `bundles of the same behavior are not warned about`() {
         val patches = listOf(
             resourcePatch("A") {}.from(bundle("A patches", "1.15.0")),
-            resourcePatch("B") {}.from(bundle("B patches", "1.15.1")),
+            resourcePatch("B") {}.from(bundle("B patches", "1.15.1"))
         )
 
         Adoption.entries.forEach { resolve(patches, adoption = it) }

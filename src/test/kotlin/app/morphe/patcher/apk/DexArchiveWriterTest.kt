@@ -55,7 +55,7 @@ internal class DexArchiveWriterTest {
         val random = Random(7).nextBytes(10_000)
         val dexFiles = listOf(
             PatchedDexFile("classes.dex", DexBytesInputStream(compressible)),
-            PatchedDexFile("classes2.dex", random.inputStream()),
+            PatchedDexFile("classes2.dex", random.inputStream())
         )
 
         val archive = CompressedDexFiles(dexFiles, temporaryDirectory.resolve("dex.zip"), false, timings)
@@ -72,11 +72,11 @@ internal class DexArchiveWriterTest {
         val fromFiles = CompressedDexFiles(
             listOf(
                 PatchedDexFile(compressibleFile.name, compressibleFile.inputStream()),
-                PatchedDexFile(randomFile.name, randomFile.inputStream()),
+                PatchedDexFile(randomFile.name, randomFile.inputStream())
             ),
             temporaryDirectory.resolve("files.zip"),
             false,
-            timings,
+            timings
         ).use { it.await()!!.copyTo(temporaryDirectory.resolve("files-copy.zip")) }
         val fileEntries = readEntries(fromFiles)
         assertEquals(ZipEntry.DEFLATED, fileEntries.getValue("classes3.dex").first.method)
@@ -88,7 +88,7 @@ internal class DexArchiveWriterTest {
             listOf(PatchedDexFile("classes.dex", DexBytesInputStream(compressible))),
             temporaryDirectory.resolve("stored.zip"),
             true,
-            timings,
+            timings
         ).use { it.await()!!.copyTo(temporaryDirectory.resolve("stored-copy.zip")) }
         assertEquals(ZipEntry.STORED, readEntries(stored).getValue("classes.dex").first.method)
     }

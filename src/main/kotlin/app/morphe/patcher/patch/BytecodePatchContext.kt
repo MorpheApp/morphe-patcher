@@ -60,7 +60,7 @@ import java.util.logging.Logger
 class BytecodePatchContext internal constructor(
     private val config: PatcherConfig,
     @Deprecated("Use the global property.", ReplaceWith("packageMetadata", "app.morphe.patcher.patch.packageMetadata"))
-    val packageMetadata: PackageMetadata,
+    val packageMetadata: PackageMetadata
 ) : PatchContext,
     Closeable {
     private val logger = Logger.getLogger(this::class.java.name)
@@ -111,7 +111,7 @@ class BytecodePatchContext internal constructor(
     private class ExtensionDexFile(
         val bytes: ByteArray,
         val classTypes: List<String>,
-        val addedClasses: List<ClassDef>,
+        val addedClasses: List<ClassDef>
     )
 
     private lateinit var readResult: MultidexReadResult
@@ -187,7 +187,7 @@ class BytecodePatchContext internal constructor(
         readResult = DexReadWrite.readMultidexFileFromZip(
             config.apkFile,
             dexWorkingDir,
-            inMemory = true,
+            inMemory = true
         )
         opcodes = readResult.dexFile.opcodes
         val classes = readResult.dexFile.classes
@@ -390,7 +390,7 @@ class BytecodePatchContext internal constructor(
      */
     @Deprecated(
         "Use the global function.",
-        ReplaceWith("classDefByStrings(literalString, comparison)", "app.morphe.patcher.patch.classDefByStrings"),
+        ReplaceWith("classDefByStrings(literalString, comparison)", "app.morphe.patcher.patch.classDefByStrings")
     )
     fun classDefByStrings(
         literalString: String,
@@ -419,7 +419,7 @@ class BytecodePatchContext internal constructor(
      */
     @Deprecated(
         "Use the global function.",
-        ReplaceWith("getAllClassesWithStrings()", "app.morphe.patcher.patch.getAllClassesWithStrings"),
+        ReplaceWith("getAllClassesWithStrings()", "app.morphe.patcher.patch.getAllClassesWithStrings")
     )
     fun getAllClassesWithStrings(): List<ClassDef> {
         return patchClasses.getAllClassesWithStrings().map { it.classDef }
@@ -495,7 +495,7 @@ class BytecodePatchContext internal constructor(
                 apkProfile.profile,
                 originalDexMappings.entries.associate { (file, mappedFile) -> file.name to mappedFile.buffer },
                 apkProfile.dexChecksums,
-                changedClasses,
+                changedClasses
             )
         }
     } catch (exception: Exception) {
@@ -656,7 +656,7 @@ class BytecodePatchContext internal constructor(
                 extensionDexFile.classTypes,
                 unchangedClasses,
                 opcodes,
-                copy,
+                copy
             )
             if (!copied) {
                 logger.fine { "Extension DEX file $index cannot be copied, writing its classes instead" }

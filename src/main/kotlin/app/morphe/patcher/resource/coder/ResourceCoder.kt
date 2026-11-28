@@ -117,7 +117,7 @@ internal interface ResourceCoder : Closeable {
         resourceMode: ResourceMode,
         omitEntry: (String) -> Boolean,
         dexFiles: CompressedDexFiles,
-        timings: PhaseTimings,
+        timings: PhaseTimings
     )
 
     /**

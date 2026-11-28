@@ -59,7 +59,7 @@ internal class PatchClasses internal constructor(
     /**
      * Receives how far building the instruction indexes got.
      */
-    private val progress: PatcherProgress? = null,
+    private val progress: PatcherProgress? = null
 ) {
     private val logger = Logger.getLogger(PatchClasses::class.java.name)
 
@@ -74,7 +74,7 @@ internal class PatchClasses internal constructor(
          * Can be immutable or mutable.
          */
         var classDef: ClassDef,
-        internal var onMakeMutable: ((ClassDefWrapper) -> Unit)? = null,
+        internal var onMakeMutable: ((ClassDefWrapper) -> Unit)? = null
     ) {
         /**
          * Position of this class in the class map. Used to keep candidate classes in class map order.
@@ -318,7 +318,7 @@ internal class PatchClasses internal constructor(
         name: String?,
         returnType: String?,
         parameterCount: Int?,
-        parameterTypes: List<String>,
+        parameterTypes: List<String>
     ) {
         private val mask: Int
         private val value: Int
@@ -382,7 +382,7 @@ internal class PatchClasses internal constructor(
              */
             inline fun withParameters(
                 method: Int,
-                forEachParameterTypeHash: ((Int) -> Unit) -> Unit,
+                forEachParameterTypeHash: ((Int) -> Unit) -> Unit
             ): Int {
                 var count = 0
                 var bits = method
@@ -641,7 +641,7 @@ internal class PatchClasses internal constructor(
         val literalHashes: IntArray,
         val declaredMethods: IntArray?,
         val mutableMethods: Set<Method>?,
-        val changeStamp: Long,
+        val changeStamp: Long
     ) {
         fun hasType(type: String) = typeHashes.binarySearch(type.hashCode()) >= 0
 
@@ -692,7 +692,7 @@ internal class PatchClasses internal constructor(
                 MethodDeclaration.withParameters(
                     MethodDeclaration.of(
                         decoder.methodNameHash(method.methodIndex),
-                        decoder.typeHash(decoder.protoReturnTypeIndex(proto)),
+                        decoder.typeHash(decoder.protoReturnTypeIndex(proto))
                     )
                 ) { action ->
                     decoder.forEachProtoParameterTypeIndex(proto) { action(decoder.typeHash(it)) }
@@ -714,7 +714,7 @@ internal class PatchClasses internal constructor(
          */
         fun addDexBackedInstructions(
             implementation: CachingDexBackedDexFile.MethodImplementation,
-            decoder: DexReferenceDecoder,
+            decoder: DexReferenceDecoder
         ) {
             val buffer = decoder.dataBuffer
             implementation.forEachInstruction { opcode, offset ->
@@ -883,7 +883,7 @@ internal class PatchClasses internal constructor(
                 ::addStrings,
                 { wrapper, classValues -> types.addAll(classValues.typeHashes, wrapper) },
                 { wrapper, classValues -> memberNames.addAll(classValues.memberNameHashes, wrapper) },
-                { wrapper, classValues -> literals.addAll(classValues.literalHashes, wrapper) },
+                { wrapper, classValues -> literals.addAll(classValues.literalHashes, wrapper) }
             ).parallelStream().forEach { add ->
                 wrappers.forEachIndexed { i, wrapper -> add(wrapper, values[i]) }
             }
@@ -898,7 +898,7 @@ internal class PatchClasses internal constructor(
                 types::trim,
                 memberNames::trim,
                 literals::trim,
-                declaredMethods::trim,
+                declaredMethods::trim
             ).parallelStream().forEach { it() }
         }
 
@@ -960,7 +960,7 @@ internal class PatchClasses internal constructor(
         //
         // Pre-size so rehashing doesn't occur and use a more performant load factor.
         LinkedHashMap<String, ClassDefWrapper>(2 * set.size, 0.5f),
-        progress,
+        progress
     ) {
         for (classDef in set) {
             val wrapper = ClassDefWrapper(classDef, onWrapperMadeMutable)
@@ -1027,7 +1027,7 @@ internal class PatchClasses internal constructor(
      */
     private class IndexBuild(
         val builder: ForkJoinTask<IndexBuilder>,
-        val canceled: AtomicBoolean,
+        val canceled: AtomicBoolean
     )
 
     private var indexBuild: IndexBuild? = null
@@ -1103,7 +1103,7 @@ internal class PatchClasses internal constructor(
     private fun buildIndexes(
         wrappers: List<ClassDefWrapper>,
         classDefs: List<ClassDef>,
-        canceled: AtomicBoolean?,
+        canceled: AtomicBoolean?
     ): IndexBuilder {
         logger.info("Building instruction indexes for ${wrappers.size} classes...")
         val builder = IndexBuilder(wrappers.size)
@@ -1189,7 +1189,7 @@ internal class PatchClasses internal constructor(
      */
     internal class Candidates(
         val classes: List<ClassDefWrapper>,
-        private val changedMethods: Map<ClassDefWrapper, List<Method>>,
+        private val changedMethods: Map<ClassDefWrapper, List<Method>>
     ) {
         private val classSet by lazy { classes.toHashSet() }
 
@@ -1210,7 +1210,7 @@ internal class PatchClasses internal constructor(
      */
     internal class IndexCondition(
         val indexedClasses: List<ClassDefWrapper>,
-        val isSatisfiedBy: (ClassIndexValues) -> Boolean,
+        val isSatisfiedBy: (ClassIndexValues) -> Boolean
     )
 
     /**
@@ -1291,7 +1291,7 @@ internal class PatchClasses internal constructor(
      */
     private fun addIndexedClassesInAll(
         indexedClasses: List<List<ClassDefWrapper>>,
-        result: MutableCollection<ClassDefWrapper>,
+        result: MutableCollection<ClassDefWrapper>
     ) {
         val smallest = indexedClasses.minBy { it.size }
         if (smallest.isEmpty()) return
@@ -1393,7 +1393,7 @@ internal class PatchClasses internal constructor(
             classDef: ClassDef,
             methods: Iterable<Method>,
             mutableMethods: Set<Method>? = null,
-            changeStamp: Long = 0,
+            changeStamp: Long = 0
         ): ClassIndexValues {
             val dexFile = (classDef as? DexBackedClassDef)?.dexFile as? CachingDexBackedDexFile
             val decoder = dexFile?.let { DexReferenceDecoder(it) }
@@ -1435,7 +1435,7 @@ internal class PatchClasses internal constructor(
                 collector.literalHashes.toSortedArray(),
                 if (mutableMethods == null) collector.declaredMethods.toArray() else null,
                 mutableMethods,
-                changeStamp,
+                changeStamp
             )
         }
     }
