@@ -1,3 +1,10 @@
+# [2.7.0-dev.8](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.7...v2.7.0-dev.8) (2026-11-28)
+
+
+### Features
+
+* Expose the patcher version and refuse patch bundles cut short ([6f0ea87](https://github.com/MorpheApp/morphe-patcher/commit/6f0ea87589b920512442c989d081af9c4c863a43))
+
 # [2.7.0-dev.7](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.6...v2.7.0-dev.7) (2026-11-28)
 
 
