@@ -1,3 +1,10 @@
+# [2.7.0-dev.9](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.8...v2.7.0-dev.9) (2026-11-28)
+
+
+### Features
+
+* Share one version comparison with the apps ([806cae6](https://github.com/MorpheApp/morphe-patcher/commit/806cae64f51d9e74473654d2262d053b49a3a814))
+
 # [2.7.0-dev.8](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.7...v2.7.0-dev.8) (2026-11-28)
 
 
