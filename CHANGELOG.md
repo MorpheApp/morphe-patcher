@@ -1,3 +1,10 @@
+# [2.7.0-dev.7](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.6...v2.7.0-dev.7) (2026-11-28)
+
+
+### Features
+
+* Share bundle merging, split selection and compatibility checks with the apps ([d403dc9](https://github.com/MorpheApp/morphe-patcher/commit/d403dc968a82d4684776869bd40100f5171b0a9e))
+
 # [2.7.0-dev.6](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.5...v2.7.0-dev.6) (2026-11-28)
 
 
