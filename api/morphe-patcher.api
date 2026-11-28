@@ -1515,6 +1515,10 @@ public final class app/morphe/patcher/patch/SupportedAbi : java/lang/Enum {
 	public static fun values ()[Lapp/morphe/patcher/patch/SupportedAbi;
 }
 
+public final class app/morphe/patcher/patch/VersionsKt {
+	public static final fun compareVersions (Ljava/lang/String;Ljava/lang/String;)I
+}
+
 public final class app/morphe/patcher/profile/DexMetadata {
 	public static final field INSTANCE Lapp/morphe/patcher/profile/DexMetadata;
 	public static final fun of (Ljava/io/File;I)[B

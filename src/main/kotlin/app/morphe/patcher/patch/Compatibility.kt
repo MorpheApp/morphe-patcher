@@ -86,9 +86,8 @@ enum class FormFactor {
 }
 
 /**
- * Instances are sortable from lowest to highest version, with any version (null) last.
- * Semantic versioning is handled and sorts correctly in situations such as 1.1.0 > 1.0.02
- * Non-semantic versioning is sorted alphabetically.
+ * Instances are sortable from lowest to highest version, as [compareVersions] orders them, with any
+ * version (null) last.
  *
  * @param version Version string. Null means any version and additionally can be used to
  *   indicate any version is supported experimentally.
@@ -110,8 +109,6 @@ data class AppTarget(
     val minSdk: Int? = null,
     val description: String? = null
 ) : Comparable<AppTarget> {
-
-    private val semanticParts: List<Int>? = parseSemantic(version)
 
     /**
      * Whether this target is [versionName], or any version. One that names [versionCodes] applies
@@ -186,34 +183,10 @@ data class AppTarget(
     /**
      * Comparison using only the version field.
      */
-    override fun compareTo(other: AppTarget): Int {
+    override fun compareTo(other: AppTarget): Int = when {
         // Null versions come last
-        if (version == null && other.version == null) return 0
-        if (version == null) return 1
-        if (other.version == null) return -1
-
-        // If both are semantic, compare numerically
-        if (semanticParts != null && other.semanticParts != null) {
-            val maxLen = maxOf(semanticParts.size, other.semanticParts.size)
-            for (i in 0 until maxLen) {
-                val a = semanticParts.getOrNull(i) ?: 0
-                val b = other.semanticParts.getOrNull(i) ?: 0
-                if (a != b) return a - b
-            }
-            return 0
-        }
-
-        // Otherwise compare alphabetically
-        return version.compareTo(other.version)
-    }
-
-    private companion object {
-        fun parseSemantic(v: String?): List<Int>? {
-            if (v == null) return null
-            val parts = v.split(".")
-            if (parts.any { it.toIntOrNull() == null }) return null
-            return parts.map { it.toInt() }
-        }
+        version == null || other.version == null -> compareValues(version == null, other.version == null)
+        else -> compareVersions(version, other.version)
     }
 }
 
