@@ -9,7 +9,6 @@ import app.morphe.patcher.PatcherBehavior
 import app.morphe.patcher.PatcherVersion
 import java.io.File
 import java.io.IOException
-import java.util.jar.Attributes
 import java.util.jar.JarFile
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -39,8 +38,6 @@ internal data class PatchBundleInfo(
     }
 
     internal companion object {
-        const val PATCHER_VERSION_ATTRIBUTE = "Patcher-Version"
-
         private val logger = Logger.getLogger(PatchBundleInfo::class.java.name)
 
         /**
@@ -54,11 +51,11 @@ internal data class PatchBundleInfo(
         private val RETRY_DEPENDENT_NAMES = listOf(
             // Locations that match a limited number of instructions, the farthest instruction,
             // or before the previous match.
-            "app/morphe/patcher/InstructionLocation\$MatchAfterImmediately",
-            "app/morphe/patcher/InstructionLocation\$MatchAfterWithin",
-            "app/morphe/patcher/InstructionLocation\$MatchAfterLast",
-            "app/morphe/patcher/InstructionLocation\$MatchAfterRange",
-            "app/morphe/patcher/InstructionLocation\$MatchBefore",
+            $$"app/morphe/patcher/InstructionLocation$MatchAfterImmediately",
+            $$"app/morphe/patcher/InstructionLocation$MatchAfterWithin",
+            $$"app/morphe/patcher/InstructionLocation$MatchAfterLast",
+            $$"app/morphe/patcher/InstructionLocation$MatchAfterRange",
+            $$"app/morphe/patcher/InstructionLocation$MatchBefore",
             // Creates MatchAfterImmediately filters inside Morphe Patcher.
             "opcodesToFilters",
             // Implemented by custom locations.
@@ -69,11 +66,8 @@ internal data class PatchBundleInfo(
          * Reads the manifest of a patch bundle. A bundle without a readable manifest declares nothing.
          */
         fun read(file: File): PatchBundleInfo {
-            val attributes = runCatching { JarFile(file).use { it.manifest?.mainAttributes } }.getOrNull()
-
-            fun Attributes?.value(name: String) = this?.getValue(name)?.trim()?.takeIf { it.isNotEmpty() }
-
-            val patcherVersion = attributes.value(PATCHER_VERSION_ATTRIBUTE)
+            val manifest = PatchBundleManifest.of(file)
+            val patcherVersion = manifest?.patcherVersion
             // Only bundles built for an older version keep matching as before, so only their bytecode is checked.
             val builtForRetryingAllFilters = PatcherBehavior.RETRY_ALL_INSTRUCTION_FILTERS.appliesTo(
                 PatcherVersion.parse(patcherVersion)
@@ -81,8 +75,8 @@ internal data class PatchBundleInfo(
 
             return PatchBundleInfo(
                 file,
-                attributes.value("Name"),
-                attributes.value("Version"),
+                manifest?.name,
+                manifest?.version,
                 patcherVersion,
                 builtForRetryingAllFilters || retryingFiltersCanChangeMatches(file),
             )

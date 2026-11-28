@@ -1181,10 +1181,7 @@ sealed class PatchLoader(
     class Jar(patchesFiles: Set<File>) :
         PatchLoader(
             patchesFiles,
-            { file ->
-                JarFile(file).entries().toList().filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/versions/") }
-                    .map { it.name.substringBeforeLast('.').replace('/', '.') }
-            },
+            ::classFileNames,
             URLClassLoader(patchesFiles.map { it.toURI().toURL() }.toTypedArray()),
         )
 
@@ -1201,18 +1198,21 @@ sealed class PatchLoader(
         PatchLoader(
             patchesFiles,
             { patchBundle ->
-                val tempDir = Files.createTempDirectory("morphe-extracted-patches").toFile()
-                try {
-                    DexReadWrite.readMultidexFileFromZip(patchBundle, tempDir).use { readResult ->
-                        readResult.dexFile.classes
-                            .map { classDef ->
-                                classDef.type.substring(1, classDef.length - 1)
-                            }
+                // A bundle ships its classes as class files too, which name them without reading the DEX
+                classFileNames(patchBundle).ifEmpty {
+                    val tempDir = Files.createTempDirectory("morphe-extracted-patches").toFile()
+                    try {
+                        DexReadWrite.readMultidexFileFromZip(patchBundle, tempDir).use { readResult ->
+                            readResult.dexFile.classes
+                                .map { classDef ->
+                                    classDef.type.substring(1, classDef.length - 1)
+                                }
+                        }
+                    } finally {
+                        // The extracted DEX only serves to list class names, and the class loader
+                        // reads the bundle itself, so nothing needs it once the mappings are closed
+                        tempDir.deleteRecursively()
                     }
-                } finally {
-                    // The extracted DEX only serves to list class names, and the class loader
-                    // reads the bundle itself, so nothing needs it once the mappings are closed
-                    tempDir.deleteRecursively()
                 }
             },
             DexClassLoader(
@@ -1239,6 +1239,17 @@ sealed class PatchLoader(
         private const val MAX_NAMED_CLASSES = 10
 
         val Class<*>.isPatch get() = Patch::class.java.isAssignableFrom(this)
+
+        /**
+         * The binary names of the classes [patchesFile] holds as class files. Classes under
+         * META-INF/versions/ are never loaded, so they are left out.
+         */
+        private fun classFileNames(patchesFile: File): List<String> = JarFile(patchesFile).use { jar ->
+            jar.entries().asSequence()
+                .filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/versions/") }
+                .map { it.name.substringBeforeLast('.').replace('/', '.') }
+                .toList()
+        }
 
         /**
          * Public static fields that are patches.
@@ -1297,6 +1308,9 @@ sealed class PatchLoader(
                         // Can happen under certain conditions, like loading classes with no base version.
                         // Should be caught by filtering out classes under META-INF, but check again here
                         // just in case.
+                        null
+                    } catch (e: ClassNotFoundException) {
+                        // The DEX of the bundle can lack a class listed among its class files
                         null
                     }
                 }.flatMap { patchClass ->

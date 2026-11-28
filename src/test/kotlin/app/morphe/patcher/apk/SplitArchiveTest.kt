@@ -85,6 +85,88 @@ internal class SplitArchiveTest {
         assertFalse(SplitArchive.isSplitArchive(archive("app.apk", MANIFEST to manifest(split = null))))
     }
 
+    @Test
+    fun `only the native libraries of the preferred ABI are needed`() {
+        assertEquals(
+            setOf("split_config.armeabi_v7a.apk", "split_config.x86_64.apk"),
+            unneeded(
+                device(abi = "arm64-v8a"),
+                "base.apk", "split_config.arm64_v8a.apk", "split_config.armeabi_v7a.apk", "split_config.x86_64.apk"
+            )
+        )
+    }
+
+    @Test
+    fun `the density bucket of the device is needed`() {
+        // 420 dpi falls into xxhdpi
+        assertEquals(
+            setOf("split_config.xhdpi.apk", "split_config.xxxhdpi.apk"),
+            unneeded(device(densityDpi = 420), "split_config.xhdpi.apk", "split_config.xxhdpi.apk", "split_config.xxxhdpi.apk")
+        )
+        assertEquals(
+            setOf("split_config.xxhdpi.apk"),
+            unneeded(device(densityDpi = 160), "split_config.mdpi.apk", "split_config.xxhdpi.apk")
+        )
+    }
+
+    @Test
+    fun `a missing density falls back to the nearest lower one before a higher one`() {
+        assertEquals(
+            setOf("split_config.xxxhdpi.apk"),
+            unneeded(device(densityDpi = 420), "split_config.xhdpi.apk", "split_config.xxxhdpi.apk")
+        )
+        assertEquals(emptySet(), unneeded(device(densityDpi = 120), "split_config.xxxhdpi.apk"))
+    }
+
+    @Test
+    fun `languages of the system locales are needed, the rest are not`() {
+        assertEquals(
+            setOf("split_config.de.apk"),
+            unneeded(device(locales = listOf("uk-UA", "en-US")), "split_config.uk.apk", "split_config.en.apk", "split_config.de.apk")
+        )
+    }
+
+    @Test
+    fun `a locale with a region or script needs the matching regional module`() {
+        assertEquals(
+            setOf("split_config.zh_rCN.apk"),
+            unneeded(device(locales = listOf("zh-Hant-TW")), "split_config.zh.apk", "split_config.zh_rTW.apk", "split_config.zh_rCN.apk")
+        )
+    }
+
+    @Test
+    fun `a base module is needed whatever its name says`() {
+        assertEquals(
+            setOf("split_config.fr.apk"),
+            unneeded(device(locales = listOf("en-US")), "split_config.fr.apk", base = "split_config.de.apk")
+        )
+    }
+
+    @Test
+    fun `modules that are no config split are needed`() {
+        assertEquals(emptySet(), unneeded(device(), "base.apk", "feature_camera.apk"))
+    }
+
+    @Test
+    fun `what the device leaves unknown needs every split of its kind`() {
+        assertEquals(
+            emptySet(),
+            unneeded(
+                TargetDevice(supportedAbis = emptyList()),
+                "split_config.arm64_v8a.apk", "split_config.x86_64.apk", "split_config.de.apk", "split_config.xhdpi.apk"
+            )
+        )
+    }
+
+    private fun device(abi: String = "arm64-v8a", locales: List<String> = listOf("en-US"), densityDpi: Int = 420) =
+        TargetDevice(listOf(abi), locales, densityDpi)
+
+    /** The modules [device] has no use for in an archive of [names], none a base unless given. */
+    private fun unneeded(device: TargetDevice, vararg names: String, base: String? = null): Set<String> {
+        val entries = names.map { it to it.toByteArray() } + listOfNotNull(base?.let { it to module(MANIFEST to manifest(split = null)) })
+        return withArchive(*entries.toTypedArray()) { zip -> SplitArchive.unneededModules(zip, device) }
+    }
+
     private fun isBase(name: String, content: ByteArray) =
         withArchive(name to content) { zip -> SplitArchive.isBaseModule(zip, zip.getEntry(name)) }
 

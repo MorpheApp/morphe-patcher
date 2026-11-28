@@ -51,6 +51,15 @@ object ApkFormFactor {
     @Throws(IOException::class)
     fun of(file: File): FormFactor = BaseModule.read(file) { of(it.manifest) }
 
+    /**
+     * The build patches are narrowed to, given the form factors they [declared] for the app in [file],
+     * or null when they do not tell builds apart. Every declaration without one is [FormFactor.MOBILE],
+     * so [file] is read only when more than one is declared, and one that cannot be read narrows nothing.
+     */
+    @JvmStatic
+    fun narrowing(declared: Set<FormFactor>, file: File): FormFactor? =
+        if (declared.size <= 1) null else runCatching { of(file) }.getOrNull()
+
     internal fun of(manifest: AndroidManifestBlock): FormFactor {
         val root = manifest.manifestElement ?: return FormFactor.MOBILE
         val features = root.getElements(AndroidManifest.TAG_uses_feature).asSequence()

@@ -105,6 +105,16 @@ object SplitArchive {
         )
     }
 
+    /**
+     * The names of the modules of [zip] that [device] has no use for, such as the splits of other
+     * ABIs, languages and screen densities. A name is only a hint, so a base module is never one.
+     */
+    @JvmStatic
+    fun unneededModules(zip: ZipFile, device: TargetDevice): Set<String> {
+        val entries = modules(zip).associateBy { it.name }
+        return device.unneeded(entries.keys.toList()).filterTo(LinkedHashSet()) { !isBaseModule(zip, entries.getValue(it)) }
+    }
+
     private fun hasModules(file: File): Boolean =
         runCatching { ZipFile(file).use { zip -> modules(zip).any() } }.getOrDefault(false)
 }

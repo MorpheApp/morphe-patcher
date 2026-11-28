@@ -57,7 +57,7 @@ private object OpcodePatternFingerprint : Fingerprint(
 private object CustomLocationFingerprint : Fingerprint(
     filters = listOf(
         opcode(Opcode.NOP),
-        opcode(Opcode.NOP, InstructionLocation { previous, current -> current == previous + 2 }),
+        opcode(Opcode.NOP) { previous, current -> current == previous + 2 },
     )
 )
 
@@ -78,7 +78,7 @@ internal class PatchBundleInfoTest {
         val file = File.createTempFile("patches", ".mpp", tempDir)
         val manifest = Manifest().apply {
             mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
-            patcherVersion?.let { mainAttributes.putValue(PatchBundleInfo.PATCHER_VERSION_ATTRIBUTE, it) }
+            patcherVersion?.let { mainAttributes.putValue(PatchBundleManifest.PATCHER_VERSION_ATTRIBUTE, it) }
         }
 
         JarOutputStream(file.outputStream(), manifest).use { jar ->
@@ -126,7 +126,7 @@ internal class PatchBundleInfoTest {
 
     @Test
     fun `only class and DEX files are checked`() {
-        val location = "Lapp/morphe/patcher/InstructionLocation\$MatchAfterWithin;"
+        val location = $$"Lapp/morphe/patcher/InstructionLocation$MatchAfterWithin;"
 
         assertTrue(bundle(oldVersion, entries = mapOf("classes.dex" to location)).canChange())
         assertFalse(bundle(oldVersion, entries = mapOf("locations.txt" to location)).canChange())

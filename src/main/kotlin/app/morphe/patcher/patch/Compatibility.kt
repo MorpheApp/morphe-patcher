@@ -462,6 +462,18 @@ data class Compatibility internal constructor(
      */
     fun supports(formFactor: FormFactor): Boolean = formFactor.isCoveredBy(this.formFactor)
 
+    /**
+     * Whether a target of this declaration is [versionName], or any version. A target that names
+     * version codes applies only to an APK built as one of them, which [versionCode] null skips.
+     * Only the low 32 bits of [versionCode] are compared, as targets name no major version.
+     */
+    @JvmOverloads
+    fun supports(versionName: String?, versionCode: Long? = null): Boolean = targets.any { target ->
+        target.version == null || target.version == versionName && target.versionCodes.let { codes ->
+            codes.isNullOrEmpty() || versionCode == null || versionCode.toInt() in codes.values
+        }
+    }
+
     @Deprecated(
         "Here only for binary backwards compatibility",
         level = DeprecationLevel.HIDDEN

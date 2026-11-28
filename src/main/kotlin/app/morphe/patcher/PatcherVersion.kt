@@ -5,6 +5,8 @@
 
 package app.morphe.patcher
 
+import java.util.Properties
+
 /**
  * A version of Morphe Patcher, such as `2.0.0` or `2.0.0-dev.2`, ordered the way semantic versions
  * are: a pre-release comes before the release it leads up to.
@@ -40,6 +42,15 @@ internal class PatcherVersion private constructor(
 
     internal companion object {
         private val pattern = Regex("""(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?""")
+
+        /** This Morphe Patcher, or null if its build recorded no version. */
+        val current: PatcherVersion? by lazy {
+            runCatching {
+                PatcherVersion::class.java.getResourceAsStream("/app/morphe/patcher/version.properties")?.use { stream ->
+                    parse(Properties().apply { load(stream) }.getProperty("version"))
+                }
+            }.getOrNull()
+        }
 
         /**
          * @return The version, or null if [text] is not a version.

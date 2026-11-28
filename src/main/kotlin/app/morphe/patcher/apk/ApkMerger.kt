@@ -46,6 +46,9 @@ class ApkMerger(
 
     /** A step of [merge], reported as it starts. */
     sealed interface Step {
+        /** Extracting the modules of a split archive. */
+        data object Extracting : Step
+
         /** Merging the module [moduleName], such as `split_config.arm64_v8a.apk`, into the APK. */
         class Merging(val moduleName: String) : Step
 
@@ -64,7 +67,8 @@ class ApkMerger(
      * @param validateResDir Whether to give the resource files the paths their types name.
      * @param extractNativeLibs Whether the native libraries are extracted on install, or null to
      *   keep what the manifest of the base says.
-     * @param cleanMetaInf Ignored: META-INF is always kept, so the signature block is retained.
+     * @param device The device whose unneeded modules of a split archive are left out, see
+     *   [SplitArchive.unneededModules]. Null merges every module.
      * @param onStep Called as each [Step] of the merge starts.
      *
      * @throws IOException If the modules cannot be read or merged.
@@ -77,12 +81,12 @@ class ApkMerger(
         resDirName: String? = null,
         validateResDir: Boolean = true,
         extractNativeLibs: Boolean? = null,
-        @Suppress("UNUSED_PARAMETER") cleanMetaInf: Boolean = false,
+        device: TargetDevice? = null,
         onStep: (Step) -> Unit = {},
     ) {
         outputFile.safelyDelete()
         val extracted = inputFile.isFile
-        val dir = if (extracted) extractModules(inputFile) else inputFile
+        val dir = if (extracted) extractModules(inputFile, outputFile, device, onStep) else inputFile
         try {
             ApkBundle().use { bundle ->
                 bundle.setAPKLogger(StepLogger(onStep))
@@ -118,6 +122,47 @@ class ApkMerger(
         }
         logger.info("Saved to: $outputFile")
     }
+
+    /**
+     * Merges the split archive [bundleFile] into one APK in [workDir], and extracts the OBB files it
+     * carries beside it, see [extractObbFiles]. OBB files that cannot be extracted are logged and
+     * left out, as few patches read them, and one that needs them fails on its own.
+     *
+     * @param workDir The directory the result is written to. The caller owns it and deletes it once
+     *   the result is no longer needed.
+     * @param device See [merge].
+     * @param onStep See [merge].
+     *
+     * @throws IOException If the modules cannot be read or merged.
+     */
+    @Throws(IOException::class)
+    fun mergeBundle(
+        bundleFile: File,
+        workDir: File,
+        device: TargetDevice? = null,
+        onStep: (Step) -> Unit = {},
+    ): MergedBundle {
+        val apk = File(workDir, "${bundleFile.nameWithoutExtension}-merged.apk")
+        merge(bundleFile, apk, validateResDir = false, device = device, onStep = onStep)
+
+        val obbDir = File(workDir, "obb")
+        val obbFiles = try {
+            extractObbFiles(bundleFile, obbDir)
+        } catch (exception: IOException) {
+            logger.warn("Failed to extract the OBB files, merging without them: $exception")
+            obbDir.safelyDelete()
+            emptyMap()
+        }
+        return MergedBundle(apk, obbFiles)
+    }
+
+    /**
+     * A split archive merged by [mergeBundle].
+     *
+     * @param apk The merged APK.
+     * @param obbFiles The OBB files of the archive, see [extractObbFiles].
+     */
+    class MergedBundle internal constructor(val apk: File, val obbFiles: Map<String, File>)
 
     // ARSCLib fails with these on resources it cannot make sense of, which tells the user nothing
     private inline fun <T> readingResources(block: () -> T): T = try {
@@ -244,16 +289,22 @@ class ApkMerger(
         }
     }
 
-    // Only the modules are extracted, the root of the archive being where they sit
+    // Only the modules are extracted, the root of the archive being where they sit. Next to the
+    // output, which the caller can write to, rather than the archive, which may be anywhere
     @Throws(IOException::class)
-    private fun extractModules(file: File): File {
-        val dir = toTmpDir(file)
+    private fun extractModules(file: File, outputFile: File, device: TargetDevice?, onStep: (Step) -> Unit): File {
+        val dir = toTmpDir(file, outputFile)
         logger.info("Extracting to: $dir")
         dir.mkdirs()
         val root = dir.toPath().normalize()
         ZipFile(file).use { zip ->
-            val modules = SplitArchive.modules(zip).toList()
-            if (modules.isEmpty()) throw IOException("No *.apk files found on: $file")
+            val all = SplitArchive.modules(zip).toList()
+            if (all.isEmpty()) throw IOException("No *.apk files found on: $file")
+            val unneeded = device?.let { SplitArchive.unneededModules(zip, it) }.orEmpty()
+            if (unneeded.isNotEmpty()) logger.info("Skipping ${unneeded.size} unneeded modules: ${unneeded.joinToString()}")
+            val modules = all.filter { it.name !in unneeded }
+
+            onStep(Step.Extracting)
             for (module in modules) {
                 // The archive picks the name, so the file it lands in is checked before anything is written
                 val target = root.resolve(module.name).normalize()
@@ -278,9 +329,9 @@ class ApkMerger(
         }
     }
 
-    private fun toTmpDir(file: File): File {
+    private fun toTmpDir(file: File, outputFile: File): File {
         val name = HexUtil.toHex8("tmp_", file.name.hashCode())
-        val tmp = file.parentFile?.let { File(it, name) } ?: File(name)
+        val tmp = outputFile.absoluteFile.parentFile?.let { File(it, name) } ?: File(name)
         return ApkEditorUtil.ensureUniqueFile(tmp)
     }
 
