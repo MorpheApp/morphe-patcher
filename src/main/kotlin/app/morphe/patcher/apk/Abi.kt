@@ -6,6 +6,7 @@
 package app.morphe.patcher.apk
 
 import app.morphe.patcher.patch.ApkArchitecture
+import app.morphe.patcher.patch.SupportedAbi
 import java.io.File
 import java.io.InputStream
 import java.util.Locale
@@ -42,6 +43,19 @@ object Abi {
         "armeabi-v7a", "armeabi" -> ApkArchitecture.ARMEABI_V7A
         "x86_64" -> ApkArchitecture.X86_64
         "x86" -> ApkArchitecture.X86
+        else -> null
+    }
+
+    /**
+     * The architecture app targets declare their build codes against for [name], or null for an
+     * ABI that has none. Legacy armeabi counts as the 32-bit ARM build, as in [architectureOf].
+     */
+    @JvmStatic
+    fun supportedAbiOf(name: String): SupportedAbi? = when (name.lowercase(Locale.ROOT)) {
+        "arm64-v8a" -> SupportedAbi.ARM64_V8A
+        "armeabi-v7a", "armeabi" -> SupportedAbi.ARMEABI_V7A
+        "x86_64" -> SupportedAbi.X86_64
+        "x86" -> SupportedAbi.X86
         else -> null
     }
 

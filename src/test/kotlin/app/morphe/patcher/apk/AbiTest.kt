@@ -1,6 +1,7 @@
 package app.morphe.patcher.apk
 
 import app.morphe.patcher.patch.ApkArchitecture
+import app.morphe.patcher.patch.SupportedAbi
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -96,6 +97,9 @@ internal class AbiTest {
         assertEquals(ApkArchitecture.ARMEABI_V7A, Abi.architectureOf("armeabi"))
         assertEquals(ApkArchitecture.X86_64, Abi.architectureOf("X86_64"))
         assertNull(Abi.architectureOf("riscv64"))
+        assertEquals(SupportedAbi.ARMEABI_V7A, Abi.supportedAbiOf("armeabi"))
+        assertEquals(SupportedAbi.ARM64_V8A, Abi.supportedAbiOf("ARM64-V8A"))
+        assertNull(Abi.supportedAbiOf("riscv64"))
         assertEquals("x86_64", Abi.namedIn("split_config.x86_64.apk"))
         assertEquals("x86", Abi.ofLibraryPath("lib/x86/a.so"))
         assertNull(Abi.ofLibraryPath("assets/lib/x86/a.so"))
