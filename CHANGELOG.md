@@ -1,3 +1,10 @@
+# [2.7.0-dev.12](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.11...v2.7.0-dev.12) (2026-11-29)
+
+
+### Features
+
+* Map an Android ABI name to the architecture app targets declare ([9c348c5](https://github.com/MorpheApp/morphe-patcher/commit/9c348c5e422d713cbab428ba51c7de76321dc975))
+
 # [2.7.0-dev.11](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.10...v2.7.0-dev.11) (2026-11-29)
 
 
