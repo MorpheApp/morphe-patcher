@@ -12,7 +12,9 @@ package app.morphe.patcher.dex
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.MethodHandleType
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.VersionMap
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
+import com.android.tools.smali.dexlib2.dexbacked.raw.HeaderItem
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Field
 import com.android.tools.smali.dexlib2.iface.Method
@@ -339,16 +341,27 @@ class SdkDexVerifier(
     }
 
     /**
-     * `d8 --output <tmpDir> <file>` — re-processes the DEX
+     * `d8 [--min-api 26] --output <tmpDir> <file>` - re-processes the DEX
      * through Google's compiler front-end, catching deeper structural issues.
+     *
+     * Without `--min-api`, d8 compiles for the oldest API level that loads the DEX version of the
+     * file, which is API level 1 for version 035. Everything must then fit in a single DEX file,
+     * and desugaring for API level 1 adds methods, so a valid DEX file close to the 64K method
+     * limit fails with "Cannot fit requested classes in a single dex file". Files of these old
+     * versions are compiled for [D8_MIN_API] instead. Newer versions are left to d8, which refuses
+     * some of them with any `--min-api`.
      */
     private fun verifyWithD8(dexFile: File) {
         logger.fine { "Running d8 on ${dexFile.name}" }
         val tmpDir = createTempDir("d8-verify-")
         try {
+            val minApi = if (readDexVersion(dexFile) < VersionMap.mapApiToDexVersion(D8_MIN_API)) {
+                listOf("--min-api", D8_MIN_API.toString())
+            } else {
+                emptyList()
+            }
             exec(
-                listOf(
-                    d8.absolutePath,
+                listOf(d8.absolutePath) + minApi + listOf(
                     "--output", tmpDir.absolutePath,
                     dexFile.absolutePath
                 ),
@@ -432,7 +445,21 @@ class SdkDexVerifier(
     private fun createTempDir(prefix: String): File =
         createTempDirectory(prefix).toFile()
 
+    /**
+     * Reads the DEX version from the header of [dexFile], such as 35.
+     *
+     * @return The version, or -1 if the file does not start with a DEX magic.
+     */
+    private fun readDexVersion(dexFile: File): Int =
+        HeaderItem.getVersion(dexFile.inputStream().use { it.readNBytes(HeaderItem.MAGIC_SIZE) }, 0)
+
     companion object {
+        /**
+         * The API level d8 compiles DEX files of old versions for: Android 8.0, the oldest
+         * release Morphe supports.
+         */
+        private const val D8_MIN_API = 26
+
         /**
          * Well-known framework type prefixes that won't be present in the APK's DEX files.
          * We skip verification for these since they're provided by the Android framework at runtime.
