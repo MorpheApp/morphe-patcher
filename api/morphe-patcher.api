@@ -539,6 +539,7 @@ public final class app/morphe/patcher/apk/Abi {
 	public static final fun of (Ljava/io/File;)Ljava/util/List;
 	public static final fun of (Ljava/io/InputStream;)Ljava/util/List;
 	public static final fun ofLibraryPath (Ljava/lang/String;)Ljava/lang/String;
+	public static final fun supportedAbiOf (Ljava/lang/String;)Lapp/morphe/patcher/patch/SupportedAbi;
 	public static final fun tokensOf (Ljava/lang/String;)Ljava/util/Set;
 }
 

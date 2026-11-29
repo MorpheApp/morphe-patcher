@@ -73,11 +73,11 @@ dependencies {
     implementation(libs.apkzlib)
     implementation(libs.arsclib)
     implementation(libs.guava)
-    implementation(libs.kotlin.reflect)
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.kotlinx.serialization.json)
     implementation(libs.smali)
 
+    // Only the tests reach past the reflection the standard library has
+    testImplementation(libs.kotlin.reflect)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter.params)
