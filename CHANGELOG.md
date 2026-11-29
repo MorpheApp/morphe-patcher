@@ -1,3 +1,10 @@
+# [2.7.0-dev.10](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.9...v2.7.0-dev.10) (2026-11-29)
+
+
+### Bug Fixes
+
+* Verify DEX files at the method limit with d8 for Android 8.0 ([80471d8](https://github.com/MorpheApp/morphe-patcher/commit/80471d867c8fc3a5ded6b22ce22331cd2fa8fc78))
+
 # [2.7.0-dev.9](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.8...v2.7.0-dev.9) (2026-11-28)
 
 
