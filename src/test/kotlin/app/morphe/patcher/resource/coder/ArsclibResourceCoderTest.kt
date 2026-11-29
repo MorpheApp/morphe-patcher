@@ -2229,6 +2229,7 @@ internal class ArsclibResourceCoderTest {
         assertEquals("com.test.legacy", metadata.packageName)
         assertEquals("3.1.0", metadata.versionName)
         assertEquals("310", metadata.versionCode)
+        assertEquals(7, metadata.minSdkVersion)
     }
 
     // ==================== streaming content hash parity ====================

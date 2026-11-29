@@ -465,7 +465,9 @@ internal class ArsclibResourceCoder(
         // latest framework by itself.
         val frameworkVersion: Int?,
         val signatureBlock: ApkSignatureBlock?,
-        val usesEmbeddedDex: Boolean
+        val usesEmbeddedDex: Boolean,
+        // Null if the manifest declares none or names a preview release by its codename.
+        val minSdkVersion: Int?
     )
 
     /**
@@ -499,7 +501,8 @@ internal class ArsclibResourceCoder(
             // Read before the preferred framework is set, which this would return.
             module.androidFrameworkVersion,
             module.apkSignatureBlock,
-            manifest.usesEmbeddedDex()
+            manifest.usesEmbeddedDex(),
+            manifest.minSdkVersion
         ).also { packageInfoOrNull = it }
     }
 
@@ -601,7 +604,8 @@ internal class ArsclibResourceCoder(
             packageInfo.versionName,
             packageInfo.versionCode,
             packageInfo.signatureBlock,
-            usesEmbeddedDex = packageInfo.usesEmbeddedDex
+            usesEmbeddedDex = packageInfo.usesEmbeddedDex,
+            minSdkVersion = packageInfo.minSdkVersion
         )
     }
 

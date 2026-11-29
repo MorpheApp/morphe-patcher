@@ -18,6 +18,7 @@ import app.morphe.patcher.apk.overlapDexCompression
 import app.morphe.patcher.apk.storedDexFilesIn
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.logging.toLogString
+import app.morphe.patcher.patch.AppTargetMinSdkCheck
 import app.morphe.patcher.patch.BytecodePatch
 import app.morphe.patcher.patch.Patch
 import app.morphe.patcher.patch.PatchException
@@ -206,6 +207,26 @@ class Patcher(private val config: PatcherConfig) : Closeable {
                 emit(result)
             }
         }
+
+        // After the patches, which decide whether the original v2 signature is kept.
+        if (config.validate) checkAppTargetMinSdk()
+    }
+
+    /**
+     * Log the app targets of the added patches whose minSdk does not match the APK being patched.
+     *
+     * @see AppTargetMinSdkCheck
+     */
+    private fun checkAppTargetMinSdk() {
+        val metadata = context.packageMetadata
+        AppTargetMinSdkCheck.check(
+            context.allPatches,
+            metadata.packageName,
+            metadata.versionName,
+            metadata.versionCode.toLongOrNull(),
+            metadata.minSdkVersion,
+            context.retainsV2Signature
+        ).forEach { issue -> logger.log(issue.level, issue.message) }
     }
 
     override fun close() {

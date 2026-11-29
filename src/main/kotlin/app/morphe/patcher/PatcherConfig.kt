@@ -31,7 +31,8 @@ import java.util.logging.Logger
  * its version, use the newest fingerprint matching behavior and the oldest version of every other behavior.
  * @param validate If extra validation checks are done. Currently, every [Fingerprint.match] and
  * [Fingerprint.matchOrNull] must match at most one method, the same as using `matchSingle()`.
- * Slow fingerprints and patches are also logged.
+ * Slow fingerprints and patches are also logged, as is an [app.morphe.patcher.patch.AppTarget] of the version
+ * being patched whose `minSdk` does not match the minSdkVersion of the APK.
  * Patches can check [app.morphe.patcher.patch.validate] to do their own validation checks.
  * @param progress Receives how far the patcher got with the work it does besides executing patches.
  * @param obbFiles The OBB files of the bundle the APK was merged from, keyed by their path inside the bundle,
