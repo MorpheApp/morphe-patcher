@@ -1,3 +1,10 @@
+# [2.7.0-dev.11](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.10...v2.7.0-dev.11) (2026-11-29)
+
+
+### Features
+
+* Validate the minSdk of the app target being patched ([00f3e17](https://github.com/MorpheApp/morphe-patcher/commit/00f3e170f5571abd4d52b5ab2207781608345931))
+
 # [2.7.0-dev.10](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.9...v2.7.0-dev.10) (2026-11-29)
 
 
