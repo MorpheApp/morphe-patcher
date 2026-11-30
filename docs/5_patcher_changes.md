@@ -39,6 +39,27 @@ val helperMethod = classDef.addMethod(
 
 See [Advanced APIs](4_apis.md) for details.
 
+### ✅ `--validate` checks the `minSdk` of the app target being patched
+
+When patching with `--validate`, the `AppTarget` of the version being patched is compared with the
+`minSdkVersion` of the APK. Morphe offers a version only to devices at or above its `minSdk`, and a `minSdk`
+copied from another version is easy to miss:
+
+- A `minSdk` lower than the APK needs, or none when the APK needs more than Android 8.0 (API level 26),
+  is logged as an error. Devices that cannot install the patched app are offered it.
+- A `minSdk` higher than the APK needs is logged as a warning. Devices that can install the patched app are
+  not offered it, which is only correct if the patches need the higher level.
+- A patch that calls `retainOriginalV2Signature()` raises the needed `minSdk` to 28.
+
+```
+SEVERE: AppTarget '20.14.43' of YouTube declares minSdk = 26, but the APK declares minSdkVersion 28,
+so it needs minSdk = 28. Devices below API level 28 are offered a version they cannot install.
+Declared by 'Hide ads', 'SponsorBlock' and 12 more.
+```
+
+Only a target that names the version being patched is checked. Each target is reported once, however
+many patches declare it.
+
 ## 2.5.0
 
 ### ✏️ Replace strings with `replaceStrings()`

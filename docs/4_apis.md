@@ -859,7 +859,10 @@ execute {
 
 `validate` is true when patching with extra validation checks, such as with the `--validate` parameter of
 Morphe Desktop CLI. The patcher then requires every fingerprint to match a single method, and logs slow
-fingerprints and patches.
+fingerprints and patches. It also compares the `minSdk` of the `AppTarget` of the version being patched with
+the `minSdkVersion` of the APK: a `minSdk` that is too low, or missing when the APK needs more than API level 26,
+is logged as an error, and one that is higher than needed is logged as a warning. Keeping the original v2
+signature with `retainOriginalV2Signature()` raises the needed `minSdk` to 28.
 
 Patches can use it for their own optional checks that are useful while developing patches, but are not
 required to patch the app and do not need to run every time for the end user. For example:
