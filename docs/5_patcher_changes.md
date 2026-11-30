@@ -3,6 +3,42 @@
 Patches built for an older Morphe Patcher keep the old behavior, decided by the `Patcher-Version`
 attribute of the patch bundle manifest. A warning is logged when an older bundle gets a newer behavior.
 
+## 2.7.0
+
+### ➕ Add methods with `addMethod()`
+
+`addMethod()` adds a method with smali code to a class, and returns the added method. It replaces building the
+method by hand with `ImmutableMethod`, `toMutable()` and `methods.add()`. The number of registers is found from
+the parameters and the smali code. By default the method is public, returns void and has no parameters.
+
+```kt
+// Before.
+val helperMethod = ImmutableMethod(
+    classDef.type,
+    "patch_isEnabled",
+    listOf(ImmutableMethodParameter("Ljava/lang/String;", null, null)),
+    "Z",
+    AccessFlags.PRIVATE.value or AccessFlags.STATIC.value,
+    null,
+    null,
+    MutableMethodImplementation(2),
+).toMutable().apply {
+    addInstructions(0, smali)
+}
+classDef.methods.add(helperMethod)
+
+// After.
+val helperMethod = classDef.addMethod(
+    name = "patch_isEnabled",
+    accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.STATIC),
+    returnType = "Z",
+    parameters = listOf("Ljava/lang/String;"),
+    smali = smali
+)
+```
+
+See [Advanced APIs](4_apis.md) for details.
+
 ## 2.5.0
 
 ### ✏️ Replace strings with `replaceStrings()`

@@ -17,15 +17,16 @@ a fingerprint is declared.
 7. 🧮 Find free registers to use in injected code with `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
 8. 🔬 Get the registers of an instruction with `registersUsed`
 9. ↩️ Override the return value of a method with `returnEarly()` and `returnLate()`
-10. 🔌 Let extension code call obfuscated app code with `addPatchInterface()`
-11. 🔁 Change every matching instruction in all methods with `matchAllMethodIndicesForEach()`
-12. ✏️ Replace strings in all methods with `replaceStrings()`
-13. 🏷️ Insert code that jumps to existing code with `addInstructionsWithLabels()` and `addInstructionsAtControlFlowLabel()`
-14. 🔤 Find classes by the strings they contain with `classDefByStrings(String)`
-15. 🆔 Look up resource ids with `resourceId(ResourceType, String)` and `hasResourceId(ResourceType, String)`
-16. ✅ Run extra checks while developing patches with `validate`
-17. 🔏 Keep the original signature for apps that check it with `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
-18. 🧰 Small helpers: `getReference()`, `getMutableMethod()`, `p0Register`
+10. ➕ Add a method with smali code to a class with `addMethod()`
+11. 🔌 Let extension code call obfuscated app code with `addPatchInterface()`
+12. 🔁 Change every matching instruction in all methods with `matchAllMethodIndicesForEach()`
+13. ✏️ Replace strings in all methods with `replaceStrings()`
+14. 🏷️ Insert code that jumps to existing code with `addInstructionsWithLabels()` and `addInstructionsAtControlFlowLabel()`
+15. 🔤 Find classes by the strings they contain with `classDefByStrings(String)`
+16. 🆔 Look up resource ids with `resourceId(ResourceType, String)` and `hasResourceId(ResourceType, String)`
+17. ✅ Run extra checks while developing patches with `validate`
+18. 🔏 Keep the original signature for apps that check it with `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
+19. 🧰 Small helpers: `getReference()`, `getMutableMethod()`, `p0Register`
 
 ### 🧰 APIs
 
@@ -501,6 +502,63 @@ execute {
 
 - Prefer `returnLate()` if the method has side effects that other code depends on, and `returnEarly()`
   if the original code should not run at all, such as code that loads ads or sends analytics.
+
+#### ➕ `addMethod()`
+
+`addMethod()` adds a method with smali code to a class, and returns the added method so it can be
+changed further or called from other code. The number of registers is found from the parameters and the
+smali code, so it is not counted by hand.
+
+```kt
+import app.morphe.patcher.util.addMethod
+
+execute {
+    MainActivityFingerprint.let {
+        // A public method that returns void and has no parameters.
+        it.classDef.addMethod(
+            name = "patch_onCreate",
+            smali = """
+                invoke-static { p0 }, $EXTENSION_CLASS->onCreate(Landroid/app/Activity;)V
+                return-void
+            """
+        )
+
+        // A private static helper that the patched method calls.
+        val helperMethod = it.classDef.addMethod(
+            name = "patch_filterItems",
+            accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.STATIC),
+            returnType = "Ljava/util/List;",
+            parameters = listOf("Ljava/util/List;"),
+            smali = """
+                if-eqz p0, :done
+                invoke-static { p0 }, $EXTENSION_CLASS->filterItems(Ljava/util/List;)Ljava/util/List;
+                move-result-object p0
+                :done
+                return-object p0
+            """
+        )
+
+        it.method.addInstructions(
+            0,
+            """
+                invoke-static { p1 }, $helperMethod
+                move-result-object p1
+            """
+        )
+    }
+}
+```
+
+- `accessFlags` defaults to `listOf(AccessFlags.PUBLIC)`, `returnType` to void (`V`), and `parameters` to none.
+- Smali code can use any `v` registers, and they are not shared with the `p` registers. If the method is not
+  static, `p0` is the class the method is added to and the parameters start at `p1`. If the method is static,
+  the parameters start at `p0`.
+- Smali code can use labels.
+- The method must be complete when it is added, since the number of registers is found from its smali code.
+  To add a method whose code is only known later, such as in `finalize`, add it in `finalize`.
+- A `PatchException` is thrown if the class already has a method with the same name and parameter types,
+  or if the smali code cannot be compiled.
+- To add a method that extension code calls through an interface, use `addPatchInterface()` instead.
 
 #### 🔌 `addPatchInterface()`
 
