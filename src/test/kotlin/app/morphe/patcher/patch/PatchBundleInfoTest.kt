@@ -32,21 +32,21 @@ private object UnchangedFingerprint : Fingerprint(
     filters = listOf(
         literal(1, location = InstructionLocation.MatchFirst()),
         opcode(Opcode.NOP),
-        string("value", location = InstructionLocation.MatchAfterAnywhere()),
+        string("value", location = InstructionLocation.MatchAfterAnywhere())
     )
 )
 
 private object MatchAfterImmediatelyFingerprint : Fingerprint(
     filters = listOf(
         opcode(Opcode.INVOKE_STATIC),
-        opcode(Opcode.MOVE_RESULT_OBJECT, InstructionLocation.MatchAfterImmediately()),
+        opcode(Opcode.MOVE_RESULT_OBJECT, InstructionLocation.MatchAfterImmediately())
     )
 )
 
 private object MatchBeforeWithinFingerprint : Fingerprint(
     filters = listOf(
         opcode(Opcode.RETURN_OBJECT),
-        opcode(Opcode.INVOKE_STATIC, InstructionLocation.MatchBeforeWithin(3)),
+        opcode(Opcode.INVOKE_STATIC, InstructionLocation.MatchBeforeWithin(3))
     )
 )
 
@@ -57,7 +57,7 @@ private object OpcodePatternFingerprint : Fingerprint(
 private object CustomLocationFingerprint : Fingerprint(
     filters = listOf(
         opcode(Opcode.NOP),
-        opcode(Opcode.NOP, InstructionLocation { previous, current -> current == previous + 2 }),
+        opcode(Opcode.NOP) { previous, current -> current == previous + 2 }
     )
 )
 
@@ -73,12 +73,12 @@ internal class PatchBundleInfoTest {
     private fun bundle(
         patcherVersion: String?,
         vararg classes: KClass<*>,
-        entries: Map<String, String> = emptyMap(),
+        entries: Map<String, String> = emptyMap()
     ): File {
         val file = File.createTempFile("patches", ".mpp", tempDir)
         val manifest = Manifest().apply {
             mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
-            patcherVersion?.let { mainAttributes.putValue(PatchBundleInfo.PATCHER_VERSION_ATTRIBUTE, it) }
+            patcherVersion?.let { mainAttributes.putValue(PatchBundleManifest.PATCHER_VERSION_ATTRIBUTE, it) }
         }
 
         JarOutputStream(file.outputStream(), manifest).use { jar ->
@@ -118,7 +118,7 @@ internal class PatchBundleInfoTest {
             MatchAfterImmediatelyFingerprint::class,
             MatchBeforeWithinFingerprint::class,
             OpcodePatternFingerprint::class,
-            CustomLocationFingerprint::class,
+            CustomLocationFingerprint::class
         ).forEach { kClass ->
             assertTrue(bundle(oldVersion, UnchangedFingerprint::class, kClass).canChange(), "$kClass")
         }
@@ -126,7 +126,7 @@ internal class PatchBundleInfoTest {
 
     @Test
     fun `only class and DEX files are checked`() {
-        val location = "Lapp/morphe/patcher/InstructionLocation\$MatchAfterWithin;"
+        val location = $$"Lapp/morphe/patcher/InstructionLocation$MatchAfterWithin;"
 
         assertTrue(bundle(oldVersion, entries = mapOf("classes.dex" to location)).canChange())
         assertFalse(bundle(oldVersion, entries = mapOf("locations.txt" to location)).canChange())

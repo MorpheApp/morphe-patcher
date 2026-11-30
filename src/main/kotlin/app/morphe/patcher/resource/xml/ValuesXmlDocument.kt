@@ -81,7 +81,7 @@ private fun isStringsFile(path: String) = path.substringAfterLast('/') == "strin
  * Elements whose white space only text is the indentation of their child elements, which the decoder writes.
  */
 private val INDENTED_TAGS = setOf(
-    "resources", "style", "array", "string-array", "integer-array", "plurals", "attr", "declare-styleable",
+    "resources", "style", "array", "string-array", "integer-array", "plurals", "attr", "declare-styleable"
 )
 
 /**
@@ -96,7 +96,7 @@ private val INDENTED_TAGS = setOf(
 internal class ValuesXmlDocument(
     private val table: ValuesTable?,
     internal val edits: ValuesEdits,
-    private val onClosed: (ValuesXmlDocument) -> Unit,
+    private val onClosed: (ValuesXmlDocument) -> Unit
 ) : TreeDocument() {
     override val root: TreeElement = ValuesRoot()
 

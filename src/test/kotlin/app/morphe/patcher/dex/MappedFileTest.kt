@@ -125,7 +125,7 @@ internal class MappedFileTest {
         assertTrue(
             MappedFile.isFfmSupported,
             "FFM support should be enabled when the runtime feature version (" +
-                "$featureVersion) is 21 or newer",
+                "$featureVersion) is 21 or newer"
         )
     }
 
@@ -137,7 +137,7 @@ internal class MappedFileTest {
         assertFalse(
             MappedFile.isFfmSupported,
             "FFM support should not be enabled when the runtime feature version (" +
-                    "$featureVersion) is 20 or older",
+                    "$featureVersion) is 20 or older"
         )
     }
 

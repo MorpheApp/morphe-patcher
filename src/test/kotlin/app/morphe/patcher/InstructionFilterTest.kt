@@ -168,7 +168,7 @@ internal object InstructionFilterTest {
             InstructionLocation.MatchAfterAnywhere(),
             InstructionLocation.MatchAfterImmediately(),
             InstructionLocation.MatchAfterWithin(2),
-            InstructionLocation { _, _ -> true },
+            InstructionLocation { _, _ -> true }
         )
 
         locations.forEach { location ->
@@ -556,7 +556,7 @@ internal object InstructionFilterTest {
             methodCall(definingClass = "Lcom/Target;", parameters = { listOf("I") }),
             methodCall(parameters = { listOf("I") }, opcode = Opcode.INVOKE_VIRTUAL),
             methodCall(name = "target", returnType = { "V" }),
-            methodCall(name = "target", returnType = { "V" }, opcode = Opcode.INVOKE_VIRTUAL),
+            methodCall(name = "target", returnType = { "V" }, opcode = Opcode.INVOKE_VIRTUAL)
         )
 
         filters.forEach { filter -> assertTrue(filter.matches(method, methodCallOf())) }
@@ -596,7 +596,7 @@ internal object InstructionFilterTest {
             fieldAccess(type = { typeClass }),
             fieldAccess(definingClass = "Lcom/Target;", type = { typeClass }, opcode = Opcode.IGET_OBJECT),
             fieldAccess(definingClass = { targetClass }, type = { typeClass }),
-            fieldAccess(definingClass = { targetClass }, type = { "Lcom/Type;" }, opcode = Opcode.IGET_OBJECT),
+            fieldAccess(definingClass = { targetClass }, type = { "Lcom/Type;" }, opcode = Opcode.IGET_OBJECT)
         )
 
         filters.forEach { filter -> assertTrue(filter.matches(method, fieldAccessOf())) }
@@ -631,7 +631,7 @@ internal object InstructionFilterTest {
             methodCall(reference = { evaluations++; reference }),
             methodCall(definingClass = { evaluations++; targetClass }),
             fieldAccess(type = { evaluations++; "Lcom/Type;" }),
-            fieldAccess(definingClass = { evaluations++; targetClass }, type = { evaluations++; "Lcom/Type;" }),
+            fieldAccess(definingClass = { evaluations++; targetClass }, type = { evaluations++; "Lcom/Type;" })
         )
 
         assertEquals(0, evaluations)
@@ -1154,7 +1154,7 @@ internal object InstructionFilterTest {
             "Lcom/Test;method(I)V",
             "com/Test;->method(I)V",
             "Lcom/Test;->method(Lcom/Missing)V",
-            "Lcom/Test;->method(I)Ljava/lang/String",
+            "Lcom/Test;->method(I)Ljava/lang/String"
         ).forEach { smali ->
             assertThrows<IllegalArgumentException>(smali) {
                 methodCall(smali = smali)
@@ -1232,7 +1232,7 @@ internal object InstructionFilterTest {
             "Lcom/Test;->field",
             "Lcom/Test;->field:Ljava/lang/String",
             "Lcom/Test;field:I",
-            "com/Test;->field:I",
+            "com/Test;->field:I"
         ).forEach { smali ->
             assertThrows<IllegalArgumentException>(smali) {
                 fieldAccess(smali = smali)

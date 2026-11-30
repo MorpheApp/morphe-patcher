@@ -7,7 +7,6 @@
 
 package app.morphe.patcher
 
-import app.morphe.patcher.dex.BytecodeMode
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.Patch
 import app.morphe.patcher.patch.PatchException
@@ -88,7 +87,7 @@ internal class SinglePatchTypeTest {
     private class Patched(
         val entries: Map<String, Long>,
         val resourceMode: ResourceMode,
-        val bytecodeMode: BytecodeMode,
+        val bytecodeEnabled: Boolean
     ) {
         /** The entries that are not as in [other], and the ones [other] does not have. */
         fun changedFrom(other: Patched) = entries.filter { (name, crc) -> other.entries[name] != crc }.keys
@@ -100,7 +99,7 @@ internal class SinglePatchTypeTest {
         zip.entries().asSequence().associate { it.name to it.crc }
     }
 
-    private val input by lazy { Patched(entriesOf(inputApk), ResourceMode.NONE, BytecodeMode.NONE) }
+    private val input by lazy { Patched(entriesOf(inputApk), ResourceMode.NONE, false) }
 
     private var runs = 0
 
@@ -111,14 +110,14 @@ internal class SinglePatchTypeTest {
     private fun patched(
         vararg patches: Patch,
         targetPatcherVersion: String? = "2.2.0",
-        validate: Boolean = false,
+        validate: Boolean = false
     ): Patched {
         val name = "run${runs++}"
         val config = PatcherConfig(
             inputApk,
             tempDir.resolve(name),
             targetPatcherVersion = targetPatcherVersion,
-            validate = validate,
+            validate = validate
         )
         val output = tempDir.resolve("$name.apk")
         Patcher(config).use { patcher ->
@@ -126,7 +125,7 @@ internal class SinglePatchTypeTest {
             runBlocking { patcher().toList() }.forEach { assertNull(it.exception, it.exception?.stackTraceToString()) }
             patcher.writeApk(output)
         }
-        return Patched(entriesOf(output), config.resourceMode, config.bytecodeMode)
+        return Patched(entriesOf(output), config.resourceMode, config.bytecodeEnabled)
     }
 
     private fun changeClass() {
@@ -155,7 +154,7 @@ internal class SinglePatchTypeTest {
         val patched = patched(patch("Nothing") { execute { } })
 
         assertEquals(ResourceMode.NONE, patched.resourceMode)
-        assertEquals(BytecodeMode.NONE, patched.bytecodeMode)
+        assertFalse(patched.bytecodeEnabled)
         assertEquals(input.entries, patched.entries)
     }
 
@@ -164,7 +163,7 @@ internal class SinglePatchTypeTest {
         val patched = patched(patch("Classes") { execute { changeClass() } })
 
         assertEquals(ResourceMode.NONE, patched.resourceMode)
-        assertEquals(BytecodeMode.STRIP_FAST, patched.bytecodeMode)
+        assertTrue(patched.bytecodeEnabled)
         assertEquals(setOf("classes2.dex"), patched.changedFrom(input) - "classes.dex")
         patched.assertSameAs(patched(bytecodePatch("Classes") { execute { changeClass() } }))
     }
@@ -174,7 +173,7 @@ internal class SinglePatchTypeTest {
         val patched = patched(patch("Resources") { execute { changeResource() } })
 
         assertEquals(ResourceMode.FULL, patched.resourceMode)
-        assertEquals(BytecodeMode.NONE, patched.bytecodeMode)
+        assertFalse(patched.bytecodeEnabled)
         assertFalse(patched.changedFrom(input).any { it.endsWith(".dex") })
         patched.assertSameAs(patched(resourcePatch("Resources") { execute { changeResource() } }))
     }
@@ -184,7 +183,7 @@ internal class SinglePatchTypeTest {
         val patched = patched(patch("Entries") { execute { changeEntries() } })
 
         assertEquals(ResourceMode.RAW_ONLY, patched.resourceMode)
-        assertEquals(BytecodeMode.NONE, patched.bytecodeMode)
+        assertFalse(patched.bytecodeEnabled)
         assertEquals(setOf("assets/edit.txt", "assets/added.txt"), patched.changedFrom(input))
         assertFalse("assets/delete.txt" in patched.entries)
         patched.assertSameAs(patched(rawResourcePatch("Entries") { execute { changeEntries() } }))
@@ -199,7 +198,7 @@ internal class SinglePatchTypeTest {
                     assertEquals(listOf("assets/read.txt"), listDecodableFiles("assets/read*"))
                     assertEquals(listOf("assets/read.txt"), decode("assets/read*"))
                 }
-            },
+            }
         )
 
         assertEquals(ResourceMode.RAW_ONLY, patched.resourceMode)
@@ -210,7 +209,7 @@ internal class SinglePatchTypeTest {
         val patched = patched(
             patch("List") {
                 execute { assertTrue("res/values/strings.xml" in listDecodableFiles("res/values/*")) }
-            },
+            }
         )
 
         assertEquals(ResourceMode.FULL, patched.resourceMode)
@@ -224,18 +223,18 @@ internal class SinglePatchTypeTest {
                     assertEquals("com.test.app", packageMetadata.packageName)
                     assertTrue(resourceIds.has(ResourceType.STRING, "hello"))
                 }
-            },
+            }
         )
 
         assertEquals(ResourceMode.NONE, patched.resourceMode)
-        assertEquals(BytecodeMode.NONE, patched.bytecodeMode)
+        assertFalse(patched.bytecodeEnabled)
     }
 
     @Test
     fun `validating does not decode what patches do not use`() {
         val patched = patched(patch("Resources") { execute { changeResource() } }, validate = true)
 
-        assertEquals(BytecodeMode.NONE, patched.bytecodeMode)
+        assertFalse(patched.bytecodeEnabled)
     }
 
     @Test
@@ -246,7 +245,7 @@ internal class SinglePatchTypeTest {
             bytecodePatch("Both") {
                 dependsOn(resourcePatch { execute { changeResource() } })
                 execute { changeClass() }
-            },
+            }
         )
 
         assertEquals(deprecated.entries, classesFirst.entries)
@@ -260,15 +259,15 @@ internal class SinglePatchTypeTest {
             val targetPatcherVersion = if (decoding == "up front") null else "2.2.0"
             val entriesFirst = patched(
                 patch("Both") { execute { changeEntries(); changeResource() } },
-                targetPatcherVersion = targetPatcherVersion,
+                targetPatcherVersion = targetPatcherVersion
             )
             val resourcesFirst = patched(
                 patch("Both") { execute { changeResource(); changeEntries() } },
-                targetPatcherVersion = targetPatcherVersion,
+                targetPatcherVersion = targetPatcherVersion
             )
             val deprecated = patched(
                 resourcePatch("Both") { execute { changeEntries(); changeResource() } },
-                targetPatcherVersion = targetPatcherVersion,
+                targetPatcherVersion = targetPatcherVersion
             )
 
             assertTrue("assets/added.txt" in entriesFirst.entries)
@@ -302,7 +301,7 @@ internal class SinglePatchTypeTest {
                     bytecodeDecoded = !context.bytecodeContext.decodeOnFirstUse
                     resourcesDecoded = !context.resourceContext.decodeOnFirstUse
                 }
-            },
+            }
         )
         assertEquals(true, bytecodeDecoded)
         assertEquals(false, resourcesDecoded)
@@ -314,7 +313,7 @@ internal class SinglePatchTypeTest {
                     bytecodeDecoded = !context.bytecodeContext.decodeOnFirstUse
                     resourcesDecoded = !context.resourceContext.decodeOnFirstUse
                 }
-            },
+            }
         )
         assertEquals(false, bytecodeDecoded)
         assertEquals(true, resourcesDecoded)
@@ -323,22 +322,22 @@ internal class SinglePatchTypeTest {
     @Test
     fun `a deprecated patch type can use what it did not declare with the global functions`() {
         val bytecodeUsesResources = patched(
-            bytecodePatch("Both") { execute { changeClass(); changeResource() } },
+            bytecodePatch("Both") { execute { changeClass(); changeResource() } }
         )
         val resourcesUseBytecode = patched(
-            resourcePatch("Both") { execute { changeResource(); changeClass() } },
+            resourcePatch("Both") { execute { changeResource(); changeClass() } }
         )
 
         assertEquals(bytecodeUsesResources.entries, resourcesUseBytecode.entries)
         assertEquals(ResourceMode.FULL, bytecodeUsesResources.resourceMode)
-        assertEquals(BytecodeMode.STRIP_FAST, resourcesUseBytecode.bytecodeMode)
+        assertTrue(resourcesUseBytecode.bytecodeEnabled)
     }
 
     @Test
     fun `resources are decoded up front if a raw resource patch is applied with a patch that can need them`() {
         val patched = patched(
             rawResourcePatch("Raw") { execute { resourceFile("assets/added.txt", false).writeText("added") } },
-            patch("Resources") { execute { changeResource() } },
+            patch("Resources") { execute { changeResource() } }
         )
 
         assertEquals(ResourceMode.FULL, patched.resourceMode)
@@ -369,11 +368,11 @@ internal class SinglePatchTypeTest {
                     patch {
                         execute { executed += "3" }
                         finalize { executed += "-3" }
-                    },
+                    }
                 )
                 execute { executed += "4" }
                 finalize { executed += "-4" }
-            },
+            }
         )
 
         assertEquals(listOf("1", "2", "3", "4", "-4", "-3", "-2"), executed)
@@ -401,11 +400,11 @@ internal class SinglePatchTypeTest {
             patch("Extended") {
                 extendWith(Supplier<InputStream> { ByteArrayInputStream(extension) })
                 execute { extended = classDefByOrNull("Lcom/test/Extension;") != null }
-            },
+            }
         )
 
         assertTrue(extended)
-        assertEquals(BytecodeMode.STRIP_FAST, patched.bytecodeMode)
+        assertTrue(patched.bytecodeEnabled)
     }
 
     @Test
@@ -476,8 +475,8 @@ internal class SinglePatchTypeTest {
         val fingerprint = Fingerprint(
             filters = listOf(
                 fieldAccess(definingClass = { otherFingerprint.originalClassDef }, type = { otherFingerprint.originalClassDef }),
-                methodCall(reference = { otherFingerprint.originalMethod }),
-            ),
+                methodCall(reference = { otherFingerprint.originalMethod })
+            )
         )
         var matchedClass: String? = null
 
@@ -518,10 +517,10 @@ internal class SinglePatchTypeTest {
                         "matchOrNull", "match", "matchAllOrNull", "matchAll",
                         "getOriginalClassDefOrNull", "getOriginalMethodOrNull", "getOriginalClassDef", "getOriginalMethod",
                         "getClassDefOrNull", "getMethodOrNull", "getClassDef", "getMethod",
-                        "getInstructionMatchesOrNull", "getInstructionMatches",
+                        "getInstructionMatchesOrNull", "getInstructionMatches"
                     ).map { name -> fingerprint.callCompiled(name, this) }
                 }
-            },
+            }
         )
 
         results.forEach { assertNotNull(it) }
@@ -558,19 +557,19 @@ internal class SinglePatchTypeTest {
                         listOf(
                             ImmutableInstruction21c(Opcode.NEW_INSTANCE, 0, ImmutableTypeReference(OTHER_CLASS)),
                             ImmutableInstruction21c(
-                                Opcode.SGET_OBJECT, 0, ImmutableFieldReference(OTHER_CLASS, "field", OTHER_CLASS),
+                                Opcode.SGET_OBJECT, 0, ImmutableFieldReference(OTHER_CLASS, "field", OTHER_CLASS)
                             ),
                             ImmutableInstruction35c(
                                 Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
-                                ImmutableMethodReference(OTHER_CLASS, "other", null, "V"),
+                                ImmutableMethodReference(OTHER_CLASS, "other", null, "V")
                             ),
-                            ImmutableInstruction10x(Opcode.RETURN_VOID),
+                            ImmutableInstruction10x(Opcode.RETURN_VOID)
                         ),
                         null,
-                        null,
-                    ),
-                ),
-            ),
+                        null
+                    )
+                )
+            )
         )
         val other = ImmutableClassDef(
             OTHER_CLASS, AccessFlags.PUBLIC.value, "Ljava/lang/Object;", null, null, null, null,
@@ -578,10 +577,10 @@ internal class SinglePatchTypeTest {
                 ImmutableMethod(
                     OTHER_CLASS, "other", null, "V", AccessFlags.PUBLIC.value or AccessFlags.STATIC.value, null, null,
                     ImmutableMethodImplementation(
-                        0, listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)), null, null,
-                    ),
-                ),
-            ),
+                        0, listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)), null, null
+                    )
+                )
+            )
         )
 
         ZFile.openReadWrite(apk).use { zFile ->

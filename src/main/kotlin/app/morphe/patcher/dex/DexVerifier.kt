@@ -12,7 +12,9 @@ package app.morphe.patcher.dex
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.MethodHandleType
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.VersionMap
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
+import com.android.tools.smali.dexlib2.dexbacked.raw.HeaderItem
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Field
 import com.android.tools.smali.dexlib2.iface.Method
@@ -70,7 +72,7 @@ object NoOpDexVerifier : DexVerifier {
  */
 class SdkDexVerifier(
     androidSdkPath: File,
-    buildToolsVersion: String? = null,
+    buildToolsVersion: String? = null
 ) : DexVerifier {
     private val logger = Logger.getLogger(this::class.java.name)
 
@@ -333,27 +335,38 @@ class SdkDexVerifier(
         exec(
             listOf(dexdump.absolutePath, "-d", dexFile.absolutePath),
             toolName = "dexdump",
-            targetName = dexFile.name,
+            targetName = dexFile.name
         )
         logger.fine { "dexdump: ${dexFile.name} OK" }
     }
 
     /**
-     * `d8 --output <tmpDir> <file>` — re-processes the DEX
+     * `d8 [--min-api 26] --output <tmpDir> <file>` - re-processes the DEX
      * through Google's compiler front-end, catching deeper structural issues.
+     *
+     * Without `--min-api`, d8 compiles for the oldest API level that loads the DEX version of the
+     * file, which is API level 1 for version 035. Everything must then fit in a single DEX file,
+     * and desugaring for API level 1 adds methods, so a valid DEX file close to the 64K method
+     * limit fails with "Cannot fit requested classes in a single dex file". Files of these old
+     * versions are compiled for [D8_MIN_API] instead. Newer versions are left to d8, which refuses
+     * some of them with any `--min-api`.
      */
     private fun verifyWithD8(dexFile: File) {
         logger.fine { "Running d8 on ${dexFile.name}" }
         val tmpDir = createTempDir("d8-verify-")
         try {
+            val minApi = if (readDexVersion(dexFile) < VersionMap.mapApiToDexVersion(D8_MIN_API)) {
+                listOf("--min-api", D8_MIN_API.toString())
+            } else {
+                emptyList()
+            }
             exec(
-                listOf(
-                    d8.absolutePath,
+                listOf(d8.absolutePath) + minApi + listOf(
                     "--output", tmpDir.absolutePath,
-                    dexFile.absolutePath,
+                    dexFile.absolutePath
                 ),
                 toolName = "d8",
-                targetName = dexFile.name,
+                targetName = dexFile.name
             )
             logger.fine { "d8: ${dexFile.name} OK" }
         } finally {
@@ -369,7 +382,7 @@ class SdkDexVerifier(
         exec(
             listOf(aapt2.absolutePath, "dump", "badging", apkFile.absolutePath),
             toolName = "aapt2",
-            targetName = apkFile.name,
+            targetName = apkFile.name
         )
         logger.fine { "aapt2: ${apkFile.name} OK" }
     }
@@ -382,7 +395,7 @@ class SdkDexVerifier(
         exec(
             listOf(apksigner.absolutePath, "verify", "--verbose", apkFile.absolutePath),
             toolName = "apksigner",
-            targetName = apkFile.name,
+            targetName = apkFile.name
         )
         logger.fine { "apksigner: ${apkFile.name} OK" }
     }
@@ -395,7 +408,7 @@ class SdkDexVerifier(
         exec(
             listOf(zipalign.absolutePath, "-c", "-v", "4", apkFile.absolutePath),
             toolName = "zipalign",
-            targetName = apkFile.name,
+            targetName = apkFile.name
         )
         logger.fine { "zipalign: ${apkFile.name} OK" }
     }
@@ -432,7 +445,21 @@ class SdkDexVerifier(
     private fun createTempDir(prefix: String): File =
         createTempDirectory(prefix).toFile()
 
+    /**
+     * Reads the DEX version from the header of [dexFile], such as 35.
+     *
+     * @return The version, or -1 if the file does not start with a DEX magic.
+     */
+    private fun readDexVersion(dexFile: File): Int =
+        HeaderItem.getVersion(dexFile.inputStream().use { it.readNBytes(HeaderItem.MAGIC_SIZE) }, 0)
+
     companion object {
+        /**
+         * The API level d8 compiles DEX files of old versions for: Android 8.0, the oldest
+         * release Morphe supports.
+         */
+        private const val D8_MIN_API = 26
+
         /**
          * Well-known framework type prefixes that won't be present in the APK's DEX files.
          * We skip verification for these since they're provided by the Android framework at runtime.
@@ -464,7 +491,7 @@ class SdkDexVerifier(
             // okhttp references these crypto frameworks even if not available, which can cause false alarms.
             "Lorg/conscrypt/",
             "Lorg/bouncycastle/",
-            "Lorg/openjsse/",
+            "Lorg/openjsse/"
         )
 
         /**
@@ -493,7 +520,7 @@ class SdkDexVerifier(
             methodIndex: Map<String, Set<String>>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             when (ref) {
                 is MethodReference -> validateMethodRef(ref, opcode, callerDesc, callerType, classMap, classSourceMap, methodIndex, cache, errors)
@@ -521,14 +548,14 @@ class SdkDexVerifier(
         // -----------------------------------------------------------------
 
         private val INVOKE_INTERFACE_OPCODES = setOf(
-            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE,
+            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE
         )
 
         private val INVOKE_INSTANCE_OPCODES = setOf(
             Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE,
             Opcode.INVOKE_SUPER, Opcode.INVOKE_SUPER_RANGE,
             Opcode.INVOKE_DIRECT, Opcode.INVOKE_DIRECT_RANGE,
-            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE,
+            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE
         )
 
         private fun validateMethodRef(
@@ -540,7 +567,7 @@ class SdkDexVerifier(
             classSourceMap: Map<String, String>,
             methodIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             val definingClass = ref.definingClass
             if (isFrameworkType(definingClass)) return
@@ -610,7 +637,7 @@ class SdkDexVerifier(
             classSourceMap: Map<String, String>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             val definingClass = ref.definingClass
             if (isFrameworkType(definingClass)) return
@@ -647,7 +674,7 @@ class SdkDexVerifier(
             opcode: Opcode,
             callerDesc: String,
             classMap: Map<String, ClassDef>,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             var typeDesc = ref.type
 
@@ -681,7 +708,7 @@ class SdkDexVerifier(
             methodIndex: Map<String, Set<String>>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>,
+            errors: MutableList<String>
         ) {
             val member = ref.memberReference
             when (ref.methodHandleType) {
@@ -768,7 +795,7 @@ class SdkDexVerifier(
             signature: String,
             classMap: Map<String, ClassDef>,
             methodIndex: Map<String, Set<String>>,
-            cache: HierarchyCache,
+            cache: HierarchyCache
         ): Boolean {
             val bySignature = cache.methods.getOrPut(startType) { HashMap() }
             bySignature[signature]?.let { return it }
@@ -783,7 +810,7 @@ class SdkDexVerifier(
             signature: String,
             classMap: Map<String, ClassDef>,
             fieldIndex: Map<String, Set<String>>,
-            cache: HierarchyCache,
+            cache: HierarchyCache
         ): Boolean {
             val bySignature = cache.fields.getOrPut(startType) { HashMap() }
             bySignature[signature]?.let { return it }
@@ -797,7 +824,7 @@ class SdkDexVerifier(
             candidateSupertype: String,
             subtype: String,
             classMap: Map<String, ClassDef>,
-            cache: HierarchyCache,
+            cache: HierarchyCache
         ): Boolean {
             val bySubtype = cache.supertypes.getOrPut(subtype) { HashMap() }
             bySubtype[candidateSupertype]?.let { return it }
@@ -816,7 +843,7 @@ class SdkDexVerifier(
             startType: String,
             signature: String,
             classMap: Map<String, ClassDef>,
-            methodIndex: Map<String, Set<String>>,
+            methodIndex: Map<String, Set<String>>
         ): Boolean {
             val visited = HashSet<String>()
             val queue = ArrayDeque<String>()
@@ -856,7 +883,7 @@ class SdkDexVerifier(
         private fun isSupertype(
             candidateSupertype: String,
             subtype: String,
-            classMap: Map<String, ClassDef>,
+            classMap: Map<String, ClassDef>
         ): Boolean {
             val visited = HashSet<String>()
             val queue = ArrayDeque<String>()
@@ -893,7 +920,7 @@ class SdkDexVerifier(
             startType: String,
             signature: String,
             classMap: Map<String, ClassDef>,
-            fieldIndex: Map<String, Set<String>>,
+            fieldIndex: Map<String, Set<String>>
         ): Boolean {
             val visited = HashSet<String>()
             val queue = ArrayDeque<String>()

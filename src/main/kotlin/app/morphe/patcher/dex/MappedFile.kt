@@ -120,7 +120,7 @@ private class RandomAccessMappedFile(override val originalFile: File) : MappedFi
     override val buffer: MappedByteBuffer = randomAccessFile.channel.map(
         FileChannel.MapMode.READ_WRITE,
         0,
-        randomAccessFile.length(),
+        randomAccessFile.length()
     )
     private var closed = false
 
@@ -188,7 +188,7 @@ private object Ffm {
                 FileChannel.MapMode::class.java,
                 Long::class.javaPrimitiveType,
                 Long::class.javaPrimitiveType,
-                arenaClass,
+                arenaClass
             )
             asByteBuffer = memorySegmentClass.getMethod("asByteBuffer")
             force = memorySegmentClass.getMethod("force")

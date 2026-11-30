@@ -36,7 +36,7 @@ class InlineSmaliCompiler {
             instructions: String,
             parameters: String,
             registers: Int,
-            forStaticMethod: Boolean,
+            forStaticMethod: Boolean
         ): List<BuilderInstruction> {
             val input =
                 METHOD_TEMPLATE.format(
@@ -48,7 +48,7 @@ class InlineSmaliCompiler {
                     },
                     parameters,
                     registers,
-                    instructions,
+                    instructions
                 )
             val reader = InputStreamReader(input.byteInputStream(), Charsets.UTF_8)
             val lexer: LexerErrorInterface = smaliFlexLexer(reader, 15)
@@ -57,7 +57,7 @@ class InlineSmaliCompiler {
             val result = parser.smali_file()
             if (parser.numberOfSyntaxErrors > 0 || lexer.numberOfSyntaxErrors > 0) {
                 throw IllegalStateException(
-                    "Encountered ${parser.numberOfSyntaxErrors} parser syntax errors and ${lexer.numberOfSyntaxErrors} lexer syntax errors!",
+                    "Encountered ${parser.numberOfSyntaxErrors} parser syntax errors and ${lexer.numberOfSyntaxErrors} lexer syntax errors!"
                 )
             }
             val treeStream = CommonTreeNodeStream(result.tree)
@@ -83,7 +83,7 @@ fun String.toInstructions(method: MutableMethod? = null): List<BuilderInstructio
         this,
         method?.parameters?.joinToString("") { it } ?: "",
         method?.implementation?.registerCount ?: 1,
-        method?.let { AccessFlags.STATIC.isSet(it.accessFlags) } ?: true,
+        method?.let { AccessFlags.STATIC.isSet(it.accessFlags) } ?: true
     )
 }
 

@@ -32,16 +32,16 @@ internal class PackageMetadataTest {
         val metadata = packageMetadata(
             signatureBlock(
                 signatureInfo(SignatureId.V2, certBlock(certificate)),
-                signatureInfo(SignatureId.V3, certBlock(certificate)),
-            ),
+                signatureInfo(SignatureId.V3, certBlock(certificate))
+            )
         )
 
         assertEquals(
             mapOf(
                 ApkSignatureScheme.V2 to listOf(certificate),
-                ApkSignatureScheme.V3 to listOf(certificate),
+                ApkSignatureScheme.V3 to listOf(certificate)
             ),
-            metadata.signingCertificates,
+            metadata.signingCertificates
         )
     }
 
@@ -51,8 +51,8 @@ internal class PackageMetadataTest {
         val second = mockk<X509Certificate>()
         val metadata = packageMetadata(
             signatureBlock(
-                signatureInfo(SignatureId.V3, certBlock(first), certBlock(second)),
-            ),
+                signatureInfo(SignatureId.V3, certBlock(first), certBlock(second))
+            )
         )
 
         assertEquals(listOf(first, second), metadata.signingCertificates[ApkSignatureScheme.V3])
@@ -63,8 +63,8 @@ internal class PackageMetadataTest {
         val certificate = mockk<X509Certificate>()
         val metadata = packageMetadata(
             signatureBlock(
-                signatureInfo(SignatureId.V2, certBlock(null), certBlock(certificate), certBlock(null)),
-            ),
+                signatureInfo(SignatureId.V2, certBlock(null), certBlock(certificate), certBlock(null))
+            )
         )
 
         assertEquals(listOf(certificate), metadata.signingCertificates[ApkSignatureScheme.V2])
@@ -74,13 +74,13 @@ internal class PackageMetadataTest {
     fun `signingCertificates maps a scheme without parseable certificates to an empty list`() {
         val metadata = packageMetadata(
             signatureBlock(
-                signatureInfo(SignatureId.V2, certBlock(null)),
-            ),
+                signatureInfo(SignatureId.V2, certBlock(null))
+            )
         )
 
         assertEquals(
             mapOf(ApkSignatureScheme.V2 to emptyList<X509Certificate>()),
-            metadata.signingCertificates,
+            metadata.signingCertificates
         )
     }
 
@@ -88,13 +88,13 @@ internal class PackageMetadataTest {
     fun `signingCertificates maps a non-certificate scheme to an empty list`() {
         val metadata = packageMetadata(
             signatureBlock(
-                signatureInfo(SignatureId.PADDING),
-            ),
+                signatureInfo(SignatureId.PADDING)
+            )
         )
 
         assertEquals(
             mapOf(ApkSignatureScheme(SignatureId.PADDING.id) to emptyList<X509Certificate>()),
-            metadata.signingCertificates,
+            metadata.signingCertificates
         )
     }
 
@@ -104,13 +104,13 @@ internal class PackageMetadataTest {
         val certificate = mockk<X509Certificate>()
         val metadata = packageMetadata(
             signatureBlock(
-                signatureInfo(SignatureId.valueOf(unknownId), certBlock(certificate)),
-            ),
+                signatureInfo(SignatureId.valueOf(unknownId), certBlock(certificate))
+            )
         )
 
         assertEquals(
             mapOf(ApkSignatureScheme(unknownId) to listOf(certificate)),
-            metadata.signingCertificates,
+            metadata.signingCertificates
         )
     }
 

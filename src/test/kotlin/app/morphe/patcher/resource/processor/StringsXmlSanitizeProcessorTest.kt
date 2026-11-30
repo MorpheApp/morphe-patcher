@@ -86,7 +86,7 @@ internal object StringsXmlSanitizeProcessorTest {
 
         val processor = StringsXmlSanitizeProcessor(
             get = { _, _ -> tempDir },
-            packageDirectories = mapOf("com.test.app" to packageDir),
+            packageDirectories = mapOf("com.test.app" to packageDir)
         )
 
         // Act
@@ -155,7 +155,7 @@ internal object StringsXmlSanitizeProcessorTest {
 
         val processor = StringsXmlSanitizeProcessor(
             get = { _, _ -> tempDir },
-            packageDirectories = mapOf("com.test.windows" to packageDir),
+            packageDirectories = mapOf("com.test.windows" to packageDir)
         )
 
         processor.process()
@@ -184,7 +184,7 @@ internal object StringsXmlSanitizeProcessorTest {
 
         val processor = StringsXmlSanitizeProcessor(
             get = { _, _ -> tempDir },
-            packageDirectories = mapOf("com.test.app2" to packageDir),
+            packageDirectories = mapOf("com.test.app2" to packageDir)
         )
 
         processor.process()

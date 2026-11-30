@@ -66,7 +66,7 @@ class MutableClass(classDef: ClassDef) :
      */
     private class MethodSet(
         private val owner: MutableClass,
-        methods: List<MutableMethod>,
+        methods: List<MutableMethod>
     ) : LinkedHashSet<MutableMethod>(methods.size * 2) {
         init {
             methods.forEach { method -> addWithoutChange(method) }

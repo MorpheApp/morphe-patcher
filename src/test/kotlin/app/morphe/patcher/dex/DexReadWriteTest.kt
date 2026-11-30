@@ -94,7 +94,7 @@ internal class DexReadWriteTest {
         assertEquals("La;", copiedClass.type)
         assertEquals(
             "a",
-            ((copiedClass.methods.single().implementation!!.instructions.first() as ReferenceInstruction).reference as StringReference).string,
+            ((copiedClass.methods.single().implementation!!.instructions.first() as ReferenceInstruction).reference as StringReference).string
         )
 
         // Lowering the version without stripping keeps the checksum and signature valid.
@@ -137,7 +137,7 @@ internal class DexReadWriteTest {
         val apk = zipOf(
             "classes.dex" to "one".toByteArray(),
             "classes2.dex" to "two".toByteArray(),
-            "assets/readme.txt" to "ignored".toByteArray(),
+            "assets/readme.txt" to "ignored".toByteArray()
         )
         val outputDir = temporaryDirectory.resolve("out")
 
@@ -187,14 +187,14 @@ internal class DexReadWriteTest {
             MutableMethodImplementation(1).apply {
                 addInstruction(stringInstruction(string))
                 addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
-            },
+            }
         )
         val dexBytes = MemoryDataStore().also { dataStore ->
             DexPool(opcodes).apply {
                 internClass(
                     ImmutableClassDef(
                         "La;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;", null, null, null, null,
-                        listOf(method("changed", "old"), method("unchanged", "kept")),
+                        listOf(method("changed", "old"), method("unchanged", "kept"))
                     )
                 )
                 writeTo(dataStore)
@@ -208,7 +208,7 @@ internal class DexReadWriteTest {
 
         assertFalse(
             mutableClass.methods.first { it.name == "unchanged" }.isImplementationCreated,
-            "Writing must not create the mutable implementation of a method patches left alone",
+            "Writing must not create the mutable implementation of a method patches left alone"
         )
         val strings = DexReadWrite.readDexStream(written.single().readBytes().inputStream()).classes.single().methods.associate { method ->
             method.name to method.implementation!!.instructions.firstNotNullOf { instruction ->

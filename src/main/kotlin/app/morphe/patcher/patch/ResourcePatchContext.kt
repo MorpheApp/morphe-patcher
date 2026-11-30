@@ -45,7 +45,7 @@ import java.util.logging.Logger
  */
 @Deprecated("Patches do not need a context. Use the global functions, such as document().")
 class ResourcePatchContext internal constructor(
-    private val config: PatcherConfig,
+    private val config: PatcherConfig
 ) : PatchContext, Closeable {
     private val logger = Logger.getLogger(ResourcePatchContext::class.java.name)
 
@@ -57,7 +57,7 @@ class ResourcePatchContext internal constructor(
         config.apkFiles,
         config.apkFile,
         config.keepArchitectures,
-        progress = config.progress,
+        progress = config.progress
     )
 
     /**
@@ -76,7 +76,7 @@ class ResourcePatchContext internal constructor(
      */
     @Deprecated(
         "Use the global function.",
-        ReplaceWith("document(inputStream)", "app.morphe.patcher.patch.document"),
+        ReplaceWith("document(inputStream)", "app.morphe.patcher.patch.document")
     )
     @Suppress("unused")
     fun document(inputStream: InputStream) = Document(inputStream)
@@ -94,7 +94,7 @@ class ResourcePatchContext internal constructor(
 
     @Deprecated(
         "Use the global function.",
-        ReplaceWith("document(path, packageName)", "app.morphe.patcher.patch.document"),
+        ReplaceWith("document(path, packageName)", "app.morphe.patcher.patch.document")
     )
     @Suppress("unused")
     fun document(path: String, packageName: String): Document {
@@ -223,7 +223,7 @@ class ResourcePatchContext internal constructor(
             resourcesApkFile,
             resourceCoder.getOtherResourceFiles(config.patchedFiles, config.resourceMode),
             resourceCoder.getUncompressedFiles(config.resourceMode),
-            resourceCoder.getDeletedFiles(config.resourceMode),
+            resourceCoder.getDeletedFiles(config.resourceMode)
         )
     }
 
@@ -253,11 +253,11 @@ class ResourcePatchContext internal constructor(
      */
     @Deprecated(
         "Use the global function, which has this new name as a global function cannot be an operator.",
-        ReplaceWith("resourceFile(path, copy)", "app.morphe.patcher.patch.resourceFile"),
+        ReplaceWith("resourceFile(path, copy)", "app.morphe.patcher.patch.resourceFile")
     )
     operator fun get(
         path: String,
-        copy: Boolean = true,
+        copy: Boolean = true
     ): File {
         decodeOnFirstUseIfNeededFor(path)
         return resourceCoder.getFile(path, copy = copy)
@@ -281,7 +281,7 @@ class ResourcePatchContext internal constructor(
      */
     @Deprecated(
         "Use the global function.",
-        ReplaceWith("listDecodableFiles(pattern, packageName)", "app.morphe.patcher.patch.listDecodableFiles"),
+        ReplaceWith("listDecodableFiles(pattern, packageName)", "app.morphe.patcher.patch.listDecodableFiles")
     )
     fun listDecodableFiles(pattern: String = "**", packageName: String? = null): List<String> {
         decodeOnFirstUseIfNeededFor(listOf(pattern))
@@ -310,7 +310,7 @@ class ResourcePatchContext internal constructor(
      */
     @Deprecated(
         "Use the global function.",
-        ReplaceWith("decode(*patterns, packageName = packageName)", "app.morphe.patcher.patch.decode"),
+        ReplaceWith("decode(*patterns, packageName = packageName)", "app.morphe.patcher.patch.decode")
     )
     fun decode(vararg patterns: String, packageName: String? = null): List<String> {
         decodeOnFirstUseIfNeededFor(patterns.toList())
@@ -331,7 +331,7 @@ class ResourcePatchContext internal constructor(
      */
     @Deprecated(
         "Use the global function.",
-        ReplaceWith("listApkEntries(prefix)", "app.morphe.patcher.patch.listApkEntries"),
+        ReplaceWith("listApkEntries(prefix)", "app.morphe.patcher.patch.listApkEntries")
     )
     fun listApkEntries(prefix: String = "") = resourceCoder.listApkEntries(prefix)
 
@@ -351,7 +351,7 @@ class ResourcePatchContext internal constructor(
      */
     @Deprecated(
         "Use the global function, which has this new name as a global delete function would be unclear.",
-        ReplaceWith("deleteResource(name, packageName)", "app.morphe.patcher.patch.deleteResource"),
+        ReplaceWith("deleteResource(name, packageName)", "app.morphe.patcher.patch.deleteResource")
     )
     @Suppress("unused")
     fun delete(name: String, packageName: String? = null) {

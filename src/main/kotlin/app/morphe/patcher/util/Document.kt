@@ -15,7 +15,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 class Document private constructor(
     document: Document,
-    private val file: File?,
+    private val file: File?
 ) : Document by document, Closeable {
     init {
         normalize()
@@ -32,7 +32,7 @@ class Document private constructor(
             if (readerCount[it]!! > 1) {
                 throw IllegalStateException(
                     "Two or more instances are currently reading $it." +
-                        "To be able to close this instance, no other instances may be reading $it at the same time.",
+                        "To be able to close this instance, no other instances may be reading $it at the same time."
                 )
             } else {
                 readerCount.remove(it)
@@ -85,7 +85,7 @@ class Document private constructor(
                             setAttributeNodeNS(
                                 ownerDocument.createAttributeNS(namespaceURI, attribute.name).also {
                                     it.value = attribute.value
-                                },
+                                }
                             )
                         }
                     }

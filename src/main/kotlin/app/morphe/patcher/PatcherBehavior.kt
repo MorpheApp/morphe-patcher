@@ -32,7 +32,7 @@ internal enum class PatcherBehavior(
     val adoption: Adoption,
     val description: String,
     private val affectsPatch: (Patch) -> Boolean,
-    private val appliesToUnknownVersion: Boolean = false,
+    private val appliesToUnknownVersion: Boolean = false
 ) {
     /**
      * Resources are decoded when a patch requests them, instead of all before patches execute.
@@ -42,7 +42,7 @@ internal enum class PatcherBehavior(
         // A patch built for an older version may list a directory it expects to be decoded.
         adoption = Adoption.EVERY_BUNDLE,
         description = "Resources are decoded when patches request them, instead of all before patches execute",
-        affectsPatch = { patch -> patch.anyRecursively { it.usesDecodedResources } },
+        affectsPatch = { patch -> patch.anyRecursively { it.usesDecodedResources } }
     ),
 
     /**
@@ -54,7 +54,7 @@ internal enum class PatcherBehavior(
         adoption = Adoption.NEWEST_BUNDLE,
         description = "Fingerprint strings must equal a string of the method, instead of only being contained in one",
         affectsPatch = { patch -> patch.anyRecursively { it.usesBytecode } },
-        appliesToUnknownVersion = true,
+        appliesToUnknownVersion = true
     ),
 
     /**
@@ -71,7 +71,7 @@ internal enum class PatcherBehavior(
         affectsPatch = { patch ->
             patch.bundle?.retryingFiltersCanChangeMatches != false && patch.anyRecursively { it.usesBytecode }
         },
-        appliesToUnknownVersion = true,
+        appliesToUnknownVersion = true
     ),
 
     /**
@@ -84,7 +84,7 @@ internal enum class PatcherBehavior(
         // built for an older version that cannot be fixed by its user.
         adoption = Adoption.EVERY_BUNDLE,
         description = "Universal patches declared with default true fail to load, instead of loading with default false",
-        affectsPatch = { patch -> patch.declaredUniversalWithDefault },
+        affectsPatch = { patch -> patch.declaredUniversalWithDefault }
     );
 
     val since = PatcherVersion.parse(since) ?: throw IllegalStateException("Invalid version: $since")
@@ -113,7 +113,7 @@ internal enum class PatcherBehavior(
          * The behavior applies only if every bundle is built for [since] or newer, so a bundle built for
          * an older version keeps the old behavior for the patches of every bundle.
          */
-        EVERY_BUNDLE,
+        EVERY_BUNDLE
     }
 }
 
@@ -134,7 +134,7 @@ internal fun resolvePatcherBehaviors(
     patches: Collection<Patch>,
     logger: Logger,
     candidates: Collection<PatcherBehavior> = PatcherBehavior.entries,
-    adoption: (PatcherBehavior) -> PatcherBehavior.Adoption = PatcherBehavior::adoption,
+    adoption: (PatcherBehavior) -> PatcherBehavior.Adoption = PatcherBehavior::adoption
 ): Set<PatcherBehavior> {
     val patchesByBundle = patches.filter { it.bundle != null }.groupBy { it.bundle!! }
     val bundleVersions = patchesByBundle.keys.associateWith { PatcherVersion.parse(it.patcherVersion) }
@@ -184,7 +184,7 @@ private fun warnAboutOutdatedBundles(
     target: PatcherVersion,
     outdated: Map<PatchBundleInfo, List<PatcherBehavior>>,
     newest: Set<PatchBundleInfo>,
-    logger: Logger,
+    logger: Logger
 ) {
     logger.warning(
         buildString {
@@ -199,6 +199,6 @@ private fun warnAboutOutdatedBundles(
             }
 
             append("Use the patch bundles of the same Morphe Patcher version, or update the outdated ones.")
-        },
+        }
     )
 }

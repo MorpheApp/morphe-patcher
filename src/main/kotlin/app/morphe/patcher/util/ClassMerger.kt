@@ -44,7 +44,7 @@ internal object ClassMerger {
      */
     fun ClassDef.merge(
         otherClass: ClassDef,
-        context: BytecodePatchContext,
+        context: BytecodePatchContext
     ) = this
         // .fixFieldAccess(otherClass)
         // .fixMethodAccess(otherClass)
@@ -55,7 +55,7 @@ internal object ClassMerger {
     private data class MethodSignatureKey(
         val name: String,
         val parameterTypes: List<CharSequence>,
-        val returnType: String,
+        val returnType: String
     )
 
     /**
@@ -107,7 +107,7 @@ internal object ClassMerger {
      */
     private fun ClassDef.publicize(
         reference: ClassDef,
-        context: BytecodePatchContext,
+        context: BytecodePatchContext
     ) = if (reference.accessFlags.isPublic() && !accessFlags.isPublic()) {
         this.asMutableClass().apply {
             context.traverseClassHierarchy(this) {
@@ -189,7 +189,7 @@ internal object ClassMerger {
          */
         fun BytecodePatchContext.traverseClassHierarchy(
             targetClass: MutableClass,
-            callback: MutableClass.() -> Unit,
+            callback: MutableClass.() -> Unit
         ) {
             callback(targetClass)
 
@@ -224,13 +224,13 @@ internal object ClassMerger {
          */
         fun <HayType, NeedleType> Iterable<HayType>.filterAny(
             needles: Iterable<NeedleType>,
-            predicate: (HayType, NeedleType) -> Boolean,
+            predicate: (HayType, NeedleType) -> Boolean
         ) = Iterable<HayType>::filter.any(this, needles, predicate)
 
         fun <HayType, NeedleType> KFunction2<Iterable<HayType>, (HayType) -> Boolean, List<HayType>>.any(
             haystack: Iterable<HayType>,
             needles: Iterable<NeedleType>,
-            predicate: (HayType, NeedleType) -> Boolean,
+            predicate: (HayType, NeedleType) -> Boolean
         ) = this(haystack) { hay ->
             needles.any { needle ->
                 predicate(hay, needle)

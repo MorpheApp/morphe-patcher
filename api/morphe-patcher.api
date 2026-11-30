@@ -460,8 +460,8 @@ public final class app/morphe/patcher/Patcher : java/io/Closeable {
 }
 
 public final class app/morphe/patcher/PatcherConfig {
-	public fun <init> (Ljava/io/File;Ljava/io/File;Ljava/util/Set;Lapp/morphe/patcher/dex/BytecodeMode;Lapp/morphe/patcher/dex/DexVerifier;Ljava/io/File;Ljava/lang/String;ZLapp/morphe/patcher/PatcherProgress;Ljava/util/Map;)V
-	public synthetic fun <init> (Ljava/io/File;Ljava/io/File;Ljava/util/Set;Lapp/morphe/patcher/dex/BytecodeMode;Lapp/morphe/patcher/dex/DexVerifier;Ljava/io/File;Ljava/lang/String;ZLapp/morphe/patcher/PatcherProgress;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/io/File;Ljava/io/File;Ljava/util/Set;Lapp/morphe/patcher/dex/DexVerifier;Ljava/io/File;Ljava/lang/String;ZLapp/morphe/patcher/PatcherProgress;Ljava/util/Map;)V
+	public synthetic fun <init> (Ljava/io/File;Ljava/io/File;Ljava/util/Set;Lapp/morphe/patcher/dex/DexVerifier;Ljava/io/File;Ljava/lang/String;ZLapp/morphe/patcher/PatcherProgress;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getFileWorkspace ()Ljava/io/File;
 }
 
@@ -505,6 +505,10 @@ public final class app/morphe/patcher/PatcherTask : java/lang/Enum {
 	public static fun values ()[Lapp/morphe/patcher/PatcherTask;
 }
 
+public final class app/morphe/patcher/PatcherVersionKt {
+	public static final fun getCurrentPatcherVersion ()Ljava/lang/String;
+}
+
 public final class app/morphe/patcher/StringComparisonType : java/lang/Enum {
 	public static final field CONTAINS Lapp/morphe/patcher/StringComparisonType;
 	public static final field ENDS_WITH Lapp/morphe/patcher/StringComparisonType;
@@ -527,13 +531,78 @@ public final class app/morphe/patcher/StringFilter : app/morphe/patcher/OpcodesF
 	public fun matches (Lcom/android/tools/smali/dexlib2/iface/Method;Lcom/android/tools/smali/dexlib2/iface/instruction/Instruction;)Z
 }
 
+public final class app/morphe/patcher/apk/Abi {
+	public static final field INSTANCE Lapp/morphe/patcher/apk/Abi;
+	public static final field NAMES Ljava/util/List;
+	public static final fun architectureOf (Ljava/lang/String;)Lapp/morphe/patcher/patch/ApkArchitecture;
+	public static final fun namedIn (Ljava/lang/String;)Ljava/lang/String;
+	public static final fun of (Ljava/io/File;)Ljava/util/List;
+	public static final fun of (Ljava/io/InputStream;)Ljava/util/List;
+	public static final fun ofLibraryPath (Ljava/lang/String;)Ljava/lang/String;
+	public static final fun supportedAbiOf (Ljava/lang/String;)Lapp/morphe/patcher/patch/SupportedAbi;
+	public static final fun tokensOf (Ljava/lang/String;)Ljava/util/Set;
+}
+
+public final class app/morphe/patcher/apk/ApkFormFactor {
+	public static final field INSTANCE Lapp/morphe/patcher/apk/ApkFormFactor;
+	public static final fun narrowing (Ljava/util/Set;Ljava/io/File;)Lapp/morphe/patcher/patch/FormFactor;
+	public static final fun of (Ljava/io/File;)Lapp/morphe/patcher/patch/FormFactor;
+}
+
+public final class app/morphe/patcher/apk/ApkManifest {
+	public static final field Companion Lapp/morphe/patcher/apk/ApkManifest$Companion;
+	public final fun getFormFactor ()Lapp/morphe/patcher/patch/FormFactor;
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getMinSdkVersion ()Ljava/lang/Integer;
+	public final fun getPackageName ()Ljava/lang/String;
+	public final fun getVersionCode ()J
+	public final fun getVersionName ()Ljava/lang/String;
+	public static final fun of (Ljava/io/File;)Lapp/morphe/patcher/apk/ApkManifest;
+	public static final fun of (Ljava/io/File;Z)Lapp/morphe/patcher/apk/ApkManifest;
+}
+
+public final class app/morphe/patcher/apk/ApkManifest$Companion {
+	public final fun of (Ljava/io/File;)Lapp/morphe/patcher/apk/ApkManifest;
+	public final fun of (Ljava/io/File;Z)Lapp/morphe/patcher/apk/ApkManifest;
+	public static synthetic fun of$default (Lapp/morphe/patcher/apk/ApkManifest$Companion;Ljava/io/File;ZILjava/lang/Object;)Lapp/morphe/patcher/apk/ApkManifest;
+}
+
 public final class app/morphe/patcher/apk/ApkMerger {
 	public fun <init> ()V
 	public fun <init> (Lapp/morphe/patcher/logging/Logger;)V
 	public synthetic fun <init> (Lapp/morphe/patcher/logging/Logger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun extractObbFiles (Ljava/io/File;Ljava/io/File;)Ljava/util/Map;
-	public final fun merge (Ljava/io/File;Ljava/io/File;ZLjava/lang/String;ZLjava/lang/Boolean;Z)V
-	public static synthetic fun merge$default (Lapp/morphe/patcher/apk/ApkMerger;Ljava/io/File;Ljava/io/File;ZLjava/lang/String;ZLjava/lang/Boolean;ZILjava/lang/Object;)V
+	public final fun merge (Ljava/io/File;Ljava/io/File;ZLjava/lang/String;ZLjava/lang/Boolean;Lapp/morphe/patcher/apk/TargetDevice;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun merge$default (Lapp/morphe/patcher/apk/ApkMerger;Ljava/io/File;Ljava/io/File;ZLjava/lang/String;ZLjava/lang/Boolean;Lapp/morphe/patcher/apk/TargetDevice;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun mergeBundle (Ljava/io/File;Ljava/io/File;Lapp/morphe/patcher/apk/TargetDevice;Lkotlin/jvm/functions/Function1;)Lapp/morphe/patcher/apk/ApkMerger$MergedBundle;
+	public static synthetic fun mergeBundle$default (Lapp/morphe/patcher/apk/ApkMerger;Ljava/io/File;Ljava/io/File;Lapp/morphe/patcher/apk/TargetDevice;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lapp/morphe/patcher/apk/ApkMerger$MergedBundle;
+}
+
+public final class app/morphe/patcher/apk/ApkMerger$MergedBundle {
+	public final fun getApk ()Ljava/io/File;
+	public final fun getObbFiles ()Ljava/util/Map;
+}
+
+public abstract interface class app/morphe/patcher/apk/ApkMerger$Step {
+}
+
+public final class app/morphe/patcher/apk/ApkMerger$Step$Extracting : app/morphe/patcher/apk/ApkMerger$Step {
+	public static final field INSTANCE Lapp/morphe/patcher/apk/ApkMerger$Step$Extracting;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class app/morphe/patcher/apk/ApkMerger$Step$Merging : app/morphe/patcher/apk/ApkMerger$Step {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun getModuleName ()Ljava/lang/String;
+}
+
+public final class app/morphe/patcher/apk/ApkMerger$Step$Writing : app/morphe/patcher/apk/ApkMerger$Step {
+	public static final field INSTANCE Lapp/morphe/patcher/apk/ApkMerger$Step$Writing;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class app/morphe/patcher/apk/ApkSignatureScheme {
@@ -617,13 +686,24 @@ public final class app/morphe/patcher/apk/ApkUtils$PrivateKeyCertificatePairDeta
 	public final fun getValidUntil ()Ljava/util/Date;
 }
 
-public final class app/morphe/patcher/dex/BytecodeMode : java/lang/Enum {
-	public static final field NONE Lapp/morphe/patcher/dex/BytecodeMode;
-	public static final field STRIP_FAST Lapp/morphe/patcher/dex/BytecodeMode;
-	public static final field STRIP_SAFE Lapp/morphe/patcher/dex/BytecodeMode;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lapp/morphe/patcher/dex/BytecodeMode;
-	public static fun values ()[Lapp/morphe/patcher/dex/BytecodeMode;
+public final class app/morphe/patcher/apk/SplitArchive {
+	public static final field EXTENSIONS Ljava/util/Set;
+	public static final field INSTANCE Lapp/morphe/patcher/apk/SplitArchive;
+	public static final fun baseModule (Ljava/util/zip/ZipFile;)Ljava/util/zip/ZipEntry;
+	public static final fun isBaseModule (Ljava/util/zip/ZipFile;Ljava/util/zip/ZipEntry;)Z
+	public static final fun isSplitArchive (Ljava/io/File;)Z
+	public static final fun modules (Ljava/util/zip/ZipFile;)Lkotlin/sequences/Sequence;
+	public static final fun unneededModules (Ljava/util/zip/ZipFile;Lapp/morphe/patcher/apk/TargetDevice;)Ljava/util/Set;
+}
+
+public final class app/morphe/patcher/apk/TargetDevice {
+	public fun <init> (Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/lang/Integer;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getDensityDpi ()Ljava/lang/Integer;
+	public final fun getLocaleTags ()Ljava/util/List;
+	public final fun getSupportedAbis ()Ljava/util/List;
 }
 
 public final class app/morphe/patcher/dex/DexVerificationException : java/lang/RuntimeException {
@@ -793,6 +873,9 @@ public final class app/morphe/patcher/patch/AppTarget : java/lang/Comparable {
 	public final fun getVersionCodes ()Ljava/util/Map;
 	public fun hashCode ()I
 	public final fun isExperimental ()Z
+	public final fun supports (Ljava/lang/String;)Z
+	public final fun supports (Ljava/lang/String;Ljava/lang/Long;)Z
+	public static synthetic fun supports$default (Lapp/morphe/patcher/patch/AppTarget;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Z
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -880,6 +963,10 @@ public final class app/morphe/patcher/patch/Compatibility {
 	public final fun getTargets ()Ljava/util/List;
 	public fun hashCode ()I
 	public final fun including ([Lapp/morphe/patcher/patch/AppTarget;)Lapp/morphe/patcher/patch/Compatibility;
+	public final fun supports (Lapp/morphe/patcher/patch/FormFactor;)Z
+	public final fun supports (Ljava/lang/String;)Z
+	public final fun supports (Ljava/lang/String;Ljava/lang/Long;)Z
+	public static synthetic fun supports$default (Lapp/morphe/patcher/patch/Compatibility;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Z
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -925,6 +1012,7 @@ public final class app/morphe/patcher/patch/FormFactor : java/lang/Enum {
 	public static final field TV Lapp/morphe/patcher/patch/FormFactor;
 	public static final field WEARABLE Lapp/morphe/patcher/patch/FormFactor;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun isCoveredBy (Lapp/morphe/patcher/patch/FormFactor;)Z
 	public static fun valueOf (Ljava/lang/String;)Lapp/morphe/patcher/patch/FormFactor;
 	public static fun values ()[Lapp/morphe/patcher/patch/FormFactor;
 }
@@ -1058,6 +1146,10 @@ public final class app/morphe/patcher/patch/OptionKt {
 	public static synthetic fun stringsOption$default (Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lapp/morphe/patcher/patch/Option;
 }
 
+public final class app/morphe/patcher/patch/OptionValuesKt {
+	public static final fun coerceOptionValue (Lkotlin/reflect/KType;Ljava/lang/Object;)Ljava/lang/Object;
+}
+
 public final class app/morphe/patcher/patch/Options : java/util/Map, kotlin/jvm/internal/markers/KMappedMarker {
 	public fun clear ()V
 	public synthetic fun compute (Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;
@@ -1163,6 +1255,27 @@ public abstract class app/morphe/patcher/patch/PatchBuilder {
 	protected final fun setExecuteBlock (Lkotlin/jvm/functions/Function1;)V
 	protected final synthetic fun setExecutionBlock (Lkotlin/jvm/functions/Function1;)V
 	protected final fun setFinalizeBlock (Lkotlin/jvm/functions/Function1;)V
+}
+
+public final class app/morphe/patcher/patch/PatchBundleManifest {
+	public static final field Companion Lapp/morphe/patcher/patch/PatchBundleManifest$Companion;
+	public final fun getAuthor ()Ljava/lang/String;
+	public final fun getContact ()Ljava/lang/String;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getLicense ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPatcherVersion ()Ljava/lang/String;
+	public final fun getSource ()Ljava/lang/String;
+	public final fun getVersion ()Ljava/lang/String;
+	public final fun getWebsite ()Ljava/lang/String;
+	public static final fun of (Ljava/io/File;)Lapp/morphe/patcher/patch/PatchBundleManifest;
+	public final fun requiresNewerPatcher ()Z
+	public final fun requiresNewerPatcher (Ljava/lang/String;)Z
+	public static synthetic fun requiresNewerPatcher$default (Lapp/morphe/patcher/patch/PatchBundleManifest;Ljava/lang/String;ILjava/lang/Object;)Z
+}
+
+public final class app/morphe/patcher/patch/PatchBundleManifest$Companion {
+	public final fun of (Ljava/io/File;)Lapp/morphe/patcher/patch/PatchBundleManifest;
 }
 
 public final class app/morphe/patcher/patch/PatchBundleSignature {
@@ -1288,9 +1401,18 @@ public final class app/morphe/patcher/patch/PatchResult {
 }
 
 public final class app/morphe/patcher/patch/PatchUtilsKt {
+	public static final fun appliesTo (Lapp/morphe/patcher/patch/Patch;Ljava/lang/String;)Z
+	public static final fun appliesTo (Lapp/morphe/patcher/patch/Patch;Ljava/lang/String;Lapp/morphe/patcher/patch/FormFactor;)Z
+	public static synthetic fun appliesTo$default (Lapp/morphe/patcher/patch/Patch;Ljava/lang/String;Lapp/morphe/patcher/patch/FormFactor;ILjava/lang/Object;)Z
+	public static final fun formFactorsOf (Ljava/lang/Iterable;Ljava/lang/String;)Ljava/util/Set;
 	public static final fun mostCommonCompatibleVersions (Ljava/util/Set;Ljava/util/Set;Z)Ljava/util/Map;
 	public static synthetic fun mostCommonCompatibleVersions$default (Ljava/util/Set;Ljava/util/Set;ZILjava/lang/Object;)Ljava/util/Map;
+	public static final fun narrowingFormFactor (Ljava/lang/Iterable;Ljava/lang/String;Ljava/io/File;)Lapp/morphe/patcher/patch/FormFactor;
 	public static final fun setOptions (Ljava/util/Set;Ljava/util/Map;)V
+	public static final fun supports (Lapp/morphe/patcher/patch/Patch;Ljava/lang/String;Ljava/lang/String;)Z
+	public static final fun supports (Lapp/morphe/patcher/patch/Patch;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;)Z
+	public static final fun supports (Lapp/morphe/patcher/patch/Patch;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Lapp/morphe/patcher/patch/FormFactor;)Z
+	public static synthetic fun supports$default (Lapp/morphe/patcher/patch/Patch;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Lapp/morphe/patcher/patch/FormFactor;ILjava/lang/Object;)Z
 }
 
 public final class app/morphe/patcher/patch/PathOptionsKt {
@@ -1392,6 +1514,10 @@ public final class app/morphe/patcher/patch/SupportedAbi : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lapp/morphe/patcher/patch/SupportedAbi;
 	public static fun values ()[Lapp/morphe/patcher/patch/SupportedAbi;
+}
+
+public final class app/morphe/patcher/patch/VersionsKt {
+	public static final fun compareVersions (Ljava/lang/String;Ljava/lang/String;)I
 }
 
 public final class app/morphe/patcher/profile/DexMetadata {
@@ -1499,6 +1625,11 @@ public final class app/morphe/patcher/resource/XmlPullParserUtilsKt {
 	public static final fun parseXml (Ljava/io/File;Lkotlin/jvm/functions/Function1;)V
 	public static final fun skipTag (Lorg/xmlpull/v1/XmlPullParser;)V
 	public static final fun writeXml (Ljava/io/File;Lkotlin/jvm/functions/Function1;)V
+}
+
+public final class app/morphe/patcher/util/AddMethodKt {
+	public static final fun addMethod (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
+	public static synthetic fun addMethod$default (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
 }
 
 public final class app/morphe/patcher/util/BytecodeUtilsKt {

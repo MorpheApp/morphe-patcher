@@ -104,7 +104,7 @@ internal class ApkUtilsKeyStoreTest {
             .single { it.type == PKCSObjectIdentifiers.pkcs8ShroudedKeyBag }
         assertEquals(
             PKCSObjectIdentifiers.pbeWithSHAAnd3_KeyTripleDES_CBC,
-            (keyBag.bagValue as PKCS8EncryptedPrivateKeyInfo).encryptionAlgorithm.algorithm,
+            (keyBag.bagValue as PKCS8EncryptedPrivateKeyInfo).encryptionAlgorithm.algorithm
         )
     }
 

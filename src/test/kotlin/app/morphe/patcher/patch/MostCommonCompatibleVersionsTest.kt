@@ -23,7 +23,7 @@ internal class MostCommonCompatibleVersionsTest {
             newPatch("some.other.other.package", setOf("a")),
             newPatch("some.other.other.package", setOf("b")),
             newPatch("some.other.other.other.package", default = false),
-            newPatch("some.other.other.other.package", default = false),
+            newPatch("some.other.other.other.package", default = false)
         ).toSet()
 
     @Test
@@ -31,7 +31,7 @@ internal class MostCommonCompatibleVersionsTest {
         assertEqualsVersions(
             expected = mapOf("some.package" to linkedMapOf()),
             patches = setOf(newPatch("some.package", emptySet())),
-            compatiblePackageNames = setOf("some.package"),
+            compatiblePackageNames = setOf("some.package")
         )
     }
 
@@ -41,7 +41,7 @@ internal class MostCommonCompatibleVersionsTest {
             expected = mapOf("some.package" to linkedMapOf()),
             patches = setOf(newPatch("some.package")),
             compatiblePackageNames = setOf("some.package"),
-            countUnusedPatches = true,
+            countUnusedPatches = true
         )
     }
 
@@ -50,7 +50,7 @@ internal class MostCommonCompatibleVersionsTest {
         assertEqualsVersions(
             expected = emptyMap(),
             patches,
-            compatiblePackageNames = setOf("unknown.package"),
+            compatiblePackageNames = setOf("unknown.package")
         )
     }
 
@@ -63,11 +63,11 @@ internal class MostCommonCompatibleVersionsTest {
                         "some.package" to linkedMapOf("a" to 3, "b" to 2, "c" to 1),
                         "some.other.package" to linkedMapOf("b" to 3, "c" to 2, "d" to 1),
                         "some.other.other.package" to linkedMapOf("a" to 1, "b" to 1),
-                        "some.other.other.other.package" to linkedMapOf(),
+                        "some.other.other.other.package" to linkedMapOf()
                     ),
                 patches,
                 compatiblePackageNames,
-                countUnusedPatches = true,
+                countUnusedPatches = true
             )
 
         assertEqualsExpected(
@@ -76,12 +76,12 @@ internal class MostCommonCompatibleVersionsTest {
                     "some.package",
                     "some.other.package",
                     "some.other.other.package",
-                    "some.other.other.other.package",
-                ),
+                    "some.other.other.other.package"
+                )
         )
 
         assertEqualsExpected(
-            compatiblePackageNames = null,
+            compatiblePackageNames = null
         )
     }
 
@@ -92,7 +92,7 @@ internal class MostCommonCompatibleVersionsTest {
                 mapOf(
                     "some.package" to linkedMapOf("a" to 1),
                     "some.other.package" to linkedMapOf("b" to 2, "c" to 2, "d" to 1),
-                    "some.other.other.package" to linkedMapOf("a" to 1, "b" to 1),
+                    "some.other.other.package" to linkedMapOf("a" to 1, "b" to 1)
                 ),
             patches,
             compatiblePackageNames =
@@ -100,9 +100,9 @@ internal class MostCommonCompatibleVersionsTest {
                     "some.package",
                     "some.other.package",
                     "some.other.other.package",
-                    "some.other.other.other.package",
+                    "some.other.other.other.package"
                 ),
-            countUnusedPatches = false,
+            countUnusedPatches = false
         )
     }
 
@@ -133,7 +133,7 @@ internal class MostCommonCompatibleVersionsTest {
         val patches =
             setOf(
                 newPatch("other.package"),
-                newPatch("other.package"),
+                newPatch("other.package")
             )
 
         assertEqualsVersion(null, patches, "other.package")
@@ -143,21 +143,21 @@ internal class MostCommonCompatibleVersionsTest {
         expected: Map<String, LinkedHashMap<String, Count>>,
         patches: Set<Patch>,
         compatiblePackageNames: Set<String>?,
-        countUnusedPatches: Boolean = false,
+        countUnusedPatches: Boolean = false
     ) = assertEquals(
         expected,
-        patches.mostCommonCompatibleVersions(compatiblePackageNames, countUnusedPatches),
+        patches.mostCommonCompatibleVersions(compatiblePackageNames, countUnusedPatches)
     )
 
     private fun assertEqualsVersion(
         expected: String?,
         patches: Set<Patch>,
-        compatiblePackageName: String,
+        compatiblePackageName: String
     ) {
         assertEquals(
             expected,
             patches.mostCommonCompatibleVersions(setOf(compatiblePackageName))
-                .entries.firstOrNull()?.value?.keys?.firstOrNull(),
+                .entries.firstOrNull()?.value?.keys?.firstOrNull()
         )
     }
 
@@ -165,10 +165,10 @@ internal class MostCommonCompatibleVersionsTest {
         packageName: String,
         versions: Set<String>? = null,
         default: Boolean = true,
-        options: PatchBuilder<*>.() -> Unit = {},
+        options: PatchBuilder<*>.() -> Unit = {}
     ) = bytecodePatch(
         name = "test",
-        default = default,
+        default = default
     ) {
         if (versions == null) {
             compatibleWith(Compatibility.fromLegacy(packageName to null))

@@ -32,7 +32,7 @@ internal class UncompressedFiles(
      * Paths that must be stored uncompressed regardless of what the input APK declared,
      * used when a patch changes `android:extractNativeLibs`.
      */
-    private val additionalPaths: Set<String> = emptySet(),
+    private val additionalPaths: Set<String> = emptySet()
 ) : AbstractSet<String>() {
 
     private val extensions: Set<String>

@@ -44,7 +44,7 @@ private object InstructionExtensionsTest {
             null,
             MutableMethodImplementation(16).also { testMethodImplementation = it }.apply {
                 repeat(10) { i -> this.addInstruction(TestInstruction(i)) }
-            },
+            }
         ).let { testMethod = it.toMutable() }
 
     @Test
@@ -167,7 +167,7 @@ private object InstructionExtensionsTest {
             addInstructionsWithLabels(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
-                label,
+                label
             ).also {
                 assertRegisterIs(0, 5)
                 assertRegisterIs(1, 6)
@@ -189,7 +189,7 @@ private object InstructionExtensionsTest {
             addInstructionsWithLabels(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
-                label,
+                label
             ).also {
                 assertRegisterIs(0, 5)
                 assertRegisterIs(1, 6)
@@ -211,7 +211,7 @@ private object InstructionExtensionsTest {
             addInstructionsWithLabels(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
-                label,
+                label
             ).also {
                 val gotoTarget =
                     getInstruction<BuilderOffsetInstruction>(7)
@@ -230,7 +230,7 @@ private object InstructionExtensionsTest {
             addInstructionsWithLabels(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
-                label,
+                label
             ).also {
                 assertRegisterIs(0, 5)
                 assertRegisterIs(1, 6)
@@ -254,7 +254,7 @@ private object InstructionExtensionsTest {
             addInstructionsWithLabels(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
-                label,
+                label
             ).also {
                 assertRegisterIs(0, 5)
                 assertRegisterIs(1, 6)
@@ -278,7 +278,7 @@ private object InstructionExtensionsTest {
                 addInstructionsWithLabels(
                     5,
                     getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
-                    label,
+                    label
                 )
             }
         }
@@ -371,15 +371,15 @@ private object InstructionExtensionsTest {
 
     private fun MutableMethodImplementation.assertRegisterIs(
         register: Int,
-        atIndex: Int,
+        atIndex: Int
     ) = assertEquals(
         register,
-        getInstruction<OneRegisterInstruction>(atIndex).registerA,
+        getInstruction<OneRegisterInstruction>(atIndex).registerA
     )
 
     private fun MutableMethod.assertRegisterIs(
         register: Int,
-        atIndex: Int,
+        atIndex: Int
     ) = implementation!!.assertRegisterIs(register, atIndex)
 
     private fun getTestInstructions(range: IntRange) = range.map { TestInstruction(it) }

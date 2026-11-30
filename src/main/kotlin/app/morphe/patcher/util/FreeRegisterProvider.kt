@@ -228,7 +228,7 @@ class FreeRegisterProvider internal constructor(
             SUB_DOUBLE_2ADDR, SUB_DOUBLE, SUB_FLOAT_2ADDR, SUB_FLOAT, SUB_INT_2ADDR,
             SUB_INT, SUB_LONG_2ADDR, SUB_LONG,
             USHR_INT_2ADDR, USHR_INT_LIT8, USHR_INT, USHR_LONG_2ADDR, USHR_LONG,
-            XOR_INT_2ADDR, XOR_INT_LIT16, XOR_INT_LIT8, XOR_INT, XOR_LONG_2ADDR, XOR_LONG,
+            XOR_INT_2ADDR, XOR_INT_LIT16, XOR_INT_LIT8, XOR_INT, XOR_LONG_2ADDR, XOR_LONG
         )
 
         /**
@@ -246,7 +246,7 @@ class FreeRegisterProvider internal constructor(
             SHR_INT_2ADDR, SHR_LONG_2ADDR,
             SUB_DOUBLE_2ADDR, SUB_FLOAT_2ADDR, SUB_INT_2ADDR, SUB_LONG_2ADDR,
             USHR_INT_2ADDR, USHR_LONG_2ADDR,
-            XOR_INT_2ADDR, XOR_LONG_2ADDR,
+            XOR_INT_2ADDR, XOR_LONG_2ADDR
         )
 
         /**
@@ -257,7 +257,7 @@ class FreeRegisterProvider internal constructor(
             RETURN_WIDE,
             APUT_WIDE,
             IPUT_WIDE, IPUT_WIDE_VOLATILE,
-            SPUT_WIDE, SPUT_WIDE_VOLATILE,
+            SPUT_WIDE, SPUT_WIDE_VOLATILE
         )
 
         /**
@@ -275,7 +275,7 @@ class FreeRegisterProvider internal constructor(
             // Shift 2addr opcodes are not included, since the second register is the int shift amount.
             ADD_LONG_2ADDR, SUB_LONG_2ADDR, MUL_LONG_2ADDR, DIV_LONG_2ADDR, REM_LONG_2ADDR,
             AND_LONG_2ADDR, OR_LONG_2ADDR, XOR_LONG_2ADDR,
-            ADD_DOUBLE_2ADDR, SUB_DOUBLE_2ADDR, MUL_DOUBLE_2ADDR, DIV_DOUBLE_2ADDR, REM_DOUBLE_2ADDR,
+            ADD_DOUBLE_2ADDR, SUB_DOUBLE_2ADDR, MUL_DOUBLE_2ADDR, DIV_DOUBLE_2ADDR, REM_DOUBLE_2ADDR
         )
 
         /**
@@ -286,7 +286,7 @@ class FreeRegisterProvider internal constructor(
             // Shift opcodes are not included, since the third register is the int shift amount.
             ADD_LONG, SUB_LONG, MUL_LONG, DIV_LONG, REM_LONG,
             AND_LONG, OR_LONG, XOR_LONG,
-            ADD_DOUBLE, SUB_DOUBLE, MUL_DOUBLE, DIV_DOUBLE, REM_DOUBLE,
+            ADD_DOUBLE, SUB_DOUBLE, MUL_DOUBLE, DIV_DOUBLE, REM_DOUBLE
         )
 
         /**

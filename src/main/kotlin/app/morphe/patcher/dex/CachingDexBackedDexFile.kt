@@ -5,10 +5,12 @@
 
 package app.morphe.patcher.dex
 
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedMethod
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedMethodImplementation
+import com.android.tools.smali.dexlib2.dexbacked.instruction.DexBackedInstruction
 import java.nio.ByteBuffer
 
 /**
@@ -25,7 +27,7 @@ internal class CachingDexBackedDexFile private constructor(
     /**
      * The contents of this DEX file if they were read into memory, or null if the file is memory mapped.
      */
-    val bytes: ByteArray?,
+    val bytes: ByteArray?
 ) : DexBackedDexFile(opcodes, buffer) {
     constructor(opcodes: Opcodes?, buffer: ByteBuffer) : this(opcodes, buffer, null)
 
@@ -83,7 +85,7 @@ internal class CachingDexBackedDexFile private constructor(
     override fun createMethodImplementation(
         dexFile: DexBackedDexFile,
         method: DexBackedMethod,
-        codeOffset: Int,
+        codeOffset: Int
     ): DexBackedMethodImplementation = MethodImplementation(dexFile, method, codeOffset)
 
     /**
@@ -93,13 +95,41 @@ internal class CachingDexBackedDexFile private constructor(
     internal class MethodImplementation(
         dexFile: DexBackedDexFile,
         method: DexBackedMethod,
-        codeOffset: Int,
+        codeOffset: Int
     ) : DexBackedMethodImplementation(dexFile, method, codeOffset) {
         /**
          * The offset of the first instruction in the data buffer of the DEX file.
          */
         val instructionsStart: Int
             get() = instructionsStartOffset
+
+        /**
+         * Calls [action] with the opcode and the offset in the data buffer of each instruction, read
+         * without creating the instructions, as [DexBackedMethodImplementation] and [DexBackedInstruction]
+         * read them, until [action] returns false.
+         *
+         * The opcode is null if the value is not an opcode of the DEX file version, which a dex backed
+         * instruction reads as a nop.
+         */
+        inline fun forEachInstruction(action: (opcode: Opcode?, offset: Int) -> Boolean) {
+            val opcodes = dexFile.opcodes
+            val buffer = dexFile.dataBuffer
+            var offset = instructionsStart
+            val end = offset + instructionsSize * 2
+
+            while (offset < end) {
+                var opcodeValue = buffer.readUbyte(offset)
+                if (opcodeValue == 0) opcodeValue = buffer.readUshort(offset)
+                val opcode = opcodes.getOpcodeByValue(opcodeValue)
+                if (!action(opcode, offset)) return
+
+                offset += if (opcode == null || opcode.format.isPayloadFormat) {
+                    DexBackedInstruction.getCodeUnits(dexFile, offset) * 2
+                } else {
+                    opcode.format.size
+                }
+            }
+        }
     }
 
     private class CachedSection(private val section: OptionalIndexedSection<String>) : OptionalIndexedSection<String>() {

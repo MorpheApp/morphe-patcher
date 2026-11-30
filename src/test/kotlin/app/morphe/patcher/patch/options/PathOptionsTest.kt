@@ -34,22 +34,22 @@ internal object PathOptionsTest {
         filePathOption(
             "customApk",
             description = "Custom APK",
-            allowedExtensions = listOf("apk"),
+            allowedExtensions = listOf("apk")
         )
         filesOption(
             "extraDex",
             default = listOf("/a.dex"),
-            allowedExtensions = listOf("dex"),
+            allowedExtensions = listOf("dex")
         )
         imageOption(
             "customIcon",
             description = "Custom icon",
-            recommendedSize = ImageSize(512, 512),
+            recommendedSize = ImageSize(512, 512)
         )
         colorOption(
             "accentColor",
             default = "#FF00AA",
-            values = mapOf("Purple" to "#8B5CF6", "Red" to "#EF4444"),
+            values = mapOf("Purple" to "#8B5CF6", "Red" to "#EF4444")
         )
 
         // Legacy StringOption used for a path - must NOT be recognized as FolderOption.

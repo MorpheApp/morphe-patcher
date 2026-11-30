@@ -32,7 +32,7 @@ open class StringOption @PublishedApi internal constructor(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ) : Option<String>(
     key,
     default,
@@ -41,7 +41,7 @@ open class StringOption @PublishedApi internal constructor(
     description,
     required,
     typeOf<String>(),
-    validator,
+    validator
 ) {
     /**
      * The current [value] as a [File], or `null` when unset or blank.
@@ -60,7 +60,7 @@ class FolderOption @PublishedApi internal constructor(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ) : StringOption(key, default, null, title, description, required, validator) {
     /** Alias for [file]. */
     val directory: File? get() = file
@@ -80,7 +80,7 @@ class FilePathOption @PublishedApi internal constructor(
     description: String? = null,
     required: Boolean = false,
     val allowedExtensions: List<String>? = null,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ) : StringOption(key, default, null, title, description, required, validator)
 
 /**
@@ -98,7 +98,7 @@ class FilesOption @PublishedApi internal constructor(
     description: String? = null,
     required: Boolean = false,
     val allowedExtensions: List<String>? = null,
-    validator: Option<List<String>>.(List<String>?) -> Boolean = { true },
+    validator: Option<List<String>>.(List<String>?) -> Boolean = { true }
 ) : Option<List<String>>(
     key,
     default,
@@ -107,7 +107,7 @@ class FilesOption @PublishedApi internal constructor(
     description,
     required,
     typeOf<List<String>>(),
-    validator,
+    validator
 ) {
     /** The current list of paths as [File] instances, or `null` when unset. */
     val files: List<File>? get() = value?.map(::File)
@@ -130,7 +130,7 @@ class ImageOption @PublishedApi internal constructor(
     required: Boolean = false,
     val allowedExtensions: List<String>? = listOf("png", "jpg", "jpeg", "webp"),
     val recommendedSize: ImageSize? = null,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ) : StringOption(key, default, null, title, description, required, validator)
 
 /**
@@ -146,7 +146,7 @@ class ColorOption @PublishedApi internal constructor(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ) : StringOption(key, default, values, title, description, required, validator) {
     /**
      * The current hex color parsed to an ARGB int, or `null` when unset, blank,
@@ -176,7 +176,7 @@ fun folderOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ) = FolderOption(key, default, title, description, required, validator)
 
 /**
@@ -188,9 +188,9 @@ fun PatchBuilder<*>.folderOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ): FolderOption = app.morphe.patcher.patch.folderOption(
-    key, default, title, description, required, validator,
+    key, default, title, description, required, validator
 ).also { it() }
 
 /**
@@ -203,7 +203,7 @@ fun filePathOption(
     description: String? = null,
     required: Boolean = false,
     allowedExtensions: List<String>? = null,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ) = FilePathOption(key, default, title, description, required, allowedExtensions, validator)
 
 /**
@@ -216,9 +216,9 @@ fun PatchBuilder<*>.filePathOption(
     description: String? = null,
     required: Boolean = false,
     allowedExtensions: List<String>? = null,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ): FilePathOption = app.morphe.patcher.patch.filePathOption(
-    key, default, title, description, required, allowedExtensions, validator,
+    key, default, title, description, required, allowedExtensions, validator
 ).also { it() }
 
 /**
@@ -231,7 +231,7 @@ fun filesOption(
     description: String? = null,
     required: Boolean = false,
     allowedExtensions: List<String>? = null,
-    validator: Option<List<String>>.(List<String>?) -> Boolean = { true },
+    validator: Option<List<String>>.(List<String>?) -> Boolean = { true }
 ) = FilesOption(key, default, title, description, required, allowedExtensions, validator)
 
 /**
@@ -244,9 +244,9 @@ fun PatchBuilder<*>.filesOption(
     description: String? = null,
     required: Boolean = false,
     allowedExtensions: List<String>? = null,
-    validator: Option<List<String>>.(List<String>?) -> Boolean = { true },
+    validator: Option<List<String>>.(List<String>?) -> Boolean = { true }
 ): FilesOption = app.morphe.patcher.patch.filesOption(
-    key, default, title, description, required, allowedExtensions, validator,
+    key, default, title, description, required, allowedExtensions, validator
 ).also { it() }
 
 /**
@@ -260,7 +260,7 @@ fun imageOption(
     required: Boolean = false,
     allowedExtensions: List<String>? = listOf("png", "jpg", "jpeg", "webp"),
     recommendedSize: ImageSize? = null,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ) = ImageOption(key, default, title, description, required, allowedExtensions, recommendedSize, validator)
 
 /**
@@ -274,9 +274,9 @@ fun PatchBuilder<*>.imageOption(
     required: Boolean = false,
     allowedExtensions: List<String>? = listOf("png", "jpg", "jpeg", "webp"),
     recommendedSize: ImageSize? = null,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ): ImageOption = app.morphe.patcher.patch.imageOption(
-    key, default, title, description, required, allowedExtensions, recommendedSize, validator,
+    key, default, title, description, required, allowedExtensions, recommendedSize, validator
 ).also { it() }
 
 /**
@@ -289,7 +289,7 @@ fun colorOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ) = ColorOption(key, default, values, title, description, required, validator)
 
 /**
@@ -302,9 +302,9 @@ fun PatchBuilder<*>.colorOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<String>.(String?) -> Boolean = { true },
+    validator: Option<String>.(String?) -> Boolean = { true }
 ): ColorOption = app.morphe.patcher.patch.colorOption(
-    key, default, values, title, description, required, validator,
+    key, default, values, title, description, required, validator
 ).also { it() }
 
 // endregion

@@ -7,7 +7,6 @@ package app.morphe.patcher.patch
 
 import app.morphe.patcher.InternalApi
 import app.morphe.patcher.PatcherConfig
-import app.morphe.patcher.dex.BytecodeMode
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
@@ -42,7 +41,7 @@ internal class StripFastTest {
             }
         }
         val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
-            bytecodeMode = BytecodeMode.STRIP_FAST
+            bytecodeEnabled = true
             initializeTemporaryFilesDirectories()
         }
 
@@ -71,7 +70,7 @@ internal class StripFastTest {
             }
         }
         val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
-            bytecodeMode = BytecodeMode.STRIP_FAST
+            bytecodeEnabled = true
             initializeTemporaryFilesDirectories()
         }
 
@@ -83,7 +82,7 @@ internal class StripFastTest {
 
         assertEquals(
             mapOf("classes.dex" to setOf("La;"), "classes2.dex" to setOf("Lc;"), "classes3.dex" to setOf("Lb;")),
-            dexFiles.mapValues { (_, dex) -> typesIn(dex) },
+            dexFiles.mapValues { (_, dex) -> typesIn(dex) }
         )
     }
 
@@ -99,7 +98,7 @@ internal class StripFastTest {
             }
         }
         val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
-            bytecodeMode = BytecodeMode.STRIP_FAST
+            bytecodeEnabled = true
             initializeTemporaryFilesDirectories()
         }
 
@@ -125,7 +124,7 @@ internal class StripFastTest {
             zip.closeEntry()
         }
         val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
-            bytecodeMode = BytecodeMode.STRIP_FAST
+            bytecodeEnabled = true
             initializeTemporaryFilesDirectories()
         }
         // A newer dex version than the app, as extensions often are.
@@ -145,7 +144,7 @@ internal class StripFastTest {
         assertEquals(
             HeaderItem.getVersion(dexFiles.getValue("classes2.dex"), 0),
             HeaderItem.getVersion(dexFiles.getValue("classes3.dex"), 0),
-            "The copy has the dex version of the written classes",
+            "The copy has the dex version of the written classes"
         )
     }
 

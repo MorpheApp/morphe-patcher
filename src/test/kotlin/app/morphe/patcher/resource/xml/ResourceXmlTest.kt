@@ -111,7 +111,7 @@ internal class ResourceXmlTest {
                         "[View android:id=@id/existing_view text=] " +
                         // The decoder writes -1 as fill_parent, the first name it has.
                         "[TextView android:id=@id/added_view android:layout_width=fill_parent android:text=@string/added text=]",
-                layout.root.describe(),
+                layout.root.describe()
             )
         }
         output.xml("res/values/strings.xml").use { strings ->
@@ -150,7 +150,7 @@ internal class ResourceXmlTest {
             "res/values/colors.xml",
             "res/values/styles.xml",
             "res/values/arrays.xml",
-            "res/values/attrs.xml",
+            "res/values/attrs.xml"
         ).forEach { path ->
             // Two resources share a file, which either of them can be decoded for, depending on the order
             // the table lists them in, so they are left out.
@@ -208,7 +208,7 @@ internal class ResourceXmlTest {
             // Items are encoded in the order of their attribute ids, which puts those of Android first.
             assertEquals(
                 "style name=S [item name=android:windowBackground text=@color/added_color] [item name=myAttr text=@color/accent]",
-                styles.resourceOrNull("S")?.describe(),
+                styles.resourceOrNull("S")?.describe()
             )
         }
         output.xml("res/values/arrays.xml").use { arrays ->

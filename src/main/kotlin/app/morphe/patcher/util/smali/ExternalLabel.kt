@@ -20,7 +20,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 class ExternalLabel private constructor(
     internal val name: String,
     internal val instruction: Instruction?,
-    internal val targetIndex: Int,
+    internal val targetIndex: Int
 ) {
     init {
         require(instruction != null || targetIndex >= 0) { "Invalid target index: $targetIndex" }
@@ -32,7 +32,7 @@ class ExternalLabel private constructor(
 
     fun copy(
         name: String = this.name,
-        instruction: Instruction = checkNotNull(this.instruction) { "Label does not use an instruction: $this" },
+        instruction: Instruction = checkNotNull(this.instruction) { "Label does not use an instruction: $this" }
     ): ExternalLabel = ExternalLabel(name, instruction)
 
     override fun equals(other: Any?): Boolean {

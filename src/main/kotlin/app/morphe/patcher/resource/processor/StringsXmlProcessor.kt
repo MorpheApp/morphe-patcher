@@ -44,7 +44,7 @@ internal abstract class StringsXmlProcessor(
     fun process(
         files: Collection<File> = stringsFiles(),
         log: Boolean = true,
-        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ) {
         if (log) logger.info(logString)
         val stringsFiles = files.filter { it.name == "strings.xml" && it.isFile }

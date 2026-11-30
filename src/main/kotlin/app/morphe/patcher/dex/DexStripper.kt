@@ -158,7 +158,7 @@ internal object DexStripper {
         classDefsOff: Int,
         classDefsSize: Int,
         indicesToRemove: List<Int>,
-        orphanedClassDataOffsets: Set<Int>,
+        orphanedClassDataOffsets: Set<Int>
     ) {
         // Find the TYPE_CLASS_DATA_ITEM map entry.
         val mapEntry = findClassDataMapEntry(buf, mapOff) ?: return
@@ -231,7 +231,7 @@ internal object DexStripper {
     private fun parseClassDataItemBoundaries(
         buf: ByteBuffer,
         offset: Int,
-        count: Int,
+        count: Int
     ): List<Pair<Int, Int>> {
         val items = ArrayList<Pair<Int, Int>>(count)
         var pos = offset
@@ -273,7 +273,7 @@ internal object DexStripper {
         buf: ByteBuffer,
         classDefsOff: Int,
         classDefsSize: Int,
-        indicesToRemove: List<Int>,
+        indicesToRemove: List<Int>
     ) {
         val removeSet = indicesToRemove.toHashSet()
         val temp = ByteArray(CLASS_DEF_ITEM_SIZE)
@@ -349,7 +349,7 @@ internal object DexStripper {
         buf: ByteBuffer,
         typeIdx: Int,
         typeIdsOff: Int,
-        stringIdsOff: Int,
+        stringIdsOff: Int
     ): String {
         val descriptorIdx = buf.getInt(typeIdsOff + typeIdx * 4)
         val stringDataOff = buf.getInt(stringIdsOff + descriptorIdx * 4)

@@ -24,7 +24,7 @@ sealed interface PatchContext : Supplier<Any?> {
      */
     @Deprecated(
         "Use the global property.",
-        ReplaceWith("fileWorkspace", "app.morphe.patcher.patch.fileWorkspace"),
+        ReplaceWith("fileWorkspace", "app.morphe.patcher.patch.fileWorkspace")
     )
     val fileWorkspace: File
 
@@ -37,7 +37,7 @@ sealed interface PatchContext : Supplier<Any?> {
      */
     @Deprecated(
         "Use the global property.",
-        ReplaceWith("validate", "app.morphe.patcher.patch.validate"),
+        ReplaceWith("validate", "app.morphe.patcher.patch.validate")
     )
     val validate: Boolean
 }

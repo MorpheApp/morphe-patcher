@@ -76,7 +76,7 @@ internal abstract class TreeDocument : ResourceXml {
  */
 internal open class TreeElement(
     internal val owner: TreeDocument,
-    tag: String,
+    tag: String
 ) : ElementBase() {
     internal var parentElement: TreeElement? = null
 

@@ -158,7 +158,7 @@ class PatchInterfacesTest {
                 const/4 v0, 0x1
                 return v0
             """,
-            null,
+            null
         )
 
         assertEquals(listOf(INTERFACE), target.interfaces)
@@ -179,7 +179,7 @@ class PatchInterfacesTest {
             "app.morphe.extension.Patch\$Access",
             "patch_stop",
             "return-void",
-            null,
+            null
         )
 
         assertEquals(listOf(INTERFACE), target.interfaces)
@@ -223,7 +223,7 @@ class PatchInterfacesTest {
                 const/4 v0, 0x0
                 return v0
             """,
-            null,
+            null
         )
 
         // Registers: v0, v1, p0 = v2, p1 = v3 and v4, p3 = v5.
@@ -334,12 +334,12 @@ class PatchInterfacesTest {
             INTERFACE,
             "patch_seek",
             targetReference("a", listOf("J", "Lapp/Source;"), "Z"),
-            null,
+            null
         )
 
         assertEquals(
             listOf(Opcode.CHECK_CAST, Opcode.INVOKE_VIRTUAL, Opcode.MOVE_RESULT, Opcode.RETURN),
-            method.opcodes(),
+            method.opcodes()
         )
         // v0, then p0 = v1, p1 = v2 and v3, p3 = v4.
         assertEquals(5, method.implementation!!.registerCount)
@@ -354,7 +354,7 @@ class PatchInterfacesTest {
         val target = targetClass()
 
         val method = target.addPatchInterface(
-            resolver(target), INTERFACE, "patch_stop", targetReference("b", listOf(), "V"), null,
+            resolver(target), INTERFACE, "patch_stop", targetReference("b", listOf(), "V"), null
         )
 
         assertEquals(listOf(Opcode.INVOKE_DIRECT, Opcode.RETURN_VOID), method.opcodes())
@@ -369,7 +369,7 @@ class PatchInterfacesTest {
             INTERFACE,
             "patch_stop",
             ImmutableMethodReference("Landroid/app/Activity;", "finish", listOf(), "V"),
-            null,
+            null
         )
 
         assertEquals(listOf(Opcode.INVOKE_VIRTUAL, Opcode.RETURN_VOID), method.opcodes())
@@ -384,7 +384,7 @@ class PatchInterfacesTest {
             INTERFACE,
             "patch_many",
             target.method("c"),
-            null,
+            null
         )
 
         assertEquals(listOf(Opcode.INVOKE_STATIC_RANGE, Opcode.RETURN_VOID), method.opcodes())
@@ -403,7 +403,7 @@ class PatchInterfacesTest {
             INTERFACE,
             "patch_setTime",
             ImmutableMethodReference(TARGET, "d", listOf("J"), "I"),
-            null,
+            null
         )
 
         assertEquals(listOf(Opcode.INVOKE_VIRTUAL, Opcode.RETURN_VOID), method.opcodes())
@@ -433,7 +433,7 @@ class PatchInterfacesTest {
                 INTERFACE,
                 "patch_stop",
                 ImmutableMethodReference("Lapp/Unrelated;", "d", listOf(), "V"),
-                null,
+                null
             )
         }
         // Constructor.
@@ -471,7 +471,7 @@ class PatchInterfacesTest {
         assertEquals(listOf(Opcode.CHECK_CAST, Opcode.IPUT_OBJECT, Opcode.RETURN_VOID), cast.opcodes())
         assertEquals(
             "Lapp/Listener;",
-            ((cast.instructions[0] as ReferenceInstruction).reference).toString(),
+            ((cast.instructions[0] as ReferenceInstruction).reference).toString()
         )
     }
 
@@ -495,7 +495,7 @@ class PatchInterfacesTest {
             INTERFACE,
             "patch_getShared",
             ImmutableFieldReference("Lapp/Unrelated;", "shared", "Lapp/Target;"),
-            null,
+            null
         )
 
         assertEquals(listOf(Opcode.SGET_OBJECT, Opcode.RETURN_OBJECT), getter.opcodes())
@@ -522,7 +522,7 @@ class PatchInterfacesTest {
                 INTERFACE,
                 "patch_getName",
                 ImmutableFieldReference("Lapp/Unrelated;", "name", "Ljava/lang/String;"),
-                null,
+                null
             )
         }
         // Unknown field.

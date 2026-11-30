@@ -34,6 +34,8 @@ import java.util.Collections
  * [app.morphe.patcher.patch.ApkFileType.XAPK] to suggest that file type to users. Declaring
  * [app.morphe.patcher.patch.ApkFileType.XAPK_REQUIRED] instead turns away other bundle formats that
  * carry the OBB as well.
+ * @param minSdkVersion The minSdkVersion the manifest declares, or null if it declares none or names a
+ * preview release by its codename.
  */
 class PackageMetadata internal constructor(
     val packageName: String,
@@ -41,6 +43,8 @@ class PackageMetadata internal constructor(
     val versionCode: String,
     private val signatureBlock: ApkSignatureBlock?,
     val obbFiles: Map<String, File> = emptyMap(),
+    internal val usesEmbeddedDex: Boolean = false,
+    internal val minSdkVersion: Int? = null
 ) {
     /**
      * A copy of this metadata with [obbFiles] set to a read-only copy of [files], so neither the caller
@@ -52,6 +56,8 @@ class PackageMetadata internal constructor(
         versionCode,
         signatureBlock,
         Collections.unmodifiableMap(LinkedHashMap(files)),
+        usesEmbeddedDex,
+        minSdkVersion
     )
 
     /**

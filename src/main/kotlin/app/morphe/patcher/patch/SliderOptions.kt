@@ -92,7 +92,7 @@ private fun intScaleValidator(
     min: Int,
     max: Int,
     step: Int,
-    user: Option<Int>.(Int?) -> Boolean,
+    user: Option<Int>.(Int?) -> Boolean
 ): Option<Int>.(Int?) -> Boolean =
     { value -> value == null || (onScale(value, min, max, step) && user(this, value)) }
 
@@ -100,7 +100,7 @@ private fun floatScaleValidator(
     min: Float,
     max: Float,
     step: Float?,
-    user: Option<Float>.(Float?) -> Boolean,
+    user: Option<Float>.(Float?) -> Boolean
 ): Option<Float>.(Float?) -> Boolean =
     { value -> value == null || (onScale(value, min, max, step) && user(this, value)) }
 
@@ -108,7 +108,7 @@ private fun intRangeValidator(
     min: Int,
     max: Int,
     step: Int,
-    user: Option<List<Int>>.(List<Int>?) -> Boolean,
+    user: Option<List<Int>>.(List<Int>?) -> Boolean
 ): Option<List<Int>>.(List<Int>?) -> Boolean = { value ->
     value == null || (
             value.size == 2 &&
@@ -122,7 +122,7 @@ private fun floatRangeValidator(
     min: Float,
     max: Float,
     step: Float?,
-    user: Option<List<Float>>.(List<Float>?) -> Boolean,
+    user: Option<List<Float>>.(List<Float>?) -> Boolean
 ): Option<List<Float>>.(List<Float>?) -> Boolean = { value ->
     value == null || (
             value.size == 2 &&
@@ -155,7 +155,7 @@ class IntSliderOption @PublishedApi internal constructor(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Int>.(Int?) -> Boolean = { true },
+    validator: Option<Int>.(Int?) -> Boolean = { true }
 ) : Option<Int>(
     key,
     default,
@@ -164,7 +164,7 @@ class IntSliderOption @PublishedApi internal constructor(
     description,
     required,
     typeOf<Int>(),
-    intScaleValidator(min, max, step, validator),
+    intScaleValidator(min, max, step, validator)
 ) {
     init {
         requireValidBounds(min, max, step)
@@ -191,7 +191,7 @@ class FloatSliderOption @PublishedApi internal constructor(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Float>.(Float?) -> Boolean = { true },
+    validator: Option<Float>.(Float?) -> Boolean = { true }
 ) : Option<Float>(
     key,
     default,
@@ -200,7 +200,7 @@ class FloatSliderOption @PublishedApi internal constructor(
     description,
     required,
     typeOf<Float>(),
-    floatScaleValidator(min, max, step, validator),
+    floatScaleValidator(min, max, step, validator)
 ) {
     init {
         requireValidBounds(min, max, step)
@@ -229,7 +229,7 @@ class IntRangeOption @PublishedApi internal constructor(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true },
+    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true }
 ) : Option<List<Int>>(
     key,
     default,
@@ -238,7 +238,7 @@ class IntRangeOption @PublishedApi internal constructor(
     description,
     required,
     typeOf<List<Int>>(),
-    intRangeValidator(min, max, step, validator),
+    intRangeValidator(min, max, step, validator)
 ) {
     /** The current value as an [IntRange], or null when unset. */
     val range: IntRange? get() = value?.let { it[0]..it[1] }
@@ -271,7 +271,7 @@ class FloatRangeOption @PublishedApi internal constructor(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Float>>.(List<Float>?) -> Boolean = { true },
+    validator: Option<List<Float>>.(List<Float>?) -> Boolean = { true }
 ) : Option<List<Float>>(
     key,
     default,
@@ -280,7 +280,7 @@ class FloatRangeOption @PublishedApi internal constructor(
     description,
     required,
     typeOf<List<Float>>(),
-    floatRangeValidator(min, max, step, validator),
+    floatRangeValidator(min, max, step, validator)
 ) {
     /** The current value as a closed range, or null when unset. */
     val range: ClosedFloatingPointRange<Float>? get() = value?.let { it[0]..it[1] }
@@ -305,7 +305,7 @@ fun intSliderOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Int>.(Int?) -> Boolean = { true },
+    validator: Option<Int>.(Int?) -> Boolean = { true }
 ) = IntSliderOption(key, min, max, default, step, title, description, required, validator)
 
 /**
@@ -320,9 +320,9 @@ fun PatchBuilder<*>.intSliderOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Int>.(Int?) -> Boolean = { true },
+    validator: Option<Int>.(Int?) -> Boolean = { true }
 ): IntSliderOption = app.morphe.patcher.patch.intSliderOption(
-    key, min, max, default, step, title, description, required, validator,
+    key, min, max, default, step, title, description, required, validator
 ).also { it() }
 
 /**
@@ -337,7 +337,7 @@ fun floatSliderOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Float>.(Float?) -> Boolean = { true },
+    validator: Option<Float>.(Float?) -> Boolean = { true }
 ) = FloatSliderOption(key, min, max, default, step, title, description, required, validator)
 
 /**
@@ -352,9 +352,9 @@ fun PatchBuilder<*>.floatSliderOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<Float>.(Float?) -> Boolean = { true },
+    validator: Option<Float>.(Float?) -> Boolean = { true }
 ): FloatSliderOption = app.morphe.patcher.patch.floatSliderOption(
-    key, min, max, default, step, title, description, required, validator,
+    key, min, max, default, step, title, description, required, validator
 ).also { it() }
 
 /**
@@ -369,7 +369,7 @@ fun intRangeOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true },
+    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true }
 ) = IntRangeOption(key, min, max, default, step, title, description, required, validator)
 
 /**
@@ -384,9 +384,9 @@ fun PatchBuilder<*>.intRangeOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true },
+    validator: Option<List<Int>>.(List<Int>?) -> Boolean = { true }
 ): IntRangeOption = app.morphe.patcher.patch.intRangeOption(
-    key, min, max, default, step, title, description, required, validator,
+    key, min, max, default, step, title, description, required, validator
 ).also { it() }
 
 /**
@@ -401,7 +401,7 @@ fun floatRangeOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Float>>.(List<Float>?) -> Boolean = { true },
+    validator: Option<List<Float>>.(List<Float>?) -> Boolean = { true }
 ) = FloatRangeOption(key, min, max, default, step, title, description, required, validator)
 
 /**
@@ -416,9 +416,9 @@ fun PatchBuilder<*>.floatRangeOption(
     title: String? = null,
     description: String? = null,
     required: Boolean = false,
-    validator: Option<List<Float>>.(List<Float>?) -> Boolean = { true },
+    validator: Option<List<Float>>.(List<Float>?) -> Boolean = { true }
 ): FloatRangeOption = app.morphe.patcher.patch.floatRangeOption(
-    key, min, max, default, step, title, description, required, validator,
+    key, min, max, default, step, title, description, required, validator
 ).also { it() }
 
 // endregion

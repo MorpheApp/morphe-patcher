@@ -29,7 +29,7 @@ import kotlin.reflect.KProperty
 )
 class MethodNavigator internal constructor(
     internal val patchContext: BytecodePatchContext,
-    private var startMethod: MethodReference,
+    private var startMethod: MethodReference
 ) {
     private var lastNavigatedMethodReference = startMethod
 

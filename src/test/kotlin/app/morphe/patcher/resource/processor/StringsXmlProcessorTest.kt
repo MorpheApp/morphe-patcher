@@ -117,7 +117,7 @@ internal class StringsXmlProcessorTest {
             """<resources><string name="a"><b><i>nested 'deep'</i> ok</b>'s</string></resources>""",
             """<resources><string name="a">it's</string ></resources>""",
             "<resources><string name=\"a\">ctl ${Char(1)} ${Char(0x7F)} 😀 ←</string></resources>",
-            "<resources><string name=\"a\">\\" + "u0001 \\" + "uD83D\\" + "uDE00 \\" + "u003C &#92;'</string></resources>",
+            "<resources><string name=\"a\">\\" + "u0001 \\" + "uD83D\\" + "uDE00 \\" + "u003C &#92;'</string></resources>"
         )
     }
 }

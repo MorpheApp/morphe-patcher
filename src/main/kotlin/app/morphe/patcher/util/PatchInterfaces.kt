@@ -7,25 +7,17 @@
 
 package app.morphe.patcher.util
 
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
-import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
-import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Field
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
-import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
-import com.android.tools.smali.smali.smaliFlexLexer
-import com.android.tools.smali.smali.smaliParser
-import org.antlr.runtime.Token
-import java.io.StringReader
 
 // Extension code cannot call obfuscated app code directly, because the names differ between app
 // versions. Instead the extension declares an interface, and a patch adds that interface to the
@@ -65,7 +57,7 @@ fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     smali: String,
-    parameters: List<String>? = null,
+    parameters: List<String>? = null
 ): MutableMethod = addPatchInterface(::classDefByOrNull, interfaceName, methodName, smali, parameters)
 
 /**
@@ -96,7 +88,7 @@ fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     reference: MethodReference,
-    parameters: List<String>? = null,
+    parameters: List<String>? = null
 ): MutableMethod = addPatchInterface(::classDefByOrNull, interfaceName, methodName, reference, parameters)
 
 /**
@@ -127,7 +119,7 @@ fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     field: FieldReference,
-    parameters: List<String>? = null,
+    parameters: List<String>? = null
 ): MutableMethod = addPatchInterface(::classDefByOrNull, interfaceName, methodName, field, parameters)
 
 internal fun MutableClass.addPatchInterface(
@@ -135,7 +127,7 @@ internal fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     smali: String,
-    parameters: List<String>?,
+    parameters: List<String>?
 ): MutableMethod {
     val interfaceType = interfaceName.toClassType()
     val interfaceMethod = findInterfaceMethod(resolver, interfaceType, methodName, parameters)
@@ -144,7 +136,7 @@ internal fun MutableClass.addPatchInterface(
         interfaceType,
         interfaceMethod,
         localRegisters = localRegisterCount(smali),
-        smali,
+        smali
     )
 }
 
@@ -153,7 +145,7 @@ internal fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     reference: MethodReference,
-    parameters: List<String>?,
+    parameters: List<String>?
 ): MutableMethod {
     val interfaceType = interfaceName.toClassType()
     val interfaceMethod = findInterfaceMethod(resolver, interfaceType, methodName, parameters)
@@ -241,7 +233,7 @@ internal fun MutableClass.addPatchInterface(
     interfaceName: String,
     methodName: String,
     field: FieldReference,
-    parameters: List<String>?,
+    parameters: List<String>?
 ): MutableMethod {
     val interfaceType = interfaceName.toClassType()
     val interfaceMethod = findInterfaceMethod(resolver, interfaceType, methodName, parameters)
@@ -301,21 +293,8 @@ private fun MutableClass.addImplementation(
     interfaceType: String,
     interfaceMethod: Method,
     localRegisters: Int,
-    smali: String,
+    smali: String
 ): MutableMethod {
-    val parameterTypes = interfaceMethod.parameterTypes.map(CharSequence::toString)
-
-    val existingMethod = methods.find { method ->
-        method.name == interfaceMethod.name && method.parameterTypes.sameTypes(parameterTypes)
-    }
-    if (existingMethod != null) {
-        throw PatchException("Class $type already has method: ${existingMethod.name}" +
-                "(${parameterTypes.joinToString("")})${existingMethod.returnType}")
-    }
-
-    // The receiver, and the parameters. Long and double use two registers.
-    val parameterRegisters = 1 + parameterTypes.sumOf { it.registerWidth }
-
     // A default method of an interface cannot be final.
     val methodAccessFlags = if (AccessFlags.INTERFACE.isSet(accessFlags)) {
         AccessFlags.PUBLIC.value
@@ -323,31 +302,18 @@ private fun MutableClass.addImplementation(
         AccessFlags.PUBLIC.value or AccessFlags.FINAL.value
     }
 
-    val method = ImmutableMethod(
-        type,
+    val method = addMethod(
         interfaceMethod.name,
-        interfaceMethod.parameters.map { ImmutableMethodParameter(it.type, null, it.name) },
-        interfaceMethod.returnType,
         methodAccessFlags,
-        null,
-        null,
-        MutableMethodImplementation(localRegisters + parameterRegisters),
-    ).toMutable()
-
-    try {
-        method.addInstructionsWithLabels(0, smali)
-    } catch (ex: Exception) {
-        throw PatchException(
-            "Could not compile the instructions of ${interfaceMethod.describe()} " +
-                "added to $type:\n${smali.trimIndent()}",
-            ex,
-        )
-    }
+        interfaceMethod.returnType,
+        interfaceMethod.parameters.map { ImmutableMethodParameter(it.type, null, it.name) },
+        smali,
+        localRegisters
+    )
 
     if (interfaceType !in interfaces) {
         interfaces.add(interfaceType)
     }
-    methods.add(method)
 
     return method
 }
@@ -356,7 +322,7 @@ private fun findInterfaceMethod(
     resolver: ClassResolver,
     interfaceType: String,
     methodName: String,
-    parameters: List<String>?,
+    parameters: List<String>?
 ): Method {
     val interfaceClass = resolver(interfaceType)
         ?: throw PatchException("Could not find interface: $interfaceType")
@@ -411,7 +377,7 @@ private fun findInterfaceMethod(
 private fun MutableClass.requireMemberOfThisClass(
     resolver: ClassResolver,
     definingClass: String,
-    member: Any,
+    member: Any
 ) {
     if (definingClass == type) return
 
@@ -453,38 +419,6 @@ private fun needsCast(from: String, to: String, interfaceMethod: Method, target:
     return to != OBJECT_TYPE
 }
 
-/**
- * The number of `v` registers that smali instructions use.
- */
-internal fun localRegisterCount(smali: String): Int {
-    // A regular expression is not used because obfuscated classes, fields and methods
-    // can have the name of a register, such as: La;->v20()V
-    val lexer = smaliFlexLexer(StringReader(smali), 15)
-    var highestRegister = -1
-    var previousType = Token.EOF
-    while (true) {
-        val token = lexer.nextToken()
-        val tokenType = token.type
-        if (tokenType == Token.EOF) break
-        if (token.channel == Token.HIDDEN_CHANNEL) continue
-
-        // The lexer also reads the name of a member or of a label as a register,
-        // if it looks like one. These follow an arrow or a colon.
-        val isName = previousType == smaliParser.ARROW || previousType == smaliParser.COLON
-        previousType = tokenType
-        if (tokenType != smaliParser.REGISTER || isName) continue
-
-        val text = token.text
-        if (text[0] == 'v') {
-            highestRegister = maxOf(highestRegister, text.substring(1).toInt())
-        }
-    }
-
-    // One more than the highest register, in case the highest register
-    // holds a long or a double that also uses the register after it.
-    return if (highestRegister < 0) 0 else highestRegister + 2
-}
-
 private fun String.toClassType() = if (startsWith('L') && endsWith(';')) {
     this
 } else {
@@ -494,14 +428,8 @@ private fun String.toClassType() = if (startsWith('L') && endsWith(';')) {
 private fun Method.describe() =
     "$name(${parameterTypes.joinToString("")})$returnType"
 
-private fun List<CharSequence>.sameTypes(other: List<CharSequence>) =
-    size == other.size && indices.all { this[it].toString() == other[it].toString() }
-
 private val String.isPrimitiveType
     get() = !startsWith('L') && !startsWith('[')
-
-private val String.registerWidth
-    get() = if (this == "J" || this == "D") 2 else 1
 
 /**
  * The suffix of move-result and return instructions for a type.

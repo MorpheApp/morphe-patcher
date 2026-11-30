@@ -9,7 +9,7 @@ import java.io.File
 
 internal class StringsXmlUnEscapeProcessor(
     get: (String, String) -> File,
-    packageDirectories: Map<String, File>,
+    packageDirectories: Map<String, File>
 ) : StringsXmlProcessor(get, packageDirectories, "Unescaping strings") {
 
     /**

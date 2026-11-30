@@ -701,7 +701,7 @@ fun resourceLiteral(
         if (exceptionIfResourceNotFound || hasResourceId(type, name)) resourceId(type, name) else null
     },
     null,
-    location,
+    location
 )
 
 
@@ -718,7 +718,7 @@ class MethodCallFilter internal constructor(
         parameters: List<String>? = null,
         returnType: String? = null,
         opcodes: List<Opcode>? = null,
-        location: InstructionLocation,
+        location: InstructionLocation
     ) : this({ Values(definingClass, name, parameters, returnType) }, opcodes, location) {
         // Values known up front are checked when the filter is declared.
         evaluatedValues = evaluateValues()
@@ -732,7 +732,7 @@ class MethodCallFilter internal constructor(
         val definingClass: String?,
         val name: String?,
         val parameters: List<String>?,
-        val returnType: String?,
+        val returnType: String?
     ) {
         val definingClassComparison = StringComparisonType.typeDeclarationToComparison(definingClass)
         val returnTypeComparison = StringComparisonType.typeDeclarationToComparison(returnType)
@@ -984,7 +984,7 @@ fun methodCall(
 @OverloadResolutionByLambdaReturnType
 fun methodCall(
     reference: () -> MethodReference,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = MethodCallFilter(
     {
         val method = reference()
@@ -992,11 +992,11 @@ fun methodCall(
             method.definingClass,
             method.name,
             method.parameterTypes.map { it.toString() },
-            method.returnType,
+            method.returnType
         )
     },
     null,
-    location,
+    location
 )
 
 /**
@@ -1020,11 +1020,11 @@ fun methodCall(
     parameters: List<String>? = null,
     returnType: String? = null,
     opcodes: List<Opcode>? = null,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = MethodCallFilter(
     { MethodCallFilter.Values(definingClass().toString(), name, parameters, returnType) },
     opcodes,
-    location,
+    location
 )
 
 /**
@@ -1047,11 +1047,11 @@ fun methodCall(
     parameters: () -> List<CharSequence>,
     returnType: String? = null,
     opcodes: List<Opcode>? = null,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = MethodCallFilter(
     { MethodCallFilter.Values(definingClass, name, parameters().map { it.toString() }, returnType) },
     opcodes,
-    location,
+    location
 )
 
 /**
@@ -1074,11 +1074,11 @@ fun methodCall(
     parameters: List<String>? = null,
     returnType: () -> CharSequence,
     opcodes: List<Opcode>? = null,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = MethodCallFilter(
     { MethodCallFilter.Values(definingClass, name, parameters, returnType().toString()) },
     opcodes,
-    location,
+    location
 )
 
 /**
@@ -1101,11 +1101,11 @@ fun methodCall(
     parameters: List<String>? = null,
     returnType: String? = null,
     opcode: Opcode,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = MethodCallFilter(
     { MethodCallFilter.Values(definingClass().toString(), name, parameters, returnType) },
     listOf(opcode),
-    location,
+    location
 )
 
 /**
@@ -1128,11 +1128,11 @@ fun methodCall(
     parameters: () -> List<CharSequence>,
     returnType: String? = null,
     opcode: Opcode,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = MethodCallFilter(
     { MethodCallFilter.Values(definingClass, name, parameters().map { it.toString() }, returnType) },
     listOf(opcode),
-    location,
+    location
 )
 
 /**
@@ -1155,11 +1155,11 @@ fun methodCall(
     parameters: List<String>? = null,
     returnType: () -> CharSequence,
     opcode: Opcode,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = MethodCallFilter(
     { MethodCallFilter.Values(definingClass, name, parameters, returnType().toString()) },
     listOf(opcode),
-    location,
+    location
 )
 
 /**
@@ -1209,7 +1209,7 @@ class FieldAccessFilter internal constructor(
         name: String? = null,
         type: String? = null,
         opcodes: List<Opcode>? = null,
-        location: InstructionLocation,
+        location: InstructionLocation
     ) : this({ Values(definingClass, name, type) }, opcodes, location) {
         // Values known up front are checked when the filter is declared.
         evaluatedValues = evaluateValues()
@@ -1222,7 +1222,7 @@ class FieldAccessFilter internal constructor(
     internal class Values(
         val definingClass: String?,
         val name: String?,
-        val type: String?,
+        val type: String?
     ) {
         val definingClassComparison = StringComparisonType.typeDeclarationToComparison(definingClass)
         val typeComparison = StringComparisonType.typeDeclarationToComparison(type)
@@ -1417,14 +1417,14 @@ fun fieldAccess(
 fun fieldAccess(
     reference: () -> FieldReference,
     opcodes: List<Opcode>? = null,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = FieldAccessFilter(
     {
         val field = reference()
         FieldAccessFilter.Values(field.definingClass, field.name, field.type)
     },
     opcodes,
-    location,
+    location
 )
 
 /**
@@ -1447,11 +1447,11 @@ fun fieldAccess(
     name: String? = null,
     type: String? = null,
     opcodes: List<Opcode>? = null,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = FieldAccessFilter(
     { FieldAccessFilter.Values(definingClass().toString(), name, type) },
     opcodes,
-    location,
+    location
 )
 
 /**
@@ -1473,11 +1473,11 @@ fun fieldAccess(
     name: String? = null,
     type: () -> CharSequence,
     opcodes: List<Opcode>? = null,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = FieldAccessFilter(
     { FieldAccessFilter.Values(definingClass, name, type().toString()) },
     opcodes,
-    location,
+    location
 )
 
 /**
@@ -1499,11 +1499,11 @@ fun fieldAccess(
     name: String? = null,
     type: () -> CharSequence,
     opcodes: List<Opcode>? = null,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = FieldAccessFilter(
     { FieldAccessFilter.Values(definingClass().toString(), name, type().toString()) },
     opcodes,
-    location,
+    location
 )
 
 /**
@@ -1519,14 +1519,14 @@ fun fieldAccess(
 fun fieldAccess(
     reference: () -> FieldReference,
     opcode: Opcode,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = FieldAccessFilter(
     {
         val field = reference()
         FieldAccessFilter.Values(field.definingClass, field.name, field.type)
     },
     listOf(opcode),
-    location,
+    location
 )
 
 /**
@@ -1549,11 +1549,11 @@ fun fieldAccess(
     name: String? = null,
     type: String? = null,
     opcode: Opcode,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = FieldAccessFilter(
     { FieldAccessFilter.Values(definingClass().toString(), name, type) },
     listOf(opcode),
-    location,
+    location
 )
 
 /**
@@ -1575,11 +1575,11 @@ fun fieldAccess(
     name: String? = null,
     type: () -> CharSequence,
     opcode: Opcode,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = FieldAccessFilter(
     { FieldAccessFilter.Values(definingClass, name, type().toString()) },
     listOf(opcode),
-    location,
+    location
 )
 
 /**
@@ -1601,11 +1601,11 @@ fun fieldAccess(
     name: String? = null,
     type: () -> CharSequence,
     opcode: Opcode,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = FieldAccessFilter(
     { FieldAccessFilter.Values(definingClass().toString(), name, type().toString()) },
     listOf(opcode),
-    location,
+    location
 )
 
 /**
@@ -1790,7 +1790,7 @@ fun newInstance(
 @OverloadResolutionByLambdaReturnType
 fun newInstance(
     type: () -> String,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = NewInstanceFilter(type, location)
 
 /**
@@ -1803,7 +1803,7 @@ fun newInstance(
 @JvmName("newInstanceOfClass")
 fun newInstance(
     type: () -> ClassDef,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = NewInstanceFilter({ type().type }, location)
 
 /**
@@ -1913,7 +1913,7 @@ fun instanceOf(
 @JvmName("instanceOfClass")
 fun instanceOf(
     type: () -> ClassDef,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = InstanceOfFilter({ type().type }, location)
 
 /**
@@ -2019,7 +2019,7 @@ fun checkCast(
 @JvmName("checkCastToClass")
 fun checkCast(
     type: () -> ClassDef,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
 ) = CheckCastFilter({ type().type }, location)
 
 /**

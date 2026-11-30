@@ -164,7 +164,7 @@ internal object ApkSigningBlock {
         }
         val centralDirectory = apk.getByteBuffer(
             sections.zipCentralDirectoryOffset,
-            sections.zipCentralDirectorySizeBytes.toInt(),
+            sections.zipCentralDirectorySizeBytes.toInt()
         )
         val endOfCentralDirectory = sections.zipEndOfCentralDirectory
         val block = ByteBuffer.wrap(build(entries))

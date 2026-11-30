@@ -8,7 +8,6 @@
 
 package app.morphe.patcher
 
-import app.morphe.patcher.dex.BytecodeMode
 import app.morphe.patcher.dex.DexVerifier
 import app.morphe.patcher.dex.NoOpDexVerifier
 import app.morphe.patcher.resource.CpuArchitecture
@@ -32,7 +31,8 @@ import java.util.logging.Logger
  * its version, use the newest fingerprint matching behavior and the oldest version of every other behavior.
  * @param validate If extra validation checks are done. Currently, every [Fingerprint.match] and
  * [Fingerprint.matchOrNull] must match at most one method, the same as using `matchSingle()`.
- * Slow fingerprints and patches are also logged.
+ * Slow fingerprints and patches are also logged, as is an [app.morphe.patcher.patch.AppTarget] of the version
+ * being patched whose `minSdk` does not match the minSdkVersion of the APK.
  * Patches can check [app.morphe.patcher.patch.validate] to do their own validation checks.
  * @param progress Receives how far the patcher got with the work it does besides executing patches.
  * @param obbFiles The OBB files of the bundle the APK was merged from, keyed by their path inside the bundle,
@@ -44,13 +44,12 @@ class PatcherConfig(
     internal val apkFile: File,
     private val temporaryFilesPath: File = File("morphe-temporary-files"),
     internal val keepArchitectures: Set<CpuArchitecture> = emptySet(),
-    internal val useBytecodeMode: BytecodeMode = BytecodeMode.STRIP_FAST,
     internal val verifier: DexVerifier = NoOpDexVerifier,
     private val fileWorkspacePath: File? = null,
     internal val targetPatcherVersion: String? = null,
     internal val validate: Boolean = false,
     internal val progress: PatcherProgress? = null,
-    internal val obbFiles: Map<String, File> = emptyMap(),
+    internal val obbFiles: Map<String, File> = emptyMap()
 ) {
     private val logger = Logger.getLogger(PatcherConfig::class.java.name)
 
@@ -68,11 +67,9 @@ class PatcherConfig(
     internal var resourceMode = ResourceMode.NONE
 
     /**
-     * The mode to use for resource decoding and compiling.
-     *
-     * @see BytecodeMode
+     * Whether bytecode is decoded and compiled, which only bytecode patches need.
      */
-    internal var bytecodeMode = BytecodeMode.NONE
+    internal var bytecodeEnabled = false
 
     /**
      * The behaviors of Morphe Patcher that apply to the patches being applied.

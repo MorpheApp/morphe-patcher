@@ -237,7 +237,7 @@ fun classDefForEach(action: (ClassDef) -> Unit) = currentBytecode.classDefForEac
  */
 fun classDefByStrings(
     literalString: String,
-    comparison: StringComparisonType = StringComparisonType.EQUALS,
+    comparison: StringComparisonType = StringComparisonType.EQUALS
 ): List<ClassDef> = currentBytecode.classDefByStrings(literalString, comparison)
 
 /**
@@ -314,7 +314,7 @@ fun replaceStrings(replacements: Iterable<Pair<StringFilter, String>>): Int =
  */
 fun replaceStrings(
     vararg filters: StringFilter,
-    replacement: (method: Method, index: Int, string: String) -> String?,
+    replacement: (method: Method, index: Int, string: String) -> String?
 ): Int = replaceStrings(filters.asList(), replacement)
 
 /**
@@ -328,7 +328,7 @@ fun replaceStrings(
  */
 fun replaceStrings(
     filters: Iterable<StringFilter>,
-    replacement: (method: Method, index: Int, string: String) -> String?,
+    replacement: (method: Method, index: Int, string: String) -> String?
 ): Int = currentBytecode.patchClasses.replaceConstStrings(filters.toList(), replacement)
 
 //

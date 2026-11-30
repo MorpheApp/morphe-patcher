@@ -14,6 +14,9 @@ import app.morphe.patcher.StagedProgress
 import app.morphe.patcher.apk.ApkUtils
 import app.morphe.patcher.apk.ApkUtils.writeAlignedApk
 import app.morphe.patcher.apk.CompressedDexFiles
+import app.morphe.patcher.apk.DexArchiveWriter
+import app.morphe.patcher.apk.compressedEntry
+import app.morphe.patcher.apk.usesEmbeddedDex
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.logging.measure
 import app.morphe.patcher.patch.PatchException
@@ -45,11 +48,13 @@ import app.morphe.patcher.xml.ResourceXml
 import app.morphe.patcher.xml.XmlElement
 import app.morphe.patcher.util.FileUtils.safelyDelete
 import app.morphe.patcher.util.FileUtils.safelyMoveTo
+import app.morphe.patcher.util.forEachInParallel
 import com.reandroid.apk.ApkModule
 import com.reandroid.apk.ApkModuleRawDecoder
 import com.reandroid.apk.ApkModuleXmlDecoder
 import com.reandroid.apk.ApkModuleXmlEncoder
 import com.reandroid.apk.ApkUtil
+import com.reandroid.apk.xmlencoder.XMLEncodeSource
 import com.reandroid.archive.Archive
 import com.reandroid.archive.ArchiveFile
 import com.reandroid.archive.FileInputSource
@@ -62,9 +67,11 @@ import com.reandroid.arsc.chunk.TableBlock
 import com.reandroid.arsc.coder.xml.XmlCoder
 import com.reandroid.arsc.io.ReadProgress
 import com.reandroid.arsc.value.ResConfig
+import com.reandroid.identifiers.TableIdentifier
 import com.reandroid.xml.XMLFactory
 import java.io.Closeable
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -73,7 +80,6 @@ import java.nio.file.attribute.FileTime
 import java.util.logging.Level
 import java.util.zip.CRC32
 import java.util.logging.Logger
-import com.android.tools.build.apkzlib.zip.ZFile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.measureTime
@@ -154,7 +160,7 @@ internal class ArsclibResourceCoder(
     internal val apkFile: File,
     private val keepArchitectures: Set<CpuArchitecture> = emptySet(),
     private val fullResourceEncode: Boolean = System.getProperty(FULL_RESOURCE_ENCODE_PROPERTY).toBoolean(),
-    private val progress: PatcherProgress? = null,
+    private val progress: PatcherProgress? = null
 ) : ResourceCoder {
     private val logger = Logger.getLogger(ArsclibResourceCoder::class.java.name)
 
@@ -194,7 +200,7 @@ internal class ArsclibResourceCoder(
         val lastModified: FileTime,
         val size: Long,
         val fileKey: Any?,
-        val checksum: Long? = null,
+        val checksum: Long? = null
     )
     internal var fileSnapshotCache: MutableMap<String, FileSnapshot> = mutableMapOf()
 
@@ -447,7 +453,7 @@ internal class ArsclibResourceCoder(
     private val excludedPaths = setOf(
         "AndroidManifest.xml",
         "res/values/public.xml",
-        "res/values/ids.xml",
+        "res/values/ids.xml"
     )
 
     class PackageInfo(
@@ -458,7 +464,10 @@ internal class ArsclibResourceCoder(
         // targetSdkVersion, as old APKs that only carry minSdkVersion do. ARSCLib then loads its
         // latest framework by itself.
         val frameworkVersion: Int?,
-        val signatureBlock: ApkSignatureBlock?
+        val signatureBlock: ApkSignatureBlock?,
+        val usesEmbeddedDex: Boolean,
+        // Null if the manifest declares none or names a preview release by its codename.
+        val minSdkVersion: Int?
     )
 
     /**
@@ -491,7 +500,9 @@ internal class ArsclibResourceCoder(
             manifest.versionCode.toString(),
             // Read before the preferred framework is set, which this would return.
             module.androidFrameworkVersion,
-            module.apkSignatureBlock
+            module.apkSignatureBlock,
+            manifest.usesEmbeddedDex(),
+            manifest.minSdkVersion
         ).also { packageInfoOrNull = it }
     }
 
@@ -542,10 +553,14 @@ internal class ArsclibResourceCoder(
         // The incremental encoder gives the output those same names from public.xml, so encoding into a
         // table that already has them changes nothing.
         if (validateResourceNames && validatedModule !== module) {
-            // Removing the specs of invalid names refreshes the pool. It keeps its order, as in the
-            // incremental encoder, so the refresh does not sort it.
+            // The pool keeps its order, as in the incremental encoder, so the new names go at its end.
             module.tableBlock?.forEach { it.specStringPool.isKeepStringOrder = true }
-            catalogTimings.measure("validateNames") { ApkModuleXmlDecoder(module).validateResourceNames() }
+            catalogTimings.measure("validateNames") {
+                // The decoder would also remove the names nothing refers to anymore, which moves every
+                // name after them and changes the key of nearly every entry in the table. They are left
+                // in place instead, as nothing refers to them.
+                module.tableBlock?.let { tableBlock -> TableIdentifier().apply { load(tableBlock) }.validateSpecNames() }
+            }
             validatedModule = module
         }
     }
@@ -588,7 +603,9 @@ internal class ArsclibResourceCoder(
             packageInfo.packageName,
             packageInfo.versionName,
             packageInfo.versionCode,
-            packageInfo.signatureBlock
+            packageInfo.signatureBlock,
+            usesEmbeddedDex = packageInfo.usesEmbeddedDex,
+            minSdkVersion = packageInfo.minSdkVersion
         )
     }
 
@@ -683,12 +700,12 @@ internal class ArsclibResourceCoder(
 
             StringsXmlSanitizeProcessor(
                 { path, pkg -> getFile(path, pkg) },
-                packageDirectories,
+                packageDirectories
             ).process()
 
             StringsXmlEscapeProcessor(
                 { path, pkg -> getFile(path, pkg) },
-                packageDirectories,
+                packageDirectories
             ).process()
 
             // Build a snapshot of all file metadata after decoding, so we can detect
@@ -901,14 +918,20 @@ internal class ArsclibResourceCoder(
     private fun encodeResources(
         outputDir: File,
         omitEntry: (String) -> Boolean,
-        writeModule: ((ApkModule) -> Unit)?,
+        writeModule: ((ApkModule) -> Unit)?
     ): File {
         val outputApk = outputDir.resolve("resources.apk")
         // Compiling ends where writing the output begins, which the encoders reach on their own.
         val compiling = StagedProgress.of<CompilingStage>(progress, PatcherTask.COMPILING_RESOURCES)
         val write = { module: ApkModule ->
             compiling.finish()
-            if (writeModule != null) writeModule(module) else module.writeAlignedApk(outputApk)
+            if (writeModule != null) {
+                // Sorts the entries itself, once the DEX and other files are added.
+                writeModule(module)
+            } else {
+                module.zipEntryMap.autoSortApkFiles()
+                module.writeAlignedApk(outputApk)
+            }
         }
 
         val timings = PhaseTimings(logger, "compile")
@@ -946,7 +969,7 @@ internal class ArsclibResourceCoder(
             { path, pkg -> getFile(path, pkg, false) },
             packageDirectories,
             originalPackageName,
-            newPackageName,
+            newPackageName
         )
         val changedFiles = modifiedResResources.toList()
 
@@ -988,7 +1011,7 @@ internal class ArsclibResourceCoder(
                     { path -> getFile(path, null, false) },
                     publicIds,
                     modifiedResResources,
-                    heldDeclarations = heldDeclarations(originalPackageName),
+                    heldDeclarations = heldDeclarations(originalPackageName)
                 ).process { done, total -> compiling.report(CompilingStage.GENERATING_IDS, done.toLong(), total.toLong()) }
             }
 
@@ -1038,7 +1061,7 @@ internal class ArsclibResourceCoder(
                 try {
                     return encodeResourcesIncrementally(
                         outputApk, idsToDeclare, originalPackageName, newPackageName, packagesToEncode, omitEntry, write,
-                        compiling, timings,
+                        compiling, timings
                     ).also { timings.log() }
                 } catch (failure: DexFilesFailure) {
                     // Not a failure of encoding the resources, which rebuilding the table would not help.
@@ -1072,7 +1095,7 @@ internal class ArsclibResourceCoder(
                 edits.elements.values.map {
                     ResourceIdProcessor.declaredType(it.tag, it.attributes["type"]) to it.attributes["name"]
                 },
-                emptyList(),
+                emptyList()
             )
         }
         val files = xmlStore.changedResourceFiles().filter { it.packageName == packageName }.map { state ->
@@ -1130,7 +1153,7 @@ internal class ArsclibResourceCoder(
         omitEntry: (String) -> Boolean,
         write: (ApkModule) -> Unit,
         compiling: StagedProgress<CompilingStage>,
-        timings: PhaseTimings,
+        timings: PhaseTimings
     ): File {
         takeInputModule().use { module ->
             val encoder = IncrementalResourceEncoder(
@@ -1145,7 +1168,7 @@ internal class ArsclibResourceCoder(
                 originalNameOf = pathMap::getOriginalName,
                 // A values file that was not decoded never held the resources it leaves out.
                 isAddition = { file -> fileSnapshotCache[pathKey(file)] == null },
-                timings = timings,
+                timings = timings
             )
 
             val scanDuration = measureTime {
@@ -1162,7 +1185,7 @@ internal class ArsclibResourceCoder(
                         onProgress = { done, total -> compiling.report(CompilingStage.ENCODING, done.toLong(), total.toLong()) },
                         heldValues = xmlStore.changedValues(),
                         heldFiles = xmlStore.changedResourceFiles(),
-                        heldManifest = if (manifestDecoded) null else xmlStore.changedManifest(),
+                        heldManifest = if (manifestDecoded) null else xmlStore.changedManifest()
                     )
                 }
                 if (failIncrementalForTest) throw IllegalStateException("The incremental encoder fails for a test")
@@ -1175,14 +1198,13 @@ internal class ArsclibResourceCoder(
                     .filter { it !in encoder.encodedEntries && it != MANIFEST_PATH }
                     .count { module.zipEntryMap.remove(it) != null }
                 val omittedEntries = module.omitEntries(omitEntry)
-                module.zipEntryMap.autoSortApkFiles()
                 droppedEntries to omittedEntries
             }
 
             logger.info(
                 "Reusing ${module.zipEntryMap.listInputSources().size - encoder.encodedEntries.size} " +
                         "unchanged archive entries, rebuilding ${encoder.encodedEntries.size} entries, " +
-                        "dropping $droppedEntries entries, leaving out $omittedEntries replaced entries",
+                        "dropping $droppedEntries entries, leaving out $omittedEntries replaced entries"
             )
 
             val writeDuration = measureTime {
@@ -1203,7 +1225,7 @@ internal class ArsclibResourceCoder(
         packageRenamed: Boolean,
         omitEntry: (String) -> Boolean,
         write: (ApkModule) -> Unit,
-        timings: PhaseTimings,
+        timings: PhaseTimings
     ): File {
         val patchedConfigurations = stashPatchedConfigurations()
 
@@ -1227,7 +1249,7 @@ internal class ArsclibResourceCoder(
 
                     logger.info(
                         "Resource APK inputs: reusing ${reusedEntries - omittedEntries} unchanged archive entries, " +
-                                "rebuilding $rebuiltEntries entries, leaving out $omittedEntries entries the patched APK replaces",
+                                "rebuilding $rebuiltEntries entries, leaving out $omittedEntries entries the patched APK replaces"
                     )
 
                     val writeDuration = measureTime {
@@ -1301,7 +1323,7 @@ internal class ArsclibResourceCoder(
     internal fun reuseUnchangedArchiveEntries(
         originalModule: ApkModule,
         encodedModule: ApkModule,
-        changedEntries: Set<String>,
+        changedEntries: Set<String>
     ): Int {
         val encodedEntries = encodedModule.zipEntryMap
         var reusedEntries = 0
@@ -1469,7 +1491,7 @@ internal class ArsclibResourceCoder(
             attributes.lastModifiedTime(),
             attributes.size(),
             attributes.fileKey(),
-            if (withChecksum) crc32() else null,
+            if (withChecksum) crc32() else null
         )
     }
 
@@ -1585,7 +1607,7 @@ internal class ArsclibResourceCoder(
         resourceMode: ResourceMode,
         omitEntry: (String) -> Boolean,
         dexFiles: CompressedDexFiles,
-        timings: PhaseTimings,
+        timings: PhaseTimings
     ) {
         try {
             if (resourceMode == ResourceMode.FULL) {
@@ -1628,7 +1650,7 @@ internal class ArsclibResourceCoder(
         resourceMode: ResourceMode,
         omitEntry: (String) -> Boolean,
         dexFiles: CompressedDexFiles,
-        timings: PhaseTimings,
+        timings: PhaseTimings
     ) {
         val zipEntryMap = module.zipEntryMap
         val uncompressedFiles = module.uncompressedFiles
@@ -1669,9 +1691,15 @@ internal class ArsclibResourceCoder(
                     addAsCompressed(FileInputSource(file, name).apply { method = Archive.STORED })
                 }
                 if (compressed.isNotEmpty()) {
-                    val archive = compressIntoArchive(otherFilesArchive) { zFile ->
-                        compressed.forEach { (name, file) -> file.inputStream().use { zFile.add(name, it) } }
-                    }.also(archives::add)
+                    // On all cores, as the DEX files are compressed, rather than one after another by apkzlib.
+                    // The entries are written in the order they are done in, which the patched APK sorts.
+                    otherFilesArchive.absoluteFile.parentFile?.mkdirs()
+                    DexArchiveWriter(otherFilesArchive).use { writer ->
+                        compressed.sortedByDescending { (_, file) -> file.length() }.forEachInParallel { (name, file) ->
+                            writer.add(FileInputStream(file).use { stream -> compressedEntry(name, stream) })
+                        }
+                    }
+                    val archive = ArchiveFile(otherFilesArchive).also(archives::add)
                     archive.createZipEntryMap().listInputSources().forEach(::addAsCompressed)
                 }
                 timings.count("otherFileCount", filesByName.size.toLong())
@@ -1693,6 +1721,14 @@ internal class ArsclibResourceCoder(
             // The signature block of the input APK no longer matches, and signing replaces it anyway.
             module.apkSignatureBlock = null
             timings.measure("sort") { zipEntryMap.autoSortApkFiles() }
+            // ARSCLib encodes the XML files it was given as text while it writes them, one after another.
+            // They are encoded on all cores first. The resource table no longer changes, and encoding a file
+            // only reads it.
+            timings.measure("encodeXml") {
+                val xmlSources = zipEntryMap.listInputSources().filterIsInstance<XMLEncodeSource>()
+                timings.count("encodeXmlCount", xmlSources.size.toLong())
+                xmlSources.forEachInParallel { source -> source.length }
+            }
             timings.measure("write") {
                 progress.runTask(PatcherTask.WRITING_APK, zipEntryMap.size().toLong()) { task ->
                     module.writeAlignedApk(outputApk, task)
@@ -1704,18 +1740,6 @@ internal class ArsclibResourceCoder(
         }
     }
 
-    /**
-     * Writes an archive with [ApkUtils.zFileOptions], as [ApkUtils.applyTo] writes the patched APK, and
-     * opens it to copy its entries.
-     */
-    private fun compressIntoArchive(file: File, add: (ZFile) -> Unit): ArchiveFile {
-        file.absoluteFile.parentFile?.mkdirs()
-        // Opening an existing file would add to what an earlier run left there.
-        file.delete()
-        ZFile.openReadWrite(file, ApkUtils.zFileOptions).use(add)
-        return ArchiveFile(file)
-    }
-
     override fun getUncompressedFiles(resourceMode: ResourceMode): Set<String> {
         val uncompressedJsonFile = workingDir.resolve("uncompressed-files.json")
         if (!uncompressedJsonFile.exists()) return uncompressedOverrides.toSet()
@@ -1725,7 +1749,7 @@ internal class ArsclibResourceCoder(
         return UncompressedFiles(
             uncompressedJsonFile.readText(Charsets.UTF_8),
             pathMap,
-            uncompressedOverrides.toSet(),
+            uncompressedOverrides.toSet()
         )
     }
 
@@ -1782,7 +1806,7 @@ internal class ArsclibResourceCoder(
     override fun getFile(
         path: String,
         packageName: String?,
-        copy: Boolean,
+        copy: Boolean
     ): File {
         val aliasedPath = pathMap.getAlias(path) ?: path
         val decodesOnRequest = onRequestDecoder != null || rawEntriesOnRequest != null
@@ -1825,7 +1849,7 @@ internal class ArsclibResourceCoder(
                             // Unsigned: ids are 0x7fxxxxxx for the app, so this is a plain Long.
                             ids.putIfAbsent(
                                 "${typeBlock.typeName}/${entry.name}",
-                                entry.resourceId.toLong() and 0xffffffffL,
+                                entry.resourceId.toLong() and 0xffffffffL
                             )
                         }
                     }

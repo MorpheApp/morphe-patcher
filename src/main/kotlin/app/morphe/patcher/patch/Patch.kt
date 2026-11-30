@@ -72,7 +72,7 @@ open class Patch internal constructor(
     // an overload that fills these in as null.
     val availability: AvailabilityResolver? = null,
     val category: String? = null,
-    internal val extensionStreamProviders: List<Supplier<out Iterable<Supplier<InputStream>>>> = emptyList(),
+    internal val extensionStreamProviders: List<Supplier<out Iterable<Supplier<InputStream>>>> = emptyList()
 ) {
 
     @Deprecated("Use constructor with Compatibility object", level = DeprecationLevel.HIDDEN)
@@ -84,7 +84,7 @@ open class Patch internal constructor(
         compatiblePackages: Set<Pair<String, Set<String>?>>,
         options: Set<Option<*>>,
         executeBlock: (PatchContext) -> Unit,
-        finalizeBlock: ((PatchContext) -> Unit)?,
+        finalizeBlock: ((PatchContext) -> Unit)?
     ) : this(
         name = name,
         description = description,
@@ -230,7 +230,7 @@ internal val Patch.decodesOnFirstUse
 
 internal fun Patch.anyRecursively(
     visited: MutableSet<Patch> = mutableSetOf(),
-    predicate: (Patch) -> Boolean,
+    predicate: (Patch) -> Boolean
 ): Boolean {
     if (this in visited) return false
 
@@ -243,7 +243,7 @@ internal fun Patch.anyRecursively(
 
 internal fun Iterable<Patch>.forEachRecursively(
     visited: MutableSet<Patch> = mutableSetOf(),
-    action: (Patch) -> Unit,
+    action: (Patch) -> Unit
 ): Unit = forEach {
     if (it in visited) return@forEach
 
@@ -287,7 +287,7 @@ class BytecodePatch internal constructor(
     executeBlock: (BytecodePatchContext) -> Unit,
     finalizeBlock: ((BytecodePatchContext) -> Unit)?,
     availability: AvailabilityResolver? = null,
-    category: String? = null,
+    category: String? = null
 ) : Patch(
     name,
     description,
@@ -299,7 +299,7 @@ class BytecodePatch internal constructor(
     finalizeBlock?.forAnyContext(),
     availability,
     category,
-    extensionStreamProviders,
+    extensionStreamProviders
 ) {
 
     @Deprecated("Use constructor with extensionInputStreams parameter", level = DeprecationLevel.HIDDEN)
@@ -312,7 +312,7 @@ class BytecodePatch internal constructor(
         options: Set<Option<*>>,
         extensionInputStream: Supplier<InputStream>?,
         executeBlock: (BytecodePatchContext) -> Unit,
-        finalizeBlock: ((BytecodePatchContext) -> Unit)?,
+        finalizeBlock: ((BytecodePatchContext) -> Unit)?
     ) : this(
         name = name,
         description = description,
@@ -335,7 +335,7 @@ class BytecodePatch internal constructor(
         options: Set<Option<*>>,
         extensionInputStream: Supplier<InputStream>?,
         executeBlock: (BytecodePatchContext) -> Unit,
-        finalizeBlock: ((BytecodePatchContext) -> Unit)?,
+        finalizeBlock: ((BytecodePatchContext) -> Unit)?
     ) : this(
         name = name,
         description = description,
@@ -391,7 +391,7 @@ class RawResourcePatch internal constructor(
     executeBlock: (ResourcePatchContext) -> Unit,
     finalizeBlock: ((ResourcePatchContext) -> Unit)?,
     availability: AvailabilityResolver? = null,
-    category: String? = null,
+    category: String? = null
 ) : Patch(
     name,
     description,
@@ -402,7 +402,7 @@ class RawResourcePatch internal constructor(
     executeBlock.forAnyContext(),
     finalizeBlock?.forAnyContext(),
     availability,
-    category,
+    category
 ) {
 
     @Deprecated("Use constructor with Compatibility object", level = DeprecationLevel.HIDDEN)
@@ -414,7 +414,7 @@ class RawResourcePatch internal constructor(
         dependencies: Set<Patch>,
         options: Set<Option<*>>,
         executeBlock: (ResourcePatchContext) -> Unit,
-        finalizeBlock: ((ResourcePatchContext) -> Unit)?,
+        finalizeBlock: ((ResourcePatchContext) -> Unit)?
     ) : this(
         name = name,
         description = description,
@@ -462,7 +462,7 @@ class ResourcePatch internal constructor(
     executeBlock: (ResourcePatchContext) -> Unit,
     finalizeBlock: ((ResourcePatchContext) -> Unit)?,
     availability: AvailabilityResolver? = null,
-    category: String? = null,
+    category: String? = null
 ) : Patch(
     name,
     description,
@@ -473,7 +473,7 @@ class ResourcePatch internal constructor(
     executeBlock.forAnyContext(),
     finalizeBlock?.forAnyContext(),
     availability,
-    category,
+    category
 ) {
 
     @Deprecated("Use constructor with Compatibility object", level = DeprecationLevel.HIDDEN)
@@ -485,7 +485,7 @@ class ResourcePatch internal constructor(
         dependencies: Set<Patch>,
         options: Set<Option<*>>,
         executeBlock: (ResourcePatchContext) -> Unit,
-        finalizeBlock: ((ResourcePatchContext) -> Unit)?,
+        finalizeBlock: ((ResourcePatchContext) -> Unit)?
     ) : this(
         name = name,
         description = description,
@@ -530,7 +530,7 @@ internal object NoExecuteBlock : (Any?) -> Unit {
 sealed class PatchBuilder<C : PatchContext>(
     protected val name: String?,
     protected val description: String?,
-    protected val default: Boolean,
+    protected val default: Boolean
 ) {
     protected var compatibility: MutableList<Compatibility>? = null
     protected var dependencies = mutableSetOf<Patch>()
@@ -768,7 +768,7 @@ private fun <B : PatchBuilder<*>> B.buildPatch(block: B.() -> Unit = {}) = apply
 class BytecodePatchBuilder internal constructor(
     name: String?,
     description: String?,
-    default: Boolean,
+    default: Boolean
 ) : PatchBuilder<BytecodePatchContext>(name, description, default) {
     @Suppress("OVERRIDE_DEPRECATION")
     override fun execute(block: BytecodePatchContext.() -> Unit) {
@@ -839,7 +839,7 @@ class BytecodePatchBuilder internal constructor(
         executeBlock = executeBlock,
         finalizeBlock = finalizeBlock,
         availability = availability,
-        category = category,
+        category = category
     )
 }
 
@@ -856,13 +856,13 @@ class BytecodePatchBuilder internal constructor(
  */
 @Deprecated(
     "Use patch(), which can use both bytecode and resources.",
-    ReplaceWith("patch(name, description, default, block)", "app.morphe.patcher.patch.patch"),
+    ReplaceWith("patch(name, description, default, block)", "app.morphe.patcher.patch.patch")
 )
 fun bytecodePatch(
     name: String? = null,
     description: String? = null,
     default: Boolean = true,
-    block: BytecodePatchBuilder.() -> Unit = {},
+    block: BytecodePatchBuilder.() -> Unit = {}
 ) = BytecodePatchBuilder(name, description, default).buildPatch(block) as BytecodePatch
 
 /**
@@ -879,7 +879,7 @@ fun bytecodePatch(
 class RawResourcePatchBuilder internal constructor(
     name: String?,
     description: String?,
-    default: Boolean = true,
+    default: Boolean = true
 ) : PatchBuilder<ResourcePatchContext>(name, description, default) {
     @Suppress("OVERRIDE_DEPRECATION")
     override fun execute(block: ResourcePatchContext.() -> Unit) {
@@ -900,7 +900,7 @@ class RawResourcePatchBuilder internal constructor(
         executeBlock,
         finalizeBlock,
         availability,
-        category,
+        category
     )
 }
 
@@ -917,13 +917,13 @@ class RawResourcePatchBuilder internal constructor(
  */
 @Deprecated(
     "Use patch(), which can use both bytecode and resources.",
-    ReplaceWith("patch(name, description, default, block)", "app.morphe.patcher.patch.patch"),
+    ReplaceWith("patch(name, description, default, block)", "app.morphe.patcher.patch.patch")
 )
 fun rawResourcePatch(
     name: String? = null,
     description: String? = null,
     default: Boolean = true,
-    block: RawResourcePatchBuilder.() -> Unit = {},
+    block: RawResourcePatchBuilder.() -> Unit = {}
 ) = RawResourcePatchBuilder(name, description, default).buildPatch(block) as RawResourcePatch
 
 /**
@@ -940,7 +940,7 @@ fun rawResourcePatch(
 class ResourcePatchBuilder internal constructor(
     name: String?,
     description: String?,
-    default: Boolean = true,
+    default: Boolean = true
 ) : PatchBuilder<ResourcePatchContext>(name, description, default) {
     @Suppress("OVERRIDE_DEPRECATION")
     override fun execute(block: ResourcePatchContext.() -> Unit) {
@@ -961,7 +961,7 @@ class ResourcePatchBuilder internal constructor(
         executeBlock,
         finalizeBlock,
         availability,
-        category,
+        category
     )
 }
 
@@ -978,13 +978,13 @@ class ResourcePatchBuilder internal constructor(
  */
 @Deprecated(
     "Use patch(), which can use both bytecode and resources.",
-    ReplaceWith("patch(name, description, default, block)", "app.morphe.patcher.patch.patch"),
+    ReplaceWith("patch(name, description, default, block)", "app.morphe.patcher.patch.patch")
 )
 fun resourcePatch(
     name: String? = null,
     description: String? = null,
     default: Boolean = true,
-    block: ResourcePatchBuilder.() -> Unit = {},
+    block: ResourcePatchBuilder.() -> Unit = {}
 ) = ResourcePatchBuilder(name, description, default).buildPatch(block) as ResourcePatch
 
 /**
@@ -1019,7 +1019,7 @@ private class ContextFreeBlock(val block: () -> Unit) : (PatchContext) -> Unit {
 class PatchDefinition internal constructor(
     name: String?,
     description: String?,
-    default: Boolean,
+    default: Boolean
 ) : PatchBuilder<PatchContext>(name, description, default) {
     /**
      * Set the execution block of the patch.
@@ -1091,7 +1091,7 @@ class PatchDefinition internal constructor(
         finalizeBlock?.forAnyContext(),
         availability,
         category,
-        buildExtensionStreamProviders(),
+        buildExtensionStreamProviders()
     )
 }
 
@@ -1126,7 +1126,7 @@ fun patch(
     name: String? = null,
     description: String? = null,
     default: Boolean = true,
-    block: PatchDefinition.() -> Unit = {},
+    block: PatchDefinition.() -> Unit = {}
 ): Patch = PatchDefinition(name, description, default).buildPatch(block)
 
 /**
@@ -1158,7 +1158,7 @@ class PatchResult internal constructor(val patch: Patch, val exception: PatchExc
  */
 @Suppress("JavaDefaultMethodsNotOverriddenByDelegation")
 sealed class PatchLoader(
-    val byPatchesFile: Map<File, Set<Patch>>,
+    val byPatchesFile: Map<File, Set<Patch>>
 ) : Set<Patch> by byPatchesFile.values.flatten().toSet() {
     /**
      * @param patchesFiles A set of JAR or DEX files to load the patches from.
@@ -1168,7 +1168,7 @@ sealed class PatchLoader(
     constructor(
         patchesFiles: Set<File>,
         getBinaryClassNames: (patchesFile: File) -> List<String>,
-        classLoader: ClassLoader,
+        classLoader: ClassLoader
     ) : this(classLoader.loadPatches(patchesFiles.associateWith { getBinaryClassNames(it).toSet() }))
 
     /**
@@ -1181,11 +1181,8 @@ sealed class PatchLoader(
     class Jar(patchesFiles: Set<File>) :
         PatchLoader(
             patchesFiles,
-            { file ->
-                JarFile(file).entries().toList().filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/versions/") }
-                    .map { it.name.substringBeforeLast('.').replace('/', '.') }
-            },
-            URLClassLoader(patchesFiles.map { it.toURI().toURL() }.toTypedArray()),
+            ::classFileNames,
+            URLClassLoader(patchesFiles.map { it.toURI().toURL() }.toTypedArray())
         )
 
     /**
@@ -1201,26 +1198,29 @@ sealed class PatchLoader(
         PatchLoader(
             patchesFiles,
             { patchBundle ->
-                val tempDir = Files.createTempDirectory("morphe-extracted-patches").toFile()
-                try {
-                    DexReadWrite.readMultidexFileFromZip(patchBundle, tempDir).use { readResult ->
-                        readResult.dexFile.classes
-                            .map { classDef ->
-                                classDef.type.substring(1, classDef.length - 1)
-                            }
+                // A bundle ships its classes as class files too, which name them without reading the DEX
+                classFileNames(patchBundle).ifEmpty {
+                    val tempDir = Files.createTempDirectory("morphe-extracted-patches").toFile()
+                    try {
+                        DexReadWrite.readMultidexFileFromZip(patchBundle, tempDir).use { readResult ->
+                            readResult.dexFile.classes
+                                .map { classDef ->
+                                    classDef.type.substring(1, classDef.length - 1)
+                                }
+                        }
+                    } finally {
+                        // The extracted DEX only serves to list class names, and the class loader
+                        // reads the bundle itself, so nothing needs it once the mappings are closed
+                        tempDir.deleteRecursively()
                     }
-                } finally {
-                    // The extracted DEX only serves to list class names, and the class loader
-                    // reads the bundle itself, so nothing needs it once the mappings are closed
-                    tempDir.deleteRecursively()
                 }
             },
             DexClassLoader(
                 patchesFiles.joinToString(File.pathSeparator) { it.absolutePath },
                 optimizedDexDirectory?.absolutePath,
                 null,
-                this::class.java.classLoader,
-            ),
+                this::class.java.classLoader
+            )
         )
 
     // Companion object required for unit tests.
@@ -1239,6 +1239,17 @@ sealed class PatchLoader(
         private const val MAX_NAMED_CLASSES = 10
 
         val Class<*>.isPatch get() = Patch::class.java.isAssignableFrom(this)
+
+        /**
+         * The binary names of the classes [patchesFile] holds as class files. Classes under
+         * META-INF/versions/ are never loaded, so they are left out.
+         */
+        private fun classFileNames(patchesFile: File): List<String> = JarFile(patchesFile).use { jar ->
+            jar.entries().asSequence()
+                .filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/versions/") }
+                .map { it.name.substringBeforeLast('.').replace('/', '.') }
+                .toList()
+        }
 
         /**
          * Public static fields that are patches.
@@ -1297,6 +1308,9 @@ sealed class PatchLoader(
                         // Can happen under certain conditions, like loading classes with no base version.
                         // Should be caught by filtering out classes under META-INF, but check again here
                         // just in case.
+                        null
+                    } catch (e: ClassNotFoundException) {
+                        // The DEX of the bundle can lack a class listed among its class files
                         null
                     }
                 }.flatMap { patchClass ->

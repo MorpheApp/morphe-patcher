@@ -31,14 +31,14 @@ internal object ResourceIdProcessorTest {
                         <string name="greeting">Hello</string>
                     </resources>
                 """.trimIndent(),
-            ),
+            )
         )
 
         publicXmlManager.use { publicXmlManager ->
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
@@ -61,14 +61,14 @@ internal object ResourceIdProcessorTest {
                         </array>
                     </resources>
                 """.trimIndent(),
-            ),
+            )
         )
 
         publicXmlManager.use { publicXmlManager ->
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
@@ -91,7 +91,7 @@ internal object ResourceIdProcessorTest {
                         <Button android:id="@+id/my_button"/>
                     </LinearLayout>
                 """.trimIndent(),
-            ),
+            )
         )
 
         val layoutFile = resDir.resolve("res/layout/activity_main.xml")
@@ -101,7 +101,7 @@ internal object ResourceIdProcessorTest {
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
@@ -111,7 +111,7 @@ internal object ResourceIdProcessorTest {
             assertContains(layoutResult, "@id/my_button")
             assertFalse(
                 layoutResult.contains("@+id/my_button"),
-                "Expected @+id to be converted to @id",
+                "Expected @+id to be converted to @id"
             )
 
             // The ids.xml should have a new <id> entry
@@ -130,21 +130,21 @@ internal object ResourceIdProcessorTest {
         val drawableFile = drawableDir.resolve("ic_launcher.xml")
         drawableFile.writeText(
             """<?xml version="1.0" encoding="UTF-8"?><vector/>""",
-            Charsets.UTF_8,
+            Charsets.UTF_8
         )
 
         publicXmlManager.use { publicXmlManager ->
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = setOf(drawableFile),
+                modifiedResResources = setOf(drawableFile)
             )
 
             processor.process()
 
             assertTrue(
                 publicXmlManager.idExists("drawable", "ic_launcher"),
-                "Expected public ID for drawable/ic_launcher",
+                "Expected public ID for drawable/ic_launcher"
             )
         }
     }
@@ -153,7 +153,7 @@ internal object ResourceIdProcessorTest {
     fun `process does not duplicate existing public IDs`() {
         val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
             publicXmlEntries = listOf(
-                Triple("string", "existing_name", "0x1"),
+                Triple("string", "existing_name", "0x1")
             ),
             valuesXml = mapOf(
                 "strings.xml" to """<?xml version="1.0" encoding="UTF-8"?>
@@ -161,14 +161,14 @@ internal object ResourceIdProcessorTest {
                         <string name="existing_name">Already here</string>
                     </resources>
                 """.trimIndent(),
-            ),
+            )
         )
 
         publicXmlManager.use { publicXmlManager ->
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
@@ -192,25 +192,25 @@ internal object ResourceIdProcessorTest {
                         <item type="dimen" name="morphed_zero_padding">0.0dip</item>
                     </resources>
                 """.trimIndent(),
-            ),
+            )
         )
 
         publicXmlManager.use { publicXmlManager ->
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
 
             assertTrue(
                 publicXmlManager.idExists("dimen", "morphed_zero_padding"),
-                "Expected public ID for dimen/morphed_zero_padding but it was not created",
+                "Expected public ID for dimen/morphed_zero_padding but it was not created"
             )
             assertFalse(
                 publicXmlManager.idExists("item", "morphed_zero_padding"),
-                "Resource should NOT be registered under type 'item'",
+                "Resource should NOT be registered under type 'item'"
             )
         }
     }
@@ -224,25 +224,25 @@ internal object ResourceIdProcessorTest {
                         <item type="bool" name="is_feature_enabled">true</item>
                     </resources>
                 """.trimIndent(),
-            ),
+            )
         )
 
         publicXmlManager.use { publicXmlManager ->
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
 
             assertTrue(
                 publicXmlManager.idExists("bool", "is_feature_enabled"),
-                "Expected public ID for bool/is_feature_enabled",
+                "Expected public ID for bool/is_feature_enabled"
             )
             assertFalse(
                 publicXmlManager.idExists("item", "is_feature_enabled"),
-                "Resource should NOT be registered under type 'item'",
+                "Resource should NOT be registered under type 'item'"
             )
         }
     }
@@ -258,33 +258,33 @@ internal object ResourceIdProcessorTest {
                         <item type="dimen" name="another_item_dimen">8dp</item>
                     </resources>
                 """.trimIndent(),
-            ),
+            )
         )
 
         publicXmlManager.use { publicXmlManager ->
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
 
             assertTrue(
                 publicXmlManager.idExists("dimen", "regular_dimen"),
-                "Expected public ID for dimen/regular_dimen",
+                "Expected public ID for dimen/regular_dimen"
             )
             assertTrue(
                 publicXmlManager.idExists("dimen", "item_dimen"),
-                "Expected public ID for dimen/item_dimen",
+                "Expected public ID for dimen/item_dimen"
             )
             assertTrue(
                 publicXmlManager.idExists("dimen", "another_item_dimen"),
-                "Expected public ID for dimen/another_item_dimen",
+                "Expected public ID for dimen/another_item_dimen"
             )
             assertFalse(
                 publicXmlManager.idExists("item", "item_dimen"),
-                "Resource should NOT be registered under type 'item'",
+                "Resource should NOT be registered under type 'item'"
             )
         }
     }
@@ -293,22 +293,22 @@ internal object ResourceIdProcessorTest {
     fun `process handles values XML with non-ASCII resource names`() {
         val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
             valuesXml = mapOf(
-                "strings.xml" to "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<resources><string name=\"grüße\">Hello</string></resources>",
-            ),
+                "strings.xml" to "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<resources><string name=\"grüße\">Hello</string></resources>"
+            )
         )
 
         publicXmlManager.use { publicXmlManager ->
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
 
             assertTrue(
                 publicXmlManager.idExists("string", "grüße"),
-                "Expected public ID for non-ASCII resource name",
+                "Expected public ID for non-ASCII resource name"
             )
         }
     }
@@ -321,14 +321,14 @@ internal object ResourceIdProcessorTest {
             </resources>
         """.trimIndent()
         val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
-            valuesXml = mapOf("strings.xml" to stringsXml),
+            valuesXml = mapOf("strings.xml" to stringsXml)
         )
 
         publicXmlManager.use { publicXmlManager ->
             ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             ).process()
 
             assertTrue(publicXmlManager.idExists("string", "alert"))
@@ -346,14 +346,14 @@ internal object ResourceIdProcessorTest {
                         <Button android:id="&#64;+id/my_button"/>
                     </LinearLayout>
                 """.trimIndent(),
-            ),
+            )
         )
 
         publicXmlManager.use { publicXmlManager ->
             ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             ).process()
         }
 
@@ -372,7 +372,7 @@ internal object ResourceIdProcessorTest {
                         android:background="?myThemeColor">
                     </LinearLayout>
                 """.trimIndent(),
-            ),
+            )
         )
 
         val layoutFile = resDir.resolve("res/layout/activity_main.xml")
@@ -381,7 +381,7 @@ internal object ResourceIdProcessorTest {
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
@@ -390,7 +390,7 @@ internal object ResourceIdProcessorTest {
             assertContains(layoutResult, "?attr/myThemeColor")
             assertFalse(
                 Regex("""\?myThemeColor(?![a-zA-Z0-9_])""").containsMatchIn(layoutResult),
-                "Expected shorthand ?myThemeColor to be expanded to ?attr/myThemeColor",
+                "Expected shorthand ?myThemeColor to be expanded to ?attr/myThemeColor"
             )
         }
     }
@@ -404,7 +404,7 @@ internal object ResourceIdProcessorTest {
                         android:background="?android:windowBackground">
                     </LinearLayout>
                 """.trimIndent(),
-            ),
+            )
         )
 
         val layoutFile = resDir.resolve("res/layout/activity_main.xml")
@@ -413,7 +413,7 @@ internal object ResourceIdProcessorTest {
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
@@ -422,7 +422,7 @@ internal object ResourceIdProcessorTest {
             assertContains(layoutResult, "?android:attr/windowBackground")
             assertFalse(
                 layoutResult.contains("?android:windowBackground"),
-                "Expected shorthand ?android:windowBackground to be expanded to ?android:attr/windowBackground",
+                "Expected shorthand ?android:windowBackground to be expanded to ?android:attr/windowBackground"
             )
         }
     }
@@ -437,7 +437,7 @@ internal object ResourceIdProcessorTest {
                         android:textColor="?android:attr/textColorPrimary">
                     </LinearLayout>
                 """.trimIndent(),
-            ),
+            )
         )
 
         val layoutFile = resDir.resolve("res/layout/activity_main.xml")
@@ -446,7 +446,7 @@ internal object ResourceIdProcessorTest {
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
@@ -457,11 +457,11 @@ internal object ResourceIdProcessorTest {
             // Ensure no double-expansion like ?attr/attr/myThemeColor
             assertFalse(
                 layoutResult.contains("?attr/attr/"),
-                "Should not double-expand already expanded theme attribute references",
+                "Should not double-expand already expanded theme attribute references"
             )
             assertFalse(
                 layoutResult.contains("?android:attr/attr/"),
-                "Should not double-expand already expanded theme attribute references",
+                "Should not double-expand already expanded theme attribute references"
             )
         }
     }
@@ -478,7 +478,7 @@ internal object ResourceIdProcessorTest {
                             android:background="?colorAccent"/>
                     </LinearLayout>
                 """.trimIndent(),
-            ),
+            )
         )
 
         val layoutFile = resDir.resolve("res/layout/activity_main.xml")
@@ -487,7 +487,7 @@ internal object ResourceIdProcessorTest {
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
@@ -510,7 +510,7 @@ internal object ResourceIdProcessorTest {
                             android:background="?selectableItemBackground"/>
                     </LinearLayout>
                 """.trimIndent(),
-            ),
+            )
         )
 
         val layoutFile = resDir.resolve("res/layout/activity_main.xml")
@@ -519,7 +519,7 @@ internal object ResourceIdProcessorTest {
             val processor = ResourceIdProcessor(
                 get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
                 publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles,
+                modifiedResResources = createdResourceFiles
             )
 
             processor.process()
@@ -539,7 +539,7 @@ internal object ResourceIdProcessorTest {
             val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
                 publicXmlEntries = listOf(
                     Triple("drawable", "existing", "0x7f080000"),
-                    Triple("string", "existing", "0x7f130000"),
+                    Triple("string", "existing", "0x7f130000")
                 ),
                 valuesXml = mapOf(
                     "strings.xml" to """<?xml version="1.0" encoding="UTF-8"?>
@@ -557,7 +557,7 @@ internal object ResourceIdProcessorTest {
                             <View android:id="@+id/a_view"/>
                         </LinearLayout>
                     """.trimIndent(),
-                ),
+                )
             )
             val modified = createdResourceFiles.toMutableList()
             resDir.resolve("res/values-v21/strings.xml").apply {
@@ -566,7 +566,7 @@ internal object ResourceIdProcessorTest {
                     """<?xml version="1.0" encoding="UTF-8"?>
                         <resources><string name="a_string">A</string></resources>
                     """.trimIndent(),
-                    Charsets.UTF_8,
+                    Charsets.UTF_8
                 )
                 modified += this
             }
@@ -587,7 +587,7 @@ internal object ResourceIdProcessorTest {
                         .toCollection(LinkedHashSet()),
                     listFiles = { directory ->
                         directory.listFiles()?.sortedArray()?.apply { if (reverseListings) reverse() }
-                    },
+                    }
                 ).process()
                 manager.getDefinedIds()
             }
@@ -609,13 +609,13 @@ internal object ResourceIdProcessorTest {
     private data class TestEnvironment(
         val publicXmlManager: PublicXmlManager,
         val resDir: File,
-        val createdResourceFiles: Set<File>,
+        val createdResourceFiles: Set<File>
     )
 
     private fun setupEnvironment(
         publicXmlEntries: List<Triple<String, String, String>> = emptyList(),
         valuesXml: Map<String, String> = emptyMap(),
-        layoutXml: Map<String, String> = emptyMap(),
+        layoutXml: Map<String, String> = emptyMap()
     ): TestEnvironment {
         val baseDir = tempDir.resolve("env_${System.nanoTime()}")
         val resDir = baseDir.resolve("res")
@@ -631,7 +631,7 @@ internal object ResourceIdProcessorTest {
         val publicXml = valuesDir.resolve("public.xml")
         publicXml.writeText(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<resources package=\"com.example.app\" id=\"0x7f\">\n$publicEntries\n</resources>",
-            Charsets.UTF_8,
+            Charsets.UTF_8
         )
 
         // Create values XML files
@@ -649,7 +649,7 @@ internal object ResourceIdProcessorTest {
         if (!valuesDir.resolve("ids.xml").exists()) {
             valuesDir.resolve("ids.xml").writeText(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<resources></resources>",
-                Charsets.UTF_8,
+                Charsets.UTF_8
             )
         }
 
@@ -669,7 +669,7 @@ internal object ResourceIdProcessorTest {
             // The get lambda receives paths like "res" or "res/values/ids.xml",
             // so resolve them relative to baseDir.
             resDir = baseDir,
-            createdResourceFiles = createdResourceFiles,
+            createdResourceFiles = createdResourceFiles
         )
     }
 }

@@ -63,7 +63,7 @@ internal object FingerprintTest {
         val fingerprint = Fingerprint(
             definingClass = "Lcom/test/TestClass;",
             isStatic = false,
-            strings = listOf(string("test")),
+            strings = listOf(string("test"))
         )
 
         assertEquals(false, fingerprint.isStatic)
@@ -193,9 +193,9 @@ internal object FingerprintTest {
                 fieldAccess,
                 string,
                 literal,
-                anyInstruction(nestedString),
+                anyInstruction(nestedString)
             ),
-            strings = listOf(stringFilter),
+            strings = listOf(stringFilter)
         )
 
         fun assertValues(expected: String, expectedType: String) {
@@ -225,7 +225,7 @@ internal object FingerprintTest {
         val filter = string(string = { value })
         val fingerprint = Fingerprint(
             classFingerprint = Fingerprint(filters = listOf(filter)),
-            name = "testMethod",
+            name = "testMethod"
         )
 
         assertEquals("first", filter.stringValue)
@@ -273,7 +273,7 @@ internal object FingerprintTest {
             Fingerprint(returnType = { "Lcom/test/A;" }, parameters = listOf("I", "I")),
             Fingerprint(classFingerprint = classFingerprint, parameters = { listOf("Lcom/test/A;") }),
             Fingerprint(returnType = { "Lcom/test/A;" }, strings = listOf("a")),
-            Fingerprint(returnType = { "Lcom/test/A;" }, strings = listOf(string("a"))),
+            Fingerprint(returnType = { "Lcom/test/A;" }, strings = listOf(string("a")))
         )
 
         assertEquals("Lcom/test/A;", fingerprints[0].definingClass)
@@ -292,7 +292,7 @@ internal object FingerprintTest {
         val classFingerprint = Fingerprint(name = "toString")
         val fingerprint = Fingerprint(
             returnType = { "Lcom/test/A;" },
-            parameters = { listOf("I", "I") },
+            parameters = { listOf("I", "I") }
         )
         assertEquals("Lcom/test/A;", fingerprint.returnType)
         assertEquals(listOf("I", "I"), fingerprint.parameters)
@@ -307,7 +307,7 @@ internal object FingerprintTest {
             parameters = { listOf("I") },
             filters = listOf(string("a")),
             strings = listOf("b"),
-            custom = { _, _ -> true },
+            custom = { _, _ -> true }
         )
         assertEquals("Lcom/test/A;", all.definingClass)
         assertEquals("Lcom/test/B;", all.superclass)
@@ -320,7 +320,7 @@ internal object FingerprintTest {
             classFingerprint = classFingerprint,
             superclass = { "Lcom/test/B;" },
             parameters = { listOf("I") },
-            strings = listOf(string("b")),
+            strings = listOf(string("b"))
         )
         assertEquals(classFingerprint, withClassFingerprint.classFingerprint)
         assertEquals("Lcom/test/B;", withClassFingerprint.superclass)
@@ -330,7 +330,7 @@ internal object FingerprintTest {
         val interfacesAndReturnType = Fingerprint(
             interfaces = { listOf("Lcom/test/C;") },
             returnType = { "V" },
-            isStatic = true,
+            isStatic = true
         )
         assertEquals(listOf("Lcom/test/C;"), interfacesAndReturnType.interfaces)
         assertEquals("V", interfacesAndReturnType.returnType)
@@ -345,7 +345,7 @@ internal object FingerprintTest {
             returnType = {
                 evaluations++
                 "Lcom/test/$value;"
-            },
+            }
         )
 
         assertEquals(0, evaluations)
@@ -389,7 +389,7 @@ internal object FingerprintTest {
         val fingerprint = Fingerprint(
             name = "testMethod",
             returnType = { error("Must not be evaluated") },
-            parameters = listOf("I"),
+            parameters = listOf("I")
         )
 
         assertEquals("Fingerprint(name=testMethod, returnType=lambda, parameters=[I])", fingerprint.toString())
@@ -423,7 +423,7 @@ internal object FingerprintTest {
         assertEquals(listOf("test1", "test2"), fingerprint.strings)
         assertEquals(
             listOf(StringComparisonType.EQUALS, StringComparisonType.EQUALS),
-            fingerprint.stringFilters?.map { it.comparison },
+            fingerprint.stringFilters?.map { it.comparison }
         )
     }
 
@@ -434,14 +434,14 @@ internal object FingerprintTest {
             Fingerprint(strings = listOf(string("test1"), string("test2", StringComparisonType.STARTS_WITH))),
             Fingerprint(name = "testMethod", strings = listOf(string("test1"), string("test2", StringComparisonType.STARTS_WITH))),
             Fingerprint(classFingerprint = classFingerprint, strings = listOf(string("test1"), string("test2", StringComparisonType.STARTS_WITH))),
-            Fingerprint(definingClass = "Lcom/test/TestClass;", strings = listOf(string("test1"), string("test2", StringComparisonType.STARTS_WITH))),
+            Fingerprint(definingClass = "Lcom/test/TestClass;", strings = listOf(string("test1"), string("test2", StringComparisonType.STARTS_WITH)))
         )
 
         fingerprints.forEach { fingerprint ->
             assertEquals(listOf("test1", "test2"), fingerprint.strings)
             assertEquals(
                 listOf(StringComparisonType.EQUALS, StringComparisonType.STARTS_WITH),
-                fingerprint.stringFilters?.map { it.comparison },
+                fingerprint.stringFilters?.map { it.comparison }
             )
         }
         assertEquals(classFingerprint, fingerprints[2].classFingerprint)
@@ -465,13 +465,13 @@ internal object FingerprintTest {
             parameters = listOf("I", "Ljava/lang/String;"),
             filters = listOf(string("test")),
             strings = listOf("a"),
-            custom = { _, _ -> true },
+            custom = { _, _ -> true }
         )
 
         assertEquals(
             "Fingerprint(definingClass=Lcom/test/TestClass;, name=testMethod, accessFlags=public static, " +
                 "returnType=V, parameters=[I, Ljava/lang/String;], filters=[StringFilter], strings=[a], custom)",
-            fingerprint.toString(),
+            fingerprint.toString()
         )
     }
 
@@ -487,12 +487,12 @@ internal object FingerprintTest {
         val fingerprint = Fingerprint(
             superclass = "Lcom/test/Base;",
             interfaces = listOf("Lcom/test/A;", "Lcom/test/B;"),
-            name = "testMethod",
+            name = "testMethod"
         )
 
         assertEquals(
             "Fingerprint(superclass=Lcom/test/Base;, interfaces=[Lcom/test/A;, Lcom/test/B;], name=testMethod)",
-            fingerprint.toString(),
+            fingerprint.toString()
         )
     }
 

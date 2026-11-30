@@ -31,7 +31,7 @@ internal object PublicXmlManagerTest {
     private fun createPublicXml(
         packageName: String = "com.example.app",
         packageId: String = "0x7f",
-        entries: List<Triple<String, String, String>> = emptyList(),
+        entries: List<Triple<String, String, String>> = emptyList()
     ): File {
         val dir = tempDir.resolve("env_${System.nanoTime()}")
         dir.mkdirs()
@@ -46,7 +46,7 @@ internal object PublicXmlManagerTest {
         }
         file.writeText(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<resources$attrs>\n$body\n</resources>",
-            Charsets.UTF_8,
+            Charsets.UTF_8
         )
         return file
     }
@@ -74,8 +74,8 @@ internal object PublicXmlManagerTest {
             entries = listOf(
                 Triple("anim", "fade_in", "0x7f010000"),
                 Triple("anim", "fade_out", "0x7f010001"),
-                Triple("string", "app_name", "0x7f020000"),
-            ),
+                Triple("string", "app_name", "0x7f020000")
+            )
         )
         val manager = PublicXmlManager(file)
         manager.close()
@@ -100,8 +100,8 @@ internal object PublicXmlManagerTest {
             entries = listOf(
                 Triple("anim", "fade_in", "0x7f010000"),
                 Triple("string", "app_name", "0x7f020000"),
-                Triple("drawable", "icon", "0x7f030000"),
-            ),
+                Triple("drawable", "icon", "0x7f030000")
+            )
         )
         val manager = PublicXmlManager(file)
 
@@ -124,7 +124,7 @@ internal object PublicXmlManagerTest {
             <resources>
               <public id="not_hex" type="string" name="bad" />
             </resources>""".trimIndent(),
-            Charsets.UTF_8,
+            Charsets.UTF_8
         )
 
         assertThrows<IllegalStateException> {
@@ -137,7 +137,7 @@ internal object PublicXmlManagerTest {
     @Test
     fun `idExists returns true for existing entry`() {
         val file = createPublicXml(
-            entries = listOf(Triple("string", "app_name", "0x7f020000")),
+            entries = listOf(Triple("string", "app_name", "0x7f020000"))
         )
         val manager = PublicXmlManager(file)
 
@@ -149,7 +149,7 @@ internal object PublicXmlManagerTest {
     @Test
     fun `idExists returns false for non-existing entry`() {
         val file = createPublicXml(
-            entries = listOf(Triple("string", "app_name", "0x7f020000")),
+            entries = listOf(Triple("string", "app_name", "0x7f020000"))
         )
         val manager = PublicXmlManager(file)
 
@@ -164,8 +164,8 @@ internal object PublicXmlManagerTest {
         val file = createPublicXml(
             entries = listOf(
                 Triple("string", "app_name", "0x7f020000"),
-                Triple("id", "app_name", "0x7f030000"),
-            ),
+                Triple("id", "app_name", "0x7f030000")
+            )
         )
         val manager = PublicXmlManager(file)
 
@@ -193,7 +193,7 @@ internal object PublicXmlManagerTest {
     @Test
     fun `createPublicId does not duplicate existing entry`() {
         val file = createPublicXml(
-            entries = listOf(Triple("string", "app_name", "0x7f020000")),
+            entries = listOf(Triple("string", "app_name", "0x7f020000"))
         )
         val manager = PublicXmlManager(file)
 
@@ -211,8 +211,8 @@ internal object PublicXmlManagerTest {
         val file = createPublicXml(
             entries = listOf(
                 Triple("string", "first", "0x7f020001"),
-                Triple("string", "second", "0x7f020003"),
-            ),
+                Triple("string", "second", "0x7f020003")
+            )
         )
         val manager = PublicXmlManager(file)
 
@@ -233,8 +233,8 @@ internal object PublicXmlManagerTest {
         val file = createPublicXml(
             entries = listOf(
                 Triple("string", "existing", "0x7f020001"),
-                Triple("anim", "fade_in", "0x7f040000"),
-            ),
+                Triple("anim", "fade_in", "0x7f040000")
+            )
         )
 
         PublicXmlManager(file).use { manager ->
@@ -294,7 +294,7 @@ internal object PublicXmlManagerTest {
     @Test
     fun `createPublicId persists entries after close`() {
         val file = createPublicXml(
-            entries = listOf(Triple("string", "existing", "0x7f020001")),
+            entries = listOf(Triple("string", "existing", "0x7f020001"))
         )
 
         PublicXmlManager(file).use { manager ->
@@ -377,10 +377,10 @@ internal object PublicXmlManagerTest {
                 Triple("anim", "fade_out", "0x7f010001"),
                 Triple("string", "app_name", "0x7f020000"),
                 Triple("string", "greeting", "0x7f020001"),
-                Triple("drawable", "icon", "0x7f030000"),
+                Triple("drawable", "icon", "0x7f030000")
             ),
             packageName = "com.example.app",
-            packageId = "0x7f",
+            packageId = "0x7f"
         )
 
         PublicXmlManager(file).use { manager ->

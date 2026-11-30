@@ -16,6 +16,7 @@ private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-
  * 2. Indicates a required file type that must be used and all other types may
  *    fail to patch or are undesirable to use.
  */
+@Suppress("unused")
 enum class ApkFileType {
     APK,
     APK_REQUIRED,
@@ -71,13 +72,22 @@ enum class FormFactor {
     /**
      * Android Automotive OS. Android Auto apps run on the phone and are [MOBILE].
      */
-    AUTOMOTIVE
+    AUTOMOTIVE;
+
+    /**
+     * Whether an app target declared for [declared] applies to an APK built for this form factor.
+     * A null declaration applies to every form factor.
+     *
+     * An app target is [MOBILE] unless it says otherwise, even one for a TV only app whose author
+     * never declared a form factor. Filtering by form factor is therefore only meaningful for
+     * a package whose targets declare more than one.
+     */
+    fun isCoveredBy(declared: FormFactor?): Boolean = declared == null || declared == this
 }
 
 /**
- * Instances are sortable from lowest to highest version, with any version (null) last.
- * Semantic versioning is handled and sorts correctly in situations such as 1.1.0 > 1.0.02
- * Non-semantic versioning is sorted alphabetically.
+ * Instances are sortable from lowest to highest version, as [compareVersions] orders them, with any
+ * version (null) last.
  *
  * @param version Version string. Null means any version and additionally can be used to
  *   indicate any version is supported experimentally.
@@ -100,7 +110,16 @@ data class AppTarget(
     val description: String? = null
 ) : Comparable<AppTarget> {
 
-    private val semanticParts: List<Int>? = parseSemantic(version)
+    /**
+     * Whether this target is [versionName], or any version. One that names [versionCodes] applies
+     * only to an APK built as one of them, which [versionCode] null skips. Only the low 32 bits of
+     * [versionCode] are compared, as targets name no major version.
+     */
+    @JvmOverloads
+    fun supports(versionName: String?, versionCode: Long? = null): Boolean =
+        version == null || version == versionName && versionCodes.let { codes ->
+            codes.isNullOrEmpty() || versionCode == null || versionCode.toInt() in codes.values
+        }
 
     /**
      * Convenience constructor for a universal APK app target,
@@ -113,7 +132,7 @@ data class AppTarget(
         versionCode: Int,
         isExperimental: Boolean = false,
         minSdk: Int? = null,
-        description: String? = null,
+        description: String? = null
     ) : this(
         version = version,
         versionCodes = SupportedAbi.entries.associateWith { versionCode },
@@ -129,7 +148,7 @@ data class AppTarget(
     constructor(
         version: String?,
         isExperimental: Boolean = false,
-        minSdk: Int? = null,
+        minSdk: Int? = null
     ) : this(
         version = version,
         versionCodes = null,
@@ -164,34 +183,10 @@ data class AppTarget(
     /**
      * Comparison using only the version field.
      */
-    override fun compareTo(other: AppTarget): Int {
+    override fun compareTo(other: AppTarget): Int = when {
         // Null versions come last
-        if (version == null && other.version == null) return 0
-        if (version == null) return 1
-        if (other.version == null) return -1
-
-        // If both are semantic, compare numerically
-        if (semanticParts != null && other.semanticParts != null) {
-            val maxLen = maxOf(semanticParts.size, other.semanticParts.size)
-            for (i in 0 until maxLen) {
-                val a = semanticParts.getOrNull(i) ?: 0
-                val b = other.semanticParts.getOrNull(i) ?: 0
-                if (a != b) return a - b
-            }
-            return 0
-        }
-
-        // Otherwise compare alphabetically
-        return version.compareTo(other.version)
-    }
-
-    private companion object {
-        fun parseSemantic(v: String?): List<Int>? {
-            if (v == null) return null
-            val parts = v.split(".")
-            if (parts.any { it.toIntOrNull() == null }) return null
-            return parts.map { it.toInt() }
-        }
+        version == null || other.version == null -> compareValues(version == null, other.version == null)
+        else -> compareVersions(version, other.version)
     }
 }
 
@@ -273,7 +268,7 @@ data class Compatibility internal constructor(
      * @param description User facing description of the app.
      */
     constructor(
-        description: String,
+        description: String
     ) : this(
         packageName = null,
         name = null,
@@ -333,7 +328,7 @@ data class Compatibility internal constructor(
         apkFileType: ApkFileType? = null,
         appIconColor: String,
         signatures: Set<String>? = null,
-        targets: List<AppTarget>,
+        targets: List<AppTarget>
     ) : this(
         packageName = packageName,
         name = name,
@@ -444,6 +439,20 @@ data class Compatibility internal constructor(
 
         return copy(targets = updatedTargets)
     }
+
+    /**
+     * Whether this declaration applies to an APK built for [formFactor], as read by
+     * [app.morphe.patcher.apk.ApkFormFactor]. See [FormFactor.isCoveredBy].
+     */
+    fun supports(formFactor: FormFactor): Boolean = formFactor.isCoveredBy(this.formFactor)
+
+    /**
+     * Whether a target of this declaration supports [versionName] built as [versionCode], see
+     * [AppTarget.supports].
+     */
+    @JvmOverloads
+    fun supports(versionName: String?, versionCode: Long? = null): Boolean =
+        targets.any { it.supports(versionName, versionCode) }
 
     @Deprecated(
         "Here only for binary backwards compatibility",

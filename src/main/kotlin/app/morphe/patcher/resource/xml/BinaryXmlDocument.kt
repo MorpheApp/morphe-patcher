@@ -39,7 +39,7 @@ internal class BinaryXmlState(
     val path: String,
     val archiveName: String,
     val packageName: String,
-    val document: ResXmlDocument,
+    val document: ResXmlDocument
 ) {
     /**
      * Attribute values that reference a resource that has no id yet, such as one a patch adds or an
@@ -127,7 +127,7 @@ internal class BinaryXmlState(
  */
 internal class BinaryXmlDocument(
     internal val state: BinaryXmlState,
-    private val onClosed: (BinaryXmlDocument) -> Unit,
+    private val onClosed: (BinaryXmlDocument) -> Unit
 ) : ResourceXml {
     private var closed = false
 
@@ -163,7 +163,7 @@ internal class BinaryXmlDocument(
  */
 internal class BinaryElement(
     private val owner: BinaryXmlDocument,
-    private val element: ResXmlElement,
+    private val element: ResXmlElement
 ) : ElementBase() {
     private val state get() = owner.state
 

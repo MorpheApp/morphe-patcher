@@ -81,21 +81,21 @@ internal object PatchLoaderTest {
         // Get instance of private PatchLoader.Companion class.
         val patchLoaderCompanionObject = getPrivateFieldByType(
             PatchLoader::class.java,
-            PatchLoader::class.companionObject!!.javaObjectType,
+            PatchLoader::class.companionObject!!.javaObjectType
         )
 
         // Get private PatchLoader.Companion.loadPatches function from PatchLoader.Companion.
         @Suppress("UNCHECKED_CAST")
         val loadPatchesFunction = getPrivateFunctionByName(
             patchLoaderCompanionObject,
-            LOAD_PATCHES_FUNCTION_NAME,
+            LOAD_PATCHES_FUNCTION_NAME
         ) as KFunction<Map<File, Set<Patch>>>
 
         // Call private PatchLoader.Companion.loadPatches function.
         return loadPatchesFunction.call(
             patchLoaderCompanionObject,
             TEST_PATCHES_CLASS_LOADER,
-            mapOf(patchesFile to setOf(TEST_PATCHES_CLASS)),
+            mapOf(patchesFile to setOf(TEST_PATCHES_CLASS))
         ).values.first()
     }
 
@@ -108,7 +108,7 @@ internal object PatchLoaderTest {
             patches.size,
             "Expected 3 patches to be loaded, " +
                 "because there's only three named patches declared as public static fields " +
-                "or returned by public static and non-parametrized methods.",
+                "or returned by public static and non-parametrized methods."
         )
     }
 
@@ -137,13 +137,13 @@ internal object PatchLoaderTest {
         patches.forEach { patch ->
             assertEquals(
                 PatchBundleInfo(patchesFile, "Test patches", "2.3.4", "1.16.0", retryingFiltersCanChangeMatches = false),
-                patch.bundle,
+                patch.bundle
             )
         }
         assertEquals(
             publicPatch.bundle,
             publicPatch.dependencies.single().bundle,
-            "a dependency that is not loaded itself is built with the patch that depends on it",
+            "a dependency that is not loaded itself is built with the patch that depends on it"
         )
 
         // A bundle that has no manifest declares nothing.
@@ -223,8 +223,8 @@ internal object PatchLoaderTest {
                 "app/Java17.class" to 61,
                 // Never loaded.
                 "META-INF/versions/21/app/Java21.class" to 65,
-                "app/Java21.txt" to 65,
-            ),
+                "app/Java21.txt" to 65
+            )
         )
 
         assertEquals(3, loadPatches(patchesFile).size)

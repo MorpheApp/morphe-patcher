@@ -10,7 +10,7 @@ import java.util.logging.Logger
 
 internal class StringsXmlSanitizeProcessor(
     internal val get: (String, String) -> File,
-    internal val packageDirectories: Map<String, File>,
+    internal val packageDirectories: Map<String, File>
 ) {
     private val logger = Logger.getLogger(StringsXmlSanitizeProcessor::class.java.name)
 

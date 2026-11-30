@@ -18,7 +18,7 @@ internal object PatchTest {
     fun `can create patch with compatible packages`() {
         val patch = bytecodePatch(name = "Test", default = false) {
             compatibleWith(
-                Compatibility("compatible.package", "1.0.0"),
+                Compatibility("compatible.package", "1.0.0")
             )
         }
 

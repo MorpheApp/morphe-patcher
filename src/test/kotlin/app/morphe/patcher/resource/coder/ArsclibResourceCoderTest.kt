@@ -261,14 +261,14 @@ internal class ArsclibResourceCoderTest {
         assumeTrue(
             replacementAttributes.creationTime() != originalAttributes.creationTime() ||
                     replacementAttributes.fileKey() != originalAttributes.fileKey(),
-            "Filesystem does not expose distinguishable metadata for this replacement",
+            "Filesystem does not expose distinguishable metadata for this replacement"
         )
 
         coder.detectFileChanges()
 
         assertTrue(
             coder.modifiedResResources.contains(file),
-            "A replacement file must not be hidden by identical size and timestamp metadata",
+            "A replacement file must not be hidden by identical size and timestamp metadata"
         )
     }
 
@@ -285,11 +285,11 @@ internal class ArsclibResourceCoderTest {
         file.writeBytes(byteArrayOf(4, 3, 2, 1))
         val subMillisecondChange = FileTime.from(
             originalLastModified.to(TimeUnit.NANOSECONDS) + 100_000,
-            TimeUnit.NANOSECONDS,
+            TimeUnit.NANOSECONDS
         )
         Files.setLastModifiedTime(
             file.toPath(),
-            subMillisecondChange,
+            subMillisecondChange
         )
         val storedLastModified = Files.getLastModifiedTime(file.toPath())
         assumeTrue(storedLastModified != originalLastModified, "Filesystem does not retain sub-millisecond timestamps")
@@ -299,7 +299,7 @@ internal class ArsclibResourceCoderTest {
 
         assertTrue(
             coder.modifiedBinaryResources.contains(file),
-            "Same-size changes must be detected from the filesystem timestamp",
+            "Same-size changes must be detected from the filesystem timestamp"
         )
     }
 
@@ -329,7 +329,7 @@ internal class ArsclibResourceCoderTest {
 
         assertEquals(
             setOf("AndroidManifest.xml", "resources.arsc", "res/a.xml", "assets/b.bin"),
-            changedEntries,
+            changedEntries
         )
     }
 
@@ -393,7 +393,7 @@ internal class ArsclibResourceCoderTest {
                 val reused = testCoder.reuseUnchangedArchiveEntries(
                     originalModule,
                     module,
-                    setOf("changed.bin"),
+                    setOf("changed.bin")
                 )
 
                 assertEquals(1, reused)
@@ -407,11 +407,11 @@ internal class ArsclibResourceCoderTest {
                 ZipFile(outputApk).use { zip ->
                     assertEquals(
                         "original unchanged",
-                        zip.getInputStream(zip.getEntry("unchanged.bin")).bufferedReader().readText(),
+                        zip.getInputStream(zip.getEntry("unchanged.bin")).bufferedReader().readText()
                     )
                     assertEquals(
                         "patched changed",
-                        zip.getInputStream(zip.getEntry("changed.bin")).bufferedReader().readText(),
+                        zip.getInputStream(zip.getEntry("changed.bin")).bufferedReader().readText()
                     )
                     assertEquals("new", zip.getInputStream(zip.getEntry("new.bin")).bufferedReader().readText())
                     assertEquals(null, zip.getEntry("deleted.bin"))
@@ -422,18 +422,18 @@ internal class ArsclibResourceCoderTest {
 
     @Test
     fun `reuseUnchangedArchiveEntries retains omitted root entries and dex but not deleted files`(
-        @TempDir tempDir: File,
+        @TempDir tempDir: File
     ) {
         val originalApk = tempDir.resolve("original.apk")
         val entries = listOf(
             "lib/arm64-v8a/keep.so", "lib/arm64-v8a/deleted.so", "lib/x86/stripped.so",
-            "assets/keep.txt", "assets/deleted.txt", "classes.dex", "res/raw/deleted.txt",
+            "assets/keep.txt", "assets/deleted.txt", "classes.dex", "res/raw/deleted.txt"
         )
         ZFile.openReadWrite(originalApk).use { zip ->
             entries.forEach { zip.add(it, ByteArrayInputStream(it.toByteArray())) }
         }
         val testCoder = ArsclibResourceCoder(
-            tempDir.resolve("working").apply { mkdirs() }, originalApk, setOf(CpuArchitecture.ARM64_V8A),
+            tempDir.resolve("working").apply { mkdirs() }, originalApk, setOf(CpuArchitecture.ARM64_V8A)
         )
         val asset = testCoder.otherResourcesRootDirectory.resolve("assets/keep.txt").apply {
             parentFile.mkdirs()
@@ -450,18 +450,18 @@ internal class ArsclibResourceCoderTest {
                 // bytecode side replaces it in applyTo when it produced a patched set).
                 assertEquals(
                     3,
-                    testCoder.reuseUnchangedArchiveEntries(original, encoded, testCoder.changedArchiveEntries(false)),
+                    testCoder.reuseUnchangedArchiveEntries(original, encoded, testCoder.changedArchiveEntries(false))
                 )
                 val output = tempDir.resolve("output.apk")
                 encoded.writeApk(output)
                 ZipFile(output).use { zip ->
                     assertEquals(
                         setOf("lib/arm64-v8a/keep.so", "assets/keep.txt", "classes.dex"),
-                        zip.entries().asSequence().map { it.name }.toSet(),
+                        zip.entries().asSequence().map { it.name }.toSet()
                     )
                     assertEquals(
                         "assets/keep.txt",
-                        zip.getInputStream(zip.getEntry("assets/keep.txt")).bufferedReader().readText(),
+                        zip.getInputStream(zip.getEntry("assets/keep.txt")).bufferedReader().readText()
                     )
                 }
             }
@@ -1194,7 +1194,7 @@ internal class ArsclibResourceCoderTest {
             "org/example/other.properties",
             "play-services-tasks.properties",
             "DebugProbesKt.bin",
-            "res/drawable/unreferenced.png",
+            "res/drawable/unreferenced.png"
         ).forEach { assertTrue(coder.stagesRootEntry(it), "$it should be staged") }
     }
 
@@ -2103,7 +2103,7 @@ internal class ArsclibResourceCoderTest {
                 testCoder.reuseUnchangedArchiveEntries(
                     originalModule,
                     encoded,
-                    testCoder.changedArchiveEntries(packageRenamed = false),
+                    testCoder.changedArchiveEntries(packageRenamed = false)
                 )
                 assertFalse(encoded.zipEntryMap.contains("lib/x86/libfoo.so"))
                 assertTrue(encoded.zipEntryMap.contains("lib/arm64-v8a/libfoo.so"))
@@ -2229,6 +2229,7 @@ internal class ArsclibResourceCoderTest {
         assertEquals("com.test.legacy", metadata.packageName)
         assertEquals("3.1.0", metadata.versionName)
         assertEquals("310", metadata.versionCode)
+        assertEquals(7, metadata.minSdkVersion)
     }
 
     // ==================== streaming content hash parity ====================
@@ -2242,7 +2243,7 @@ internal class ArsclibResourceCoderTest {
             DEFAULT_BUFFER_SIZE - 1,
             DEFAULT_BUFFER_SIZE,
             DEFAULT_BUFFER_SIZE + 1,
-            3 * DEFAULT_BUFFER_SIZE + 123,
+            3 * DEFAULT_BUFFER_SIZE + 123
         )
 
         sizes.forEach { size ->
@@ -2254,7 +2255,7 @@ internal class ArsclibResourceCoderTest {
                 assertEquals(
                     bytes.contentHashCode(),
                     file.contentHashStreaming(),
-                    "streaming hash mismatch for size=$size",
+                    "streaming hash mismatch for size=$size"
                 )
 
                 val copied = tempDir.resolve("hash-copy-$size.bin")
@@ -2262,11 +2263,11 @@ internal class ArsclibResourceCoderTest {
                 assertEquals(
                     bytes.contentHashCode(),
                     copiedHash,
-                    "copy-with-hash mismatch for size=$size",
+                    "copy-with-hash mismatch for size=$size"
                 )
                 assertTrue(
                     copied.readBytes().contentEquals(bytes),
-                    "copied content mismatch for size=$size",
+                    "copied content mismatch for size=$size"
                 )
             }
         }

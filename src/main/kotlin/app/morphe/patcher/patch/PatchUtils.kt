@@ -7,6 +7,8 @@
 
 package app.morphe.patcher.patch
 
+import app.morphe.patcher.apk.ApkFormFactor
+import java.io.File
 import java.util.logging.Logger
 
 typealias Count = Int
@@ -30,7 +32,7 @@ private val logger = Logger.getLogger("PatchUtils")
  */
 fun Set<Patch>.mostCommonCompatibleVersions(
     packageNames: Set<String>? = null,
-    countUnusedPatches: Boolean = false,
+    countUnusedPatches: Boolean = false
 ): Map<String, LinkedHashMap<String, Count>> = buildMap {
     fun filterWantedPackages(compatiblePackages: List<Pair<String, Set<String>?>>): List<Pair<String, Set<String>?>> {
         val wantedPackages = packageNames?.toHashSet() ?: return compatiblePackages
@@ -66,20 +68,72 @@ fun Set<Patch>.mostCommonCompatibleVersions(
  * Set the options for a set of patches that have a name.
  *
  * @param options The options to set. The key is the patch name and the value is a map of option keys to option values.
+ *   Each value is converted to the type its option declares, see [coerceOptionValue].
  */
 fun Set<Patch>.setOptions(options: PatchesOptions) = filter { it.name != null }.forEach { patch ->
-    options[patch.name]?.forEach setOption@{ (optionKey, optionValue) ->
-        if (optionKey !in patch.options) {
-            return@setOption logger.warning(
-                "Could not set option for the \"${patch.name}\" patch because " +
-                        "option with key \"${optionKey}\" does not exist",
-            )
-        }
+    options[patch.name]?.let { patch.setOptions(it) }
+}
 
-        try {
-            patch.options[optionKey] = optionValue
-        } catch (e: OptionException) {
-            logger.warning("Could not set option value for the \"${patch.name}\" patch: ${e.message}")
-        }
+// Each value is converted to the type its option declares, and one the option does not take is skipped
+private fun Patch.setOptions(values: Map<OptionKey, OptionValue>) = values.forEach setOption@{ (optionKey, optionValue) ->
+    if (optionKey !in options) {
+        return@setOption logger.warning(
+            "Could not set option for the \"$name\" patch because option with key \"$optionKey\" does not exist"
+        )
+    }
+
+    val option = options[optionKey]
+    val value = optionValue?.let {
+        coerceOptionValue(option.type, it) ?: return@setOption logger.warning(
+            "Could not set option \"$optionKey\" of the \"$name\" patch, as it does not take \"$it\" as ${option.type}"
+        )
+    }
+
+    try {
+        options[optionKey] = value
+    } catch (e: OptionException) {
+        logger.warning("Could not set option value for the \"$name\" patch: ${e.message}")
     }
 }
+
+/**
+ * Whether the patch applies to [packageName] at any version, in the build narrowed to [formFactor].
+ * A universal patch applies to every package.
+ */
+@JvmOverloads
+fun Patch.appliesTo(packageName: String, formFactor: FormFactor? = null): Boolean =
+    compatibility?.any { it.packageName == null || it.covers(packageName, formFactor) } ?: true
+
+/**
+ * Whether the patch applies to [versionName] of [packageName], built as [versionCode], in the build
+ * narrowed to [formFactor], see [Compatibility.supports].
+ */
+@JvmOverloads
+fun Patch.supports(
+    packageName: String,
+    versionName: String?,
+    versionCode: Long? = null,
+    formFactor: FormFactor? = null
+): Boolean {
+    val entries = compatibility ?: return true
+    val own = entries.filter { it.covers(packageName, formFactor) }
+    if (own.isEmpty()) return entries.any { it.packageName == null }
+    return own.any { it.supports(versionName, versionCode) }
+}
+
+private fun Compatibility.covers(packageName: String, formFactor: FormFactor?) =
+    this.packageName == packageName && (formFactor == null || supports(formFactor))
+
+/**
+ * The form factors these patches tell builds of [packageName] apart by, see [ApkFormFactor.narrowing].
+ */
+fun Iterable<Patch>.formFactorsOf(packageName: String): Set<FormFactor> =
+    flatMap { it.compatibility.orEmpty() }
+        .filter { it.packageName == packageName }
+        .mapNotNullTo(mutableSetOf()) { it.formFactor }
+
+/**
+ * The build of [packageName] in [apk] these patches are narrowed to, see [ApkFormFactor.narrowing].
+ */
+fun Iterable<Patch>.narrowingFormFactor(packageName: String, apk: File): FormFactor? =
+    ApkFormFactor.narrowing(formFactorsOf(packageName), apk)

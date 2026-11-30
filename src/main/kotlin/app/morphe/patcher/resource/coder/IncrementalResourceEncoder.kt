@@ -69,7 +69,7 @@ internal class IncrementalResourceEncoder(
     private val isNewFile: (File) -> Boolean,
     private val originalNameOf: (String) -> String?,
     private val isAddition: (File) -> Boolean = { false },
-    private val timings: PhaseTimings? = null,
+    private val timings: PhaseTimings? = null
 ) {
     private val logger = Logger.getLogger(IncrementalResourceEncoder::class.java.name)
 
@@ -107,7 +107,7 @@ internal class IncrementalResourceEncoder(
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
         heldValues: List<ValuesEdits> = emptyList(),
         heldFiles: List<BinaryXmlState> = emptyList(),
-        heldManifest: BinaryXmlState? = null,
+        heldManifest: BinaryXmlState? = null
     ) {
         val tableBlock = module.tableBlock ?: throw PatchException("The APK has no resource table")
 
@@ -178,7 +178,7 @@ internal class IncrementalResourceEncoder(
                             val valuesFile = unit as File
                             val typeBlock = packageBlock.getOrCreateTypeBlock(
                                 XmlEncodeUtil.getQualifiersFromValuesXml(valuesFile),
-                                XmlEncodeUtil.getTypeFromValuesXml(valuesFile),
+                                XmlEncodeUtil.getTypeFromValuesXml(valuesFile)
                             )
                             encodeValuesFile(valuesFile, typeBlock, valuesCoder, isDefinedByFile, isAddition(valuesFile))
                         }
@@ -394,7 +394,7 @@ internal class IncrementalResourceEncoder(
         edits: ValuesEdits,
         typeBlock: TypeBlock,
         valuesCoder: XmlCoder.ValuesXml,
-        isDefinedByFile: (Entry) -> Boolean,
+        isDefinedByFile: (Entry) -> Boolean
     ): Pair<Int, Int> {
         val existing = typeBlock.listEntries(true).associateByTo(HashMap()) { it.name }
         var encoded = 0
@@ -418,7 +418,7 @@ internal class IncrementalResourceEncoder(
         element: XMLElement,
         typeBlock: TypeBlock,
         valuesCoder: XmlCoder.ValuesXml,
-        existing: Map<String?, Entry>,
+        existing: Map<String?, Entry>
     ): Entry? {
         val name = element.getAttributeValue("name")
         if (existing[name]?.takeIf { it.holdsString(element) } != null) return null
@@ -446,7 +446,7 @@ internal class IncrementalResourceEncoder(
         typeBlock: TypeBlock,
         valuesCoder: XmlCoder.ValuesXml,
         isDefinedByFile: (Entry) -> Boolean,
-        addition: Boolean,
+        addition: Boolean
     ): Pair<Int, Int> {
         val parser = XMLFactory.newPullParser(valuesFile)
         if (parser.eventType == XmlPullParser.START_DOCUMENT) parser.next()

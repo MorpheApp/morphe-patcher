@@ -3,6 +3,63 @@
 Patches built for an older Morphe Patcher keep the old behavior, decided by the `Patcher-Version`
 attribute of the patch bundle manifest. A warning is logged when an older bundle gets a newer behavior.
 
+## 2.7.0
+
+### ➕ Add methods with `addMethod()`
+
+`addMethod()` adds a method with smali code to a class, and returns the added method. It replaces building the
+method by hand with `ImmutableMethod`, `toMutable()` and `methods.add()`. The number of registers is found from
+the parameters and the smali code. By default the method is public, returns void and has no parameters.
+
+```kt
+// Before.
+val helperMethod = ImmutableMethod(
+    classDef.type,
+    "patch_isEnabled",
+    listOf(ImmutableMethodParameter("Ljava/lang/String;", null, null)),
+    "Z",
+    AccessFlags.PRIVATE.value or AccessFlags.STATIC.value,
+    null,
+    null,
+    MutableMethodImplementation(2),
+).toMutable().apply {
+    addInstructions(0, smali)
+}
+classDef.methods.add(helperMethod)
+
+// After.
+val helperMethod = classDef.addMethod(
+    name = "patch_isEnabled",
+    accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.STATIC),
+    returnType = "Z",
+    parameters = listOf("Ljava/lang/String;"),
+    smali = smali
+)
+```
+
+See [Advanced APIs](4_apis.md) for details.
+
+### ✅ `--validate` checks the `minSdk` of the app target being patched
+
+When patching with `--validate`, the `AppTarget` of the version being patched is compared with the
+`minSdkVersion` of the APK. Morphe offers a version only to devices at or above its `minSdk`, and a `minSdk`
+copied from another version is easy to miss:
+
+- A `minSdk` lower than the APK needs, or none when the APK needs more than Android 8.0 (API level 26),
+  is logged as an error. Devices that cannot install the patched app are offered it.
+- A `minSdk` higher than the APK needs is logged as a warning. Devices that can install the patched app are
+  not offered it, which is only correct if the patches need the higher level.
+- A patch that calls `retainOriginalV2Signature()` raises the needed `minSdk` to 28.
+
+```
+SEVERE: AppTarget '20.14.43' of YouTube declares minSdk = 26, but the APK declares minSdkVersion 28,
+so it needs minSdk = 28. Devices below API level 28 are offered a version they cannot install.
+Declared by 'Hide ads', 'SponsorBlock' and 12 more.
+```
+
+Only a target that names the version being patched is checked. Each target is reported once, however
+many patches declare it.
+
 ## 2.5.0
 
 ### ✏️ Replace strings with `replaceStrings()`

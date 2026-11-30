@@ -47,10 +47,10 @@ internal class ReplaceStringsTest {
         usePatchClasses(
             "LA;" to listOf(
                 method("LA;", "m1", "const-string v0, \"keep\"\nconst-string v1, \"a\"\nreturn-void"),
-                method("LA;", "m2", "const-string v0, \"a\"\nreturn-void"),
+                method("LA;", "m2", "const-string v0, \"a\"\nreturn-void")
             ),
             "LB;" to listOf(method("LB;", "m1", "const-string v0, \"b\"\nreturn-void")),
-            "LC;" to listOf(method("LC;", "m1", "const-string v0, \"keep\"\nreturn-void")),
+            "LC;" to listOf(method("LC;", "m1", "const-string v0, \"keep\"\nreturn-void"))
         )
 
         assertEquals(
@@ -58,8 +58,8 @@ internal class ReplaceStringsTest {
             replaceStrings(
                 string("a") to "x",
                 string("b") to "y",
-                string("missing") to "z",
-            ),
+                string("missing") to "z"
+            )
         )
 
         assertEquals(listOf("keep", "x"), strings("LA;", "m1"))
@@ -85,8 +85,8 @@ internal class ReplaceStringsTest {
                         const-string v0, "mid-mid"
                         return-void
                     """,
-                ),
-            ),
+                )
+            )
         )
 
         assertEquals(
@@ -94,8 +94,8 @@ internal class ReplaceStringsTest {
             replaceStrings(
                 string("foo", StringComparisonType.STARTS_WITH) to "bar",
                 string("end", StringComparisonType.ENDS_WITH) to "END",
-                string("mid", StringComparisonType.CONTAINS) to "M",
-            ),
+                string("mid", StringComparisonType.CONTAINS) to "M"
+            )
         )
 
         assertEquals(listOf("bar-x-foo", "end-x-END", "M-M"), strings("LA;", "m1"))
@@ -114,8 +114,8 @@ internal class ReplaceStringsTest {
                         const-string v0, "abd"
                         return-void
                     """,
-                ),
-            ),
+                )
+            )
         )
 
         assertEquals(
@@ -125,8 +125,8 @@ internal class ReplaceStringsTest {
                 string("b") to "c",
                 string("abd") to "exact",
                 string("ab", StringComparisonType.STARTS_WITH) to "prefix_",
-                string("abc") to "not used",
-            ),
+                string("abc") to "not used"
+            )
         )
 
         assertEquals(listOf("b", "c", "prefix_c", "exact"), strings("LA;", "m1"))
@@ -159,9 +159,9 @@ internal class ReplaceStringsTest {
         usePatchClasses(
             "LA;" to listOf(
                 method("LA;", "m1", "const-string v0, \"url:same\"\nreturn-void"),
-                method("LA;", "m2", "const/4 v0, 0x0\nconst-string v1, \"url:one\"\nreturn-void"),
+                method("LA;", "m2", "const/4 v0, 0x0\nconst-string v1, \"url:one\"\nreturn-void")
             ),
-            "LB;" to listOf(method("LB;", "m1", "const-string v0, \"url:skip\"\nreturn-void")),
+            "LB;" to listOf(method("LB;", "m1", "const-string v0, \"url:skip\"\nreturn-void"))
         )
 
         val calls = mutableListOf<String>()
@@ -182,7 +182,7 @@ internal class ReplaceStringsTest {
         assertFalse(classDef("LB;") is MutableClass, "Returning null does not make the class mutable")
         assertFalse(
             assertIs<MutableMethod>(method("LA;", "m1")).isImplementationCreated,
-            "Returning the same string does not change the method",
+            "Returning the same string does not change the method"
         )
     }
 
@@ -191,12 +191,12 @@ internal class ReplaceStringsTest {
         usePatchClasses(
             "LA;" to listOf(
                 method("LA;", "m1", "return-void"),
-                method("LA;", "m2", "return-void"),
+                method("LA;", "m2", "return-void")
             ),
             "LB;" to listOf(
                 method("LB;", "m1", "const-string v0, \"original\"\nreturn-void"),
-                method("LB;", "m2", "const-string v0, \"other\"\nreturn-void"),
-            ),
+                method("LB;", "m2", "const-string v0, \"other\"\nreturn-void")
+            )
         )
         // Index the classes before they are changed, so the added string is not in the indexes.
         patchClasses.getClassesByReferenceMap()
@@ -211,14 +211,14 @@ internal class ReplaceStringsTest {
         assertEquals(listOf("original replaced"), strings("LB;", "m1"))
         assertFalse(
             classB.methods.first { it.name == "m2" }.isImplementationCreated,
-            "Methods without a replaced string are not changed",
+            "Methods without a replaced string are not changed"
         )
     }
 
     @Test
     fun `jumbo strings are replaced and the class can be written`() {
         usePatchClasses(
-            "LA;" to listOf(method("LA;", "m1", "const-string/jumbo v1, \"jumbo\"\nreturn-void")),
+            "LA;" to listOf(method("LA;", "m1", "const-string/jumbo v1, \"jumbo\"\nreturn-void"))
         )
 
         assertEquals(1, replaceStrings(string("jumbo") to "replaced"))
@@ -248,7 +248,7 @@ internal class ReplaceStringsTest {
     private fun method(definingClass: String, name: String, smali: String) = ImmutableMethod.of(
         ImmutableMethod(
             definingClass, name, emptyList(), "V", AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
-            null, null, MutableMethodImplementation(2),
+            null, null, MutableMethodImplementation(2)
         ).toMutable().apply { addInstructions(0, smali) }
     )
 
