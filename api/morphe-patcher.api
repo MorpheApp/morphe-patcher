@@ -1627,6 +1627,11 @@ public final class app/morphe/patcher/resource/XmlPullParserUtilsKt {
 	public static final fun writeXml (Ljava/io/File;Lkotlin/jvm/functions/Function1;)V
 }
 
+public final class app/morphe/patcher/util/AddMethodKt {
+	public static final fun addMethod (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
+	public static synthetic fun addMethod$default (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
+}
+
 public final class app/morphe/patcher/util/BytecodeUtilsKt {
 	public static final synthetic fun addFreeRegisters (Lapp/morphe/patcher/patch/BytecodePatchContext;Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;I)Lkotlin/Pair;
 	public static final fun addFreeRegisters (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;I)Lkotlin/Pair;
