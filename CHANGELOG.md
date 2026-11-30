@@ -1,3 +1,10 @@
+# [2.7.0-dev.14](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.13...v2.7.0-dev.14) (2026-11-30)
+
+
+### Features
+
+* Add `MutableClass.addMethod()` to add a method from smali code ([75eefb0](https://github.com/MorpheApp/morphe-patcher/commit/75eefb08c8edacb00a9f63be759d6f25a3799b23))
+
 # [2.7.0-dev.13](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.12...v2.7.0-dev.13) (2026-11-29)
 
 
