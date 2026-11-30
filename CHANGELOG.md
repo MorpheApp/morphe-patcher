@@ -1,3 +1,37 @@
+# [2.7.0](https://github.com/MorpheApp/morphe-patcher/compare/v2.6.0...v2.7.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* Keep split modules from being extracted outside the work directory ([4240521](https://github.com/MorpheApp/morphe-patcher/commit/4240521a412901647c18ae9af8122d998a84006d))
+* Reject baseline profiles with impossible sizes instead of failing to allocate ([98ff4d4](https://github.com/MorpheApp/morphe-patcher/commit/98ff4d4611b8f2c7e0963a8728065b54e5a8c568))
+* Remove BytecodeMode ([4679489](https://github.com/MorpheApp/morphe-patcher/commit/46794897eb3d25a473cd1d0cd2a711bcaa380dd9))
+* Verify DEX files at the method limit with d8 for Android 8.0 ([80471d8](https://github.com/MorpheApp/morphe-patcher/commit/80471d867c8fc3a5ded6b22ce22331cd2fa8fc78))
+
+
+### Features
+
+* Add `MutableClass.addMethod()` to add a method from smali code ([75eefb0](https://github.com/MorpheApp/morphe-patcher/commit/75eefb08c8edacb00a9f63be759d6f25a3799b23))
+* Expose the patcher version and refuse patch bundles cut short ([6f0ea87](https://github.com/MorpheApp/morphe-patcher/commit/6f0ea87589b920512442c989d081af9c4c863a43))
+* Map an Android ABI name to the architecture app targets declare ([9c348c5](https://github.com/MorpheApp/morphe-patcher/commit/9c348c5e422d713cbab428ba51c7de76321dc975))
+* Read the form factor an APK is built for ([#304](https://github.com/MorpheApp/morphe-patcher/issues/304)) ([0f0e60a](https://github.com/MorpheApp/morphe-patcher/commit/0f0e60a0f485070faf47a823244e6b4eddaceb55))
+* Read what an app declares in its manifest straight from the APK ([cf57fc7](https://github.com/MorpheApp/morphe-patcher/commit/cf57fc760b9a802bd5eb3eafff4ff146bd83eddc))
+* Share bundle merging, split selection and compatibility checks with the apps ([d403dc9](https://github.com/MorpheApp/morphe-patcher/commit/d403dc968a82d4684776869bd40100f5171b0a9e))
+* Share one version comparison with the apps ([806cae6](https://github.com/MorpheApp/morphe-patcher/commit/806cae64f51d9e74473654d2262d053b49a3a814))
+* Share split archive, ABI and merge handling with the apps ([472a19b](https://github.com/MorpheApp/morphe-patcher/commit/472a19b7825beb0f1582c5775064f1f04b561d62))
+* Validate the minSdk of the app target being patched ([00f3e17](https://github.com/MorpheApp/morphe-patcher/commit/00f3e170f5571abd4d52b5ab2207781608345931))
+
+
+### Performance Improvements
+
+* Compare arrays of primitive types as equal so fingerprints can use the type indexes ([438c828](https://github.com/MorpheApp/morphe-patcher/commit/438c8288e08668d49ed3f5f944849d0718c432bf))
+* Compress the other files patches change on all cores ([1ab5f7d](https://github.com/MorpheApp/morphe-patcher/commit/1ab5f7dfce81777c74e987808cd8e3fbf2a282fb))
+* Do not build the class descriptors of every DEX file to carry a profile over ([54de783](https://github.com/MorpheApp/morphe-patcher/commit/54de7835b1b214528b6331a713eb11c5af357d8d))
+* Limit the candidate classes with the declared method if the instruction values are common ([440aa26](https://github.com/MorpheApp/morphe-patcher/commit/440aa262faeb72cd0c5d7fa1d15342b8ee42b8cf))
+* Size the compression buffers of a file to the file ([2c4233c](https://github.com/MorpheApp/morphe-patcher/commit/2c4233c010e4b9e530ef04f65098d7bc3928c31a))
+* Speed up writing the patched APK ([#301](https://github.com/MorpheApp/morphe-patcher/issues/301)) ([f831fff](https://github.com/MorpheApp/morphe-patcher/commit/f831fff5a9e17fb282f7600caaf79062170219c5))
+* Stop shipping kotlin-reflect and kotlinx-serialization ([64c6c29](https://github.com/MorpheApp/morphe-patcher/commit/64c6c29c8bc71fc65740dbfe53e027bac172b51f))
+
 # [2.7.0-dev.14](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0-dev.13...v2.7.0-dev.14) (2026-11-30)
 
 
