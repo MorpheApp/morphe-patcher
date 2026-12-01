@@ -14,7 +14,7 @@ a fingerprint is declared.
 4. 📃 Read and write DOM files using `document(String)` and  `document(InputStream)`, or edit XML files without decoding them with `resourceXml(String)` and `readXml(InputStream)`
 5. 📜 List the entries of the APK being patched with `listApkEntries(String)`
 6. 🗂️ Decode resources when they are needed with `decode(String...)` and `listDecodableFiles(String)`
-7. 🧮 Find free registers to use in injected code with `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
+7. 🧮 Use temporary registers `t0`, `t1`, ... in injected code, or find free registers with `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
 8. 🔬 Get the registers of an instruction with `registersUsed`
 9. ↩️ Override the return value of a method with `returnEarly()` and `returnLate()`
 10. ➕ Add a method with smali code to a class with `addMethod()`
@@ -276,19 +276,81 @@ execute {
 }
 ```
 
-#### 🧮 `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
+#### 🧮 Temporary registers `t0`, `t1`, ... in `addInstructions()`
 
 Injected code often needs a register to hold a temporary value. Using a hard coded register such as
 `v0` is fragile, because the original code may still need the value in that register after the
-injected code runs. `findFreeRegister` returns a register that is safe to overwrite at an index,
-without changing the register count of the method.
+injected code runs.
 
-Starting from the given index, the instructions are scanned for a register that is written to
-before it is read from. Branches, switches and gotos are followed, and a register is only returned
-if it is free on every path. If a return or throw is reached, any register not yet used on
-that path is also free. Long and double values are handled as register pairs, and
-4-bit registers (`v0` to `v15`) are preferred because many instructions can only use those.
-If no 4-bit register is free, a higher register is returned.
+Smali code added with `addInstructions()` and `addInstructionsAtControlFlowLabel()` can use temporary
+registers `t0`, `t1`, `t2` and so on, anywhere a `v` or `p` register can be used. The patcher replaces them
+with registers that are free where the code is added, so there is no need to find free registers or to list
+the registers the code uses.
+
+```kt
+execute {
+    SettingsFingerprint.let {
+        // Insert after the last instruction the fingerprint matched.
+        val insertIndex = it.instructionMatches.last().index + 1
+
+        it.method.addInstructions(
+            insertIndex,
+            """
+                invoke-virtual { p0 }, Landroidx/preference/PreferenceFragmentCompat;->getPreferenceScreen()Landroidx/preference/PreferenceScreen;
+                move-result-object t0
+                if-eqz t0, :skip
+                invoke-static { t0 }, Lapp/morphe/extension/SettingsPatch;->createPreference(Landroidx/preference/PreferenceScreen;)Landroidx/preference/Preference;
+                move-result-object t1
+                invoke-virtual { t0, t1 }, Landroidx/preference/PreferenceScreen;->addPreference(Landroidx/preference/Preference;)Z
+                :skip
+                nop
+            """
+        )
+    }
+}
+```
+
+How the registers are chosen:
+
+- A temporary register gets a register that no path from the index reads before writing it,
+  including paths through exception handlers. With an `ExternalLabel`, the register must also be
+  free at the instruction of the label. If the code never continues to the
+  instruction at the index, because it always returns, throws or jumps to an external label,
+  the registers read after the index are free too.
+- Registers the code uses as `v` and `p` registers are never chosen.
+- Registers below `v16` are chosen first. A temporary register used by an instruction that only
+  has 4-bit register fields, such as `iget` or `if-eq`, always gets a register below `v16`.
+- Local registers are chosen before parameter registers. A parameter register that the method
+  does not read anymore still holds the parameter, which code added later can read.
+- Temporary registers work like `v` registers: a long or double in `t0` also uses `t1`,
+  and `{ t0 .. t2 }` is three consecutive registers.
+- Temporary registers hold no value when the code starts, and a temporary register that is read
+  before it is written throws a `PatchException`. They do not keep their value after the code,
+  and each call chooses its own registers.
+
+If not enough registers are free, registers are added to the method without adding instructions,
+so fingerprint match indexes stay valid. This moves the parameter registers up. The method and the added
+code are updated for this, but a parameter register number read before the call (from an instruction or
+`p0Register`) must be read again. A `PatchException` is thrown if an existing instruction cannot use a
+moved parameter register, such as an `iget` of `p0` when `p0` moves above `v15`.
+
+The added code may change to fit the chosen registers, such as `const/4` to `const/16` or a method call
+to a range call, so do not rely on its number of instructions.
+
+`addInstruction(String)`, `replaceInstruction(String)` and `replaceInstructions(String)` do not accept
+temporary registers.
+
+#### 🧮 `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
+
+`findFreeRegister` returns a register that is safe to overwrite at an index, without changing the
+register count of the method. Smali code added with `addInstructions()` can use temporary registers
+instead.
+
+A register is free if no path from the index reads it before writing it. Branches, switches, gotos
+and the exception handlers of try blocks are followed. Registers written soon after the index come
+first. Long and double values are handled as register pairs, and 4-bit registers (`v0` to `v15`) are
+preferred because many instructions can only use those. If no 4-bit register is free,
+a higher register is returned.
 
 Pass every register the injected code reads from as an excluded register,
 so the free register does not overwrite a value the injected code needs.
@@ -369,9 +431,10 @@ The provider has these functions:
 
 `findFreeRegister` and `getFreeRegisterProvider` throw an `IllegalArgumentException` if no
 free register exists at the index.
-This can happen if every register is read before it is written, or if the paths of a branch or
-switch have no free register in common. In that case, add registers to the method instead with
-`cloneParameters()` or `addFreeRegisters(Int)`.
+This can happen if every register is read before it is written. Temporary registers add registers to
+the method when needed. To add registers yourself, use `cloneParameters()` or `addFreeRegisters(Int)`.
+`cloneParameters()` is also the way to read the original value of a parameter after the method
+has overwritten its register.
 
 Both replace the method in its class with a clone that has more registers, so the original method
 must not be modified afterward and the returned method must be used instead. Instructions are added

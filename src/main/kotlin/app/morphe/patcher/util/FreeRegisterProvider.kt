@@ -56,6 +56,8 @@ import java.util.EnumSet
  * Allows allocating multiple free registers for a given index.
  *
  * If you only need a single free register, instead use [findFreeRegister].
+ * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
+ * which are picked automatically.
  *
  * @param index Index you need to use a free register at.
  * @param numberOfFreeRegistersNeeded The minimum free registers to find.
@@ -73,6 +75,8 @@ fun Method.getFreeRegisterProvider(index: Int, numberOfFreeRegistersNeeded: Int,
  * Allows allocating multiple free registers for a given index.
  *
  * If you only need a single free register, instead use [findFreeRegister].
+ * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
+ * which are picked automatically.
  *
  * @param index Index you need to use a free register at.
  * @param numberOfFreeRegistersNeeded The minimum free registers to find.
@@ -299,6 +303,9 @@ class FreeRegisterProvider internal constructor(
  * from the index reads it before writing it. Paths follow branches, switches and the exception
  * handlers of try blocks. Registers written soon after the index are returned first.
  *
+ * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
+ * which are picked automatically.
+ *
  * If you need multiple free registers, then instead use [Method.getFreeRegisterProvider].
  *
  * @param index Index you need to use a free register at.
@@ -321,6 +328,9 @@ fun Method.findFreeRegister(
  * Finds a register that code inserted at index [index] can overwrite. A register is free if no path
  * from the index reads it before writing it. Paths follow branches, switches and the exception
  * handlers of try blocks. Registers written soon after the index are returned first.
+ *
+ * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
+ * which are picked automatically.
  *
  * If you need multiple free registers, then instead use [Method.getFreeRegisterProvider].
  *

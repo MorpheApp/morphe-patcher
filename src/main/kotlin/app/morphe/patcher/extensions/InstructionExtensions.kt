@@ -11,6 +11,7 @@ package app.morphe.patcher.extensions
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.smali.ExternalLabel
+import app.morphe.patcher.util.smali.TemporaryRegisters
 import app.morphe.patcher.util.smali.toInstruction
 import app.morphe.patcher.util.smali.toInstructions
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
@@ -141,6 +142,13 @@ object InstructionExtensions {
      * The instructions can declare their own labels and jump to them. To jump to an instruction
      * of the method, pass an [ExternalLabel] for it and use its name as a label in the instructions.
      *
+     * The instructions can use temporary registers (t0, t1, t2, ...), which are replaced with
+     * registers that are free at the index and at the instructions of the [externalLabels].
+     * If not enough registers are free, registers are added to the method without adding any
+     * instructions, so instruction indices stay the same. Adding registers moves the parameter
+     * registers up, so register numbers of parameter registers read before this call must be
+     * read again. See the patcher documentation for details.
+     *
      * @param index The index to add the instructions at.
      * @param smaliInstructions The instructions to add.
      * @param externalLabels Labels for instructions of the method that [smaliInstructions] jumps to.
@@ -153,16 +161,18 @@ object InstructionExtensions {
         // Resolve the external label indices before any instructions are added.
         val externalLabelIndices = externalLabels.map { externalLabelIndex(it) }
 
+        val prepared = TemporaryRegisters.prepare(this, index, smaliInstructions, externalLabelIndices)
+
         // Create reference dummy instructions for the instructions.
         val nopSmali =
-            StringBuilder(smaliInstructions).also { builder ->
+            StringBuilder(prepared?.smali ?: smaliInstructions).also { builder ->
                 externalLabels.forEach { label ->
                     builder.append("\n:${label.name}\nnop")
                 }
             }.toString()
 
         // Compile the instructions with the dummy labels
-        val compiledInstructions = nopSmali.toInstructions(this)
+        val compiledInstructions = prepared?.compile(nopSmali) ?: nopSmali.toInstructions(this)
 
         // Add the compiled list of instructions to the method.
         addInstructions(

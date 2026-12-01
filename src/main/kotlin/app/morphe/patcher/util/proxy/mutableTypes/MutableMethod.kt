@@ -8,12 +8,21 @@
 
 package app.morphe.patcher.util.proxy.mutableTypes
 
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.util.RegisterShift
+import app.morphe.patcher.util.RegisterShiftException
+import app.morphe.patcher.util.numberOfParameterRegisters
 import app.morphe.patcher.util.proxy.mutableTypes.MutableAnnotation.Companion.toMutable
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethodParameter.Companion.toMutable
 import com.android.tools.smali.dexlib2.HiddenApiRestriction
 import com.android.tools.smali.dexlib2.base.reference.BaseMethodReference
+import com.android.tools.smali.dexlib2.builder.BuilderDebugItem
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
+import com.android.tools.smali.dexlib2.builder.MethodLocation
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
+import com.android.tools.smali.dexlib2.builder.debug.BuilderEndLocal
+import com.android.tools.smali.dexlib2.builder.debug.BuilderRestartLocal
+import com.android.tools.smali.dexlib2.builder.debug.BuilderStartLocal
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.MethodImplementation
 
@@ -74,6 +83,13 @@ class MutableMethod(method: Method) :
      */
     private inner class Implementation(implementation: MethodImplementation) :
         MutableMethodImplementation(implementation) {
+        /**
+         * Registers added with [addRegistersBeforeParameters].
+         */
+        var addedRegisterCount = 0
+
+        override fun getRegisterCount() = super.getRegisterCount() + addedRegisterCount
+
         override fun addInstruction(index: Int, instruction: BuilderInstruction) {
             super.addInstruction(index, instruction)
             instructionsChanged()
@@ -98,6 +114,88 @@ class MutableMethod(method: Method) :
             super.swapInstructions(index1, index2)
             instructionsChanged()
         }
+    }
+
+    /**
+     * @return Why [count] registers cannot be added with [addRegistersBeforeParameters],
+     *         or null if they can be added.
+     */
+    internal fun registersBeforeParametersBlocker(count: Int): String? {
+        val implementation = _implementation ?: return "Method has no implementation"
+        val shift = RegisterShift(implementation.registerCount - numberOfParameterRegisters, count)
+        implementation.instructions.forEachIndexed { index, instruction ->
+            try {
+                shift.shift(instruction)
+            } catch (e: RegisterShiftException) {
+                return "${e.message} at index $index"
+            }
+        }
+        return null
+    }
+
+    /**
+     * Adds [count] registers between the local registers and the parameter registers, without
+     * adding any instructions. The parameter registers are always the last registers of a method,
+     * so they move up by [count], and the existing instructions and debug information are changed
+     * to use the moved registers. The added registers are numbered from the first parameter register
+     * before the change, and no existing code uses them.
+     *
+     * Register numbers of parameter registers read before this from instructions of this method,
+     * or from any other source, are no longer valid.
+     *
+     * @throws PatchException If an instruction cannot use a moved parameter register, such as
+     *                        when a 4-bit register field has no larger format.
+     */
+    internal fun addRegistersBeforeParameters(count: Int) {
+        val implementation = checkNotNull(_implementation) { "Method has no implementation: $this" }
+        val shift = RegisterShift(implementation.registerCount - numberOfParameterRegisters, count)
+
+        val instructions = implementation.instructions
+        val shifted = instructions.mapIndexed { index, instruction ->
+            try {
+                shift.shift(instruction)
+            } catch (e: RegisterShiftException) {
+                throw PatchException("Cannot add registers to method: $this. ${e.message} at index $index", e)
+            }
+        }
+
+        // Debug items are kept by the location of the instruction they are before. The last
+        // location, after the last instruction, has no instruction, so a label is used to get it.
+        val locations = instructions.map { it.location }.toMutableList<MethodLocation>()
+        if (implementation.debugItems.any { it.codeAddress == locations.lastOrNull()?.let { last ->
+                last.codeAddress + last.instruction!!.codeUnits } }) {
+            locations += implementation.newLabelForIndex(instructions.size).location
+        }
+
+        shifted.forEachIndexed { index, instruction ->
+            if (instruction !== instructions[index]) implementation.replaceInstruction(index, instruction)
+        }
+        locations.forEach { location -> shiftDebugItems(location, shift) }
+
+        implementation.addedRegisterCount += count
+        instructionsChanged()
+    }
+
+    private fun shiftDebugItems(location: MethodLocation, shift: RegisterShift) {
+        val items = location.debugItems
+        if (items.none { it is BuilderStartLocal || it is BuilderEndLocal || it is BuilderRestartLocal }) return
+
+        // The order of debug items at the same location matters, so all are added again in order.
+        val shiftedItems = items.map { item ->
+            when (item) {
+                is BuilderStartLocal -> BuilderStartLocal(
+                    shift.shift(item.register),
+                    item.nameReference,
+                    item.typeReference,
+                    item.signatureReference
+                )
+                is BuilderEndLocal -> BuilderEndLocal(shift.shift(item.register))
+                is BuilderRestartLocal -> BuilderRestartLocal(shift.shift(item.register))
+                else -> item
+            }
+        }
+        items.clear()
+        shiftedItems.forEach { item: BuilderDebugItem -> items.add(item) }
     }
 
     fun setDefiningClass(definingClass: String) {
