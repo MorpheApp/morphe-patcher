@@ -77,6 +77,29 @@ class FreeRegisterProviderTest {
     }
 
     @Test
+    fun `does not return a register an exception handler reads`() {
+        val method = method(
+            3,
+            """
+                const-string v0, "message"
+                const/4 v1, 0x0
+                :try_start
+                invoke-static { }, LTest;->run()V
+                :try_end
+                .catch Ljava/lang/Exception; {:try_start .. :try_end} :handler
+                return-void
+                :handler
+                invoke-static { v0 }, LTest;->log(Ljava/lang/String;)V
+                return-void
+            """
+        )
+
+        val provider = method.getFreeRegisterProvider(1, 3)
+        val registers = buildList { while (provider.hasFreeRegisters()) add(provider.getFreeRegister()) }
+        assertEquals(listOf(1, 2), registers)
+    }
+
+    @Test
     fun `finds the register written by a plain move`() {
         val method = method(
             registers = 2,

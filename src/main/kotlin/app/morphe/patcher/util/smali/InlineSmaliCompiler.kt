@@ -1,3 +1,11 @@
+/*
+ * Copyright 2026 Morphe.
+ * https://github.com/MorpheApp/morphe-patcher
+ *
+ * Original forked code:
+ * https://github.com/LisoUseInAIKyrios/revanced-patcher
+ */
+
 package app.morphe.patcher.util.smali
 
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -5,6 +13,7 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
+import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.writer.builder.DexBuilder
 import com.android.tools.smali.smali.LexerErrorInterface
 import com.android.tools.smali.smali.smaliFlexLexer
@@ -37,7 +46,27 @@ class InlineSmaliCompiler {
             parameters: String,
             registers: Int,
             forStaticMethod: Boolean
-        ): List<BuilderInstruction> {
+        ): List<BuilderInstruction> = compileMethod(instructions, parameters, registers, forStaticMethod)
+            .instructions.map { it as BuilderInstruction }
+
+        /**
+         * Compiles smali code for [method], with its parameters and registers.
+         *
+         * @return A method with the compiled code.
+         */
+        internal fun compileMethod(instructions: String, method: MutableMethod): Method = compileMethod(
+            instructions,
+            method.parameters.joinToString("") { it },
+            method.implementation!!.registerCount,
+            AccessFlags.STATIC.isSet(method.accessFlags)
+        )
+
+        private fun compileMethod(
+            instructions: String,
+            parameters: String,
+            registers: Int,
+            forStaticMethod: Boolean
+        ): Method {
             val input =
                 METHOD_TEMPLATE.format(
                     Locale.ENGLISH,
@@ -56,8 +85,15 @@ class InlineSmaliCompiler {
             val parser = smaliParser(tokens)
             val result = parser.smali_file()
             if (parser.numberOfSyntaxErrors > 0 || lexer.numberOfSyntaxErrors > 0) {
+                val temporaryRegisters = if (TemporaryRegisters.contains(instructions)) {
+                    " Temporary registers (t0, t1, ...) can only be used with addInstructions()" +
+                            " and replaceInstructions()."
+                } else {
+                    ""
+                }
                 throw IllegalStateException(
-                    "Encountered ${parser.numberOfSyntaxErrors} parser syntax errors and ${lexer.numberOfSyntaxErrors} lexer syntax errors!"
+                    "Encountered ${parser.numberOfSyntaxErrors} parser syntax errors and ${lexer.numberOfSyntaxErrors} lexer syntax errors!" +
+                            temporaryRegisters
                 )
             }
             val treeStream = CommonTreeNodeStream(result.tree)
@@ -65,7 +101,7 @@ class InlineSmaliCompiler {
             val dexGen = smaliTreeWalker(treeStream)
             dexGen.setDexBuilder(DexBuilder(Opcodes.getDefault()))
             val classDef = dexGen.smali_file()
-            return classDef.methods.first().instructions.map { it as BuilderInstruction }
+            return classDef.methods.first()
         }
     }
 }

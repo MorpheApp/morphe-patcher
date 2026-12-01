@@ -1,0 +1,632 @@
+/*
+ * Copyright 2026 Morphe.
+ * https://github.com/MorpheApp/morphe-patcher
+ */
+
+package app.morphe.patcher.util.smali
+
+import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstructions
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
+import app.morphe.patcher.util.findFreeRegister
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
+import app.morphe.patcher.util.registersUsed
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
+import com.android.tools.smali.dexlib2.iface.debug.StartLocal
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
+import com.android.tools.smali.dexlib2.writer.builder.DexBuilder
+import com.android.tools.smali.smali.smaliFlexLexer
+import com.android.tools.smali.smali.smaliParser
+import com.android.tools.smali.smali.smaliTreeWalker
+import org.antlr.runtime.CommonTokenStream
+import org.antlr.runtime.tree.CommonTreeNodeStream
+import java.io.StringReader
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class TemporaryRegistersTest {
+
+    /**
+     * Assembles a method from smali.
+     */
+    private fun method(
+        registers: Int,
+        body: String,
+        parameters: String = "",
+        returnType: String = "V",
+        static: Boolean = true
+    ): MutableMethod {
+        val smali = """
+            .class public LTest;
+            .super Ljava/lang/Object;
+            .method public ${if (static) "static" else ""} test($parameters)$returnType
+                .registers $registers
+                $body
+            .end method
+        """.trimIndent()
+
+        val lexer = smaliFlexLexer(StringReader(smali), 34)
+        val tokens = CommonTokenStream(lexer)
+        val parser = smaliParser(tokens)
+        val tree = parser.smali_file().tree
+        check(lexer.numberOfSyntaxErrors == 0 && parser.numberOfSyntaxErrors == 0) {
+            "Invalid test smali:\n$smali"
+        }
+
+        val nodes = CommonTreeNodeStream(tree)
+        nodes.tokenStream = tokens
+        val walker = smaliTreeWalker(nodes)
+        walker.setDexBuilder(DexBuilder(Opcodes.getDefault()))
+
+        return walker.smali_file().methods.first().toMutable()
+    }
+
+    private fun MutableMethod.opcodes() = instructions.map { it.opcode }
+
+    private fun MutableMethod.registersAt(index: Int) = instructions[index].registersUsed
+
+    /**
+     * v0 to v15 are read after index 0, and v16 to v19 are written before they are read.
+     */
+    private fun methodWithFreeRegistersAboveV15() = method(
+        20,
+        """
+            invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
+            const/4 v16, 0x0
+            const/4 v17, 0x0
+            const/4 v18, 0x0
+            const/4 v19, 0x0
+            return-void
+        """.replace("const/4 v1", "const/16 v1")
+    )
+
+    @Test
+    fun `replaces temporary registers with free registers`() {
+        val method = method(
+            4,
+            """
+                const/4 v0, 0x1
+                const/4 v1, 0x2
+                add-int v2, v0, v1
+                return v2
+            """,
+            returnType = "I"
+        )
+
+        method.addInstructions(
+            2,
+            """
+                const/4 t0, 0x5
+                invoke-static { t0, v0 }, LFoo;->bar(II)V
+            """
+        )
+
+        // v2 is written by add-int before it is read.
+        assertEquals(listOf(2), method.registersAt(2))
+        assertEquals(listOf(2, 0), method.registersAt(3))
+        assertEquals(4, method.implementation!!.registerCount)
+    }
+
+    @Test
+    fun `does not use registers the code uses`() {
+        val method = method(
+            4,
+            """
+                const/4 v0, 0x1
+                const/4 v1, 0x2
+                add-int v2, v0, v1
+                return v2
+            """,
+            returnType = "I"
+        )
+
+        method.addInstructions(
+            2,
+            """
+                const/4 v2, 0x0
+                const/4 t0, 0x5
+                invoke-static { t0, v2 }, LFoo;->bar(II)V
+            """
+        )
+
+        assertEquals(listOf(3), method.registersAt(3))
+    }
+
+    @Test
+    fun `uses local registers before parameter registers`() {
+        val method = method(
+            2,
+            """
+                const/4 p0, 0x0
+                const/4 v0, 0x1
+                invoke-static { p0, v0 }, LFoo;->read(II)V
+                return-void
+            """,
+            parameters = "I"
+        )
+
+        // p0 is written first, but it holds the parameter for code added later.
+        method.addInstructions(0, "const/4 t0, 0x5\ninvoke-static { t0 }, LFoo;->a(I)V")
+
+        assertEquals(listOf(0), method.registersAt(0))
+    }
+
+    @Test
+    fun `does not use registers an exception handler reads`() {
+        val method = method(
+            3,
+            """
+                const-string v0, "message"
+                :try_start
+                invoke-static { }, LFoo;->a()V
+                :try_end
+                .catch Ljava/lang/Exception; {:try_start .. :try_end} :handler
+                return-void
+                :handler
+                invoke-static { v0 }, LFoo;->log(Ljava/lang/String;)V
+                return-void
+            """
+        )
+
+        // Code added before the return is in the try block, so v0 is still needed.
+        assertNotEquals(0, method.findFreeRegister(2))
+
+        method.addInstructions(2, "invoke-static { }, LFoo;->b()Ljava/lang/Object;\nmove-result-object t0")
+        assertNotEquals(listOf(0), method.registersAt(3))
+    }
+
+    @Test
+    fun `code that does not continue can use every register`() {
+        val method = method(1, "const/4 v0, 0x1\nreturn v0", returnType = "I")
+
+        method.addInstructions(1, "const/4 t0, 0x0\nreturn t0")
+
+        assertEquals(1, method.implementation!!.registerCount)
+        assertEquals(listOf(0), method.registersAt(1))
+    }
+
+    @Test
+    fun `adds registers if none are free without adding instructions`() {
+        val method = method(1, "invoke-static { p0 }, LFoo;->use(I)V\nreturn-void", parameters = "I")
+
+        method.addInstructions(
+            0,
+            """
+                const/4 t0, 0x1
+                invoke-static { t0, p0 }, LFoo;->bar(II)V
+            """
+        )
+
+        assertEquals(2, method.implementation!!.registerCount)
+        // The added register is v0 and p0 moved to v1.
+        assertEquals(listOf(0), method.registersAt(0))
+        assertEquals(listOf(0, 1), method.registersAt(1))
+        assertEquals(listOf(1), method.registersAt(2))
+        assertEquals(4, method.instructions.size)
+    }
+
+    @Test
+    fun `v registers of parameters are moved with the parameters`() {
+        val method = method(1, "invoke-static { p0 }, LFoo;->use(I)V\nreturn-void", parameters = "I")
+
+        // v0 is p0 before registers are added.
+        method.addInstructions(0, "const/4 t0, 0x1\ninvoke-static { t0, v0 }, LFoo;->bar(II)V")
+
+        assertEquals(listOf(0, 1), method.registersAt(1))
+    }
+
+    @Test
+    fun `fails if a parameter register cannot move`() {
+        val method = method(
+            16,
+            """
+                invoke-static/range { v0 .. v14 }, LFoo;->read(IIIIIIIIIIIIIII)V
+                if-eq p0, p0, :end
+                :end
+                return-void
+            """,
+            parameters = "I"
+        )
+
+        val exception = assertFailsWith<PatchException> {
+            method.addInstructions(0, "const/4 t0, 0x1\ninvoke-static { t0 }, LFoo;->a(I)V")
+        }
+        assertTrue("if-eq" in exception.message!!, exception.message)
+        // Nothing changed.
+        assertEquals(16, method.implementation!!.registerCount)
+        assertEquals(3, method.instructions.size)
+    }
+
+    @Test
+    fun `adding registers changes existing instructions to larger formats`() {
+        val method = method(
+            15,
+            """
+                invoke-static { p0 }, LFoo;->use(I)V
+                invoke-static/range { v0 .. v13 }, LFoo;->read(IIIIIIIIIIIIII)V
+                const/4 p0, 0x1
+                move p0, p0
+                return-void
+            """,
+            parameters = "I"
+        )
+
+        method.addInstructions(0, "const/4 t0, 0x0\nconst/4 t1, 0x1\ninvoke-static { t0, t1 }, LFoo;->a(II)V")
+
+        assertEquals(17, method.implementation!!.registerCount)
+        assertEquals(listOf(14, 15), method.registersAt(2))
+        assertEquals(
+            listOf(Opcode.INVOKE_STATIC_RANGE, Opcode.INVOKE_STATIC_RANGE, Opcode.CONST_16, Opcode.MOVE_16),
+            method.opcodes().subList(3, 7)
+        )
+        assertEquals(listOf(16), method.registersAt(3))
+        assertEquals((0..13).toList(), method.registersAt(4))
+        assertEquals(listOf(16), method.registersAt(5))
+        assertEquals(listOf(16, 16), method.registersAt(6))
+    }
+
+    @Test
+    fun `changes instructions to larger formats for registers above v15`() {
+        val method = methodWithFreeRegistersAboveV15()
+
+        method.addInstructions(
+            0,
+            """
+                const/4 t0, 0x1
+                move t1, t0
+                add-int/2addr t1, t0
+                invoke-static { t0, t1 }, LFoo;->b(II)V
+            """
+        )
+
+        assertEquals(
+            listOf(Opcode.CONST_16, Opcode.MOVE_16, Opcode.ADD_INT, Opcode.INVOKE_STATIC_RANGE),
+            method.opcodes().take(4)
+        )
+        assertEquals(listOf(16), method.registersAt(0))
+        assertEquals(listOf(17, 16), method.registersAt(1))
+        assertEquals(listOf(17, 17, 16), method.registersAt(2))
+        assertEquals(listOf(16, 17), method.registersAt(3))
+    }
+
+    @Test
+    fun `copies arguments to consecutive registers`() {
+        val method = methodWithFreeRegistersAboveV15()
+
+        method.addInstructions(
+            0,
+            """
+                const/4 t0, 0x1
+                invoke-static { v3, t0 }, LFoo;->b(Ljava/lang/Object;I)V
+            """
+        )
+
+        assertEquals(
+            listOf(Opcode.CONST_16, Opcode.MOVE_OBJECT_16, Opcode.MOVE_16, Opcode.INVOKE_STATIC_RANGE),
+            method.opcodes().take(4)
+        )
+        assertEquals(listOf(17, 3), method.registersAt(1))
+        assertEquals(listOf(18, 16), method.registersAt(2))
+        assertEquals(listOf(17, 18), method.registersAt(3))
+    }
+
+    @Test
+    fun `fails if a 4-bit register is needed but none is free`() {
+        val method = methodWithFreeRegistersAboveV15()
+
+        assertFailsWith<PatchException> {
+            method.addInstructions(
+                0,
+                """
+                    invoke-static { }, LFoo;->a()LFoo;
+                    move-result-object t0
+                    iget t1, t0, LFoo;->x:I
+                    invoke-static { t1 }, LFoo;->b(I)V
+                """
+            )
+        }
+    }
+
+    @Test
+    fun `wide temporary registers use two consecutive registers`() {
+        val method = method(
+            6,
+            """
+                const/4 v0, 0x0
+                const/4 v2, 0x0
+                invoke-static { v0, v2 }, LFoo;->read(II)V
+                const/4 v1, 0x0
+                const/4 v3, 0x0
+                const/4 v4, 0x0
+                const/4 v5, 0x0
+                return-void
+            """
+        )
+
+        method.addInstructions(
+            2,
+            """
+                const-wide/16 t0, 0x1
+                invoke-static { t0, t1 }, LFoo;->c(J)V
+            """
+        )
+
+        val first = method.registersAt(2).single()
+        assertEquals(listOf(first, first + 1), method.registersAt(3))
+        assertTrue(first != 0 && first != 2 && first + 1 != 2, "Uses a register that is read: $first")
+    }
+
+    @Test
+    fun `register ranges of temporary registers are consecutive`() {
+        val method = method(8, "invoke-static { v1 }, LFoo;->read(I)V\nreturn-void")
+
+        method.addInstructions(
+            0,
+            """
+                const/4 t0, 0x0
+                const/4 t1, 0x1
+                const/4 t2, 0x2
+                invoke-static/range { t0 .. t2 }, LFoo;->c(III)V
+            """
+        )
+
+        val first = method.registersAt(0).single()
+        assertEquals(listOf(first + 1), method.registersAt(1))
+        assertEquals(listOf(first + 2), method.registersAt(2))
+        assertEquals(listOf(first, first + 1, first + 2), method.registersAt(3))
+        assertTrue(1 !in first..first + 2)
+    }
+
+    @Test
+    fun `fails if a temporary register is read before it is written`() {
+        val method = method(4, "return-void")
+
+        val exception = assertFailsWith<PatchException> {
+            method.addInstructions(
+                0,
+                """
+                    invoke-static { }, LFoo;->a()I
+                    move-result t0
+                    if-eqz t1, :skip
+                    invoke-static { t0 }, LFoo;->b(I)V
+                    :skip
+                    nop
+                """
+            )
+        }
+        assertTrue("t1" in exception.message!!, exception.message)
+    }
+
+    @Test
+    fun `temporary registers are also free at external labels`() {
+        val method = method(
+            3,
+            """
+                const/4 v0, 0x1
+                const/4 v1, 0x2
+                invoke-static { v0, v1 }, LFoo;->read(II)V
+                return-void
+            """
+        )
+
+        // v1 is written at index 1, but is read at the label.
+        method.addInstructions(
+            1,
+            """
+                invoke-static { }, LFoo;->a()I
+                move-result t0
+                if-eqz t0, :read
+            """,
+            ExternalLabel("read", method.instructions[2])
+        )
+
+        assertEquals(listOf(2), method.registersAt(2))
+    }
+
+    @Test
+    fun `works at a control flow label`() {
+        val method = method(
+            2,
+            """
+                const/4 v0, 0x1
+                if-eqz v0, :return
+                const/4 v0, 0x2
+                :return
+                return v0
+            """,
+            returnType = "I"
+        )
+
+        method.addInstructionsAtControlFlowLabel(
+            3,
+            """
+                invoke-static { v0 }, LFoo;->a(I)I
+                move-result t0
+                invoke-static { t0 }, LFoo;->b(I)V
+            """
+        )
+
+        assertEquals(listOf(1), method.registersAt(4))
+        assertEquals(Opcode.RETURN, method.instructions.last().opcode)
+    }
+
+    @Test
+    fun `works at a control flow label of a branch`() {
+        val method = method(
+            3,
+            """
+                const/4 v0, 0x1
+                const/4 v1, 0x0
+                :loop
+                if-eqz v0, :end
+                add-int/lit8 v1, v1, 0x1
+                const/4 v0, 0x0
+                goto :loop
+                :end
+                return v1
+            """,
+            returnType = "I"
+        )
+
+        // The if-eqz is added twice for a moment, and its target must still be found.
+        method.addInstructionsAtControlFlowLabel(
+            2,
+            """
+                invoke-static { }, LFoo;->a()I
+                move-result t0
+                invoke-static { t0 }, LFoo;->b(I)V
+            """
+        )
+
+        // v0 and v1 are read after the label, so only v2 is free.
+        assertEquals(listOf(2), method.registersAt(3))
+        assertEquals(Opcode.IF_EQZ, method.instructions[5].opcode)
+    }
+
+    @Test
+    fun `labels and members named like temporary registers are not temporary registers`() {
+        val method = method(2, "return-void")
+
+        method.addInstructions(
+            0,
+            """
+                invoke-static { }, LFoo;->t0()V
+                goto :t1
+                :t1
+                sget v1, LFoo;->t2:I
+            """
+        )
+
+        assertEquals(listOf(1), method.registersAt(2))
+    }
+
+    @Test
+    fun `adding registers moves parameters in debug information`() {
+        val method = method(
+            1,
+            """
+                .local p0, "value":I
+                invoke-static { p0 }, LFoo;->use(I)V
+                return-void
+            """,
+            parameters = "I"
+        )
+
+        method.addInstructions(0, "const/4 t0, 0x1\ninvoke-static { t0 }, LFoo;->a(I)V")
+
+        val local = method.implementation!!.debugItems.filterIsInstance<StartLocal>().single()
+        assertEquals(1, local.register)
+    }
+
+    @Test
+    fun `an instance method keeps p0`() {
+        val method = method(
+            1,
+            "invoke-virtual { p0 }, LTest;->use()V\nreturn-void",
+            static = false
+        )
+
+        method.addInstructions(0, "const/4 t0, 0x7\ninvoke-static { p0, t0 }, LFoo;->a(LTest;I)V")
+
+        assertEquals(listOf(0), method.registersAt(0))
+        assertEquals(listOf(1, 0), method.registersAt(1))
+        assertEquals(listOf(1), method.registersAt(2))
+        assertEquals(7, (method.instructions[0] as NarrowLiteralInstruction).narrowLiteral)
+    }
+
+    @Test
+    fun `replacing instructions frees the registers only they read`() {
+        val method = method(
+            2,
+            """
+                const/4 v0, 0x1
+                const/4 v1, 0x2
+                invoke-static { v0 }, LFoo;->read(I)V
+                nop
+                nop
+                nop
+                nop
+                invoke-static { v1 }, LFoo;->read(I)V
+                return-void
+            """
+        )
+
+        // v0 is free after the replaced instructions are removed, and v1 is read after them.
+        method.replaceInstructions(
+            2,
+            """
+                invoke-static { }, LFoo;->a()I
+                move-result t0
+                if-eqz t0, :skip
+                invoke-static { t0 }, LFoo;->b(I)V
+                :skip
+                nop
+            """
+        )
+
+        assertEquals(2, method.implementation!!.registerCount)
+        assertEquals(9, method.instructions.size)
+        assertEquals(listOf(0), method.registersAt(3))
+        assertEquals(listOf(0), method.registersAt(5))
+        assertEquals(6, (method.instructions[4] as BuilderOffsetInstruction).target.location.index)
+        assertEquals(listOf(1), method.registersAt(7))
+    }
+
+    @Test
+    fun `replacing instructions does not replace the instructions added for temporary registers`() {
+        val method = method(
+            20,
+            """
+                nop
+                nop
+                invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
+                const/16 v16, 0x0
+                const/16 v17, 0x0
+                const/16 v18, 0x0
+                const/16 v19, 0x0
+                return-void
+            """
+        )
+
+        // The arguments are copied to consecutive registers, which adds two instructions.
+        method.replaceInstructions(
+            0,
+            """
+                const/4 t0, 0x1
+                invoke-static { v3, t0 }, LFoo;->b(Ljava/lang/Object;I)V
+            """
+        )
+
+        assertEquals(
+            listOf(
+                Opcode.CONST_16,
+                Opcode.MOVE_OBJECT_16,
+                Opcode.MOVE_16,
+                Opcode.INVOKE_STATIC_RANGE,
+                Opcode.INVOKE_STATIC_RANGE,
+                Opcode.CONST_16,
+            ),
+            method.opcodes().take(6)
+        )
+        assertEquals((0..15).toList(), method.registersAt(4))
+        assertEquals(10, method.instructions.size)
+    }
+
+    @Test
+    fun `single instruction functions do not accept temporary registers`() {
+        val method = method(2, "return-void")
+
+        assertFailsWith<IllegalStateException> { method.addInstruction(0, "const/4 t0, 0x1") }
+        assertFailsWith<IllegalStateException> { method.replaceInstruction(0, "const/4 t0, 0x1") }
+    }
+}

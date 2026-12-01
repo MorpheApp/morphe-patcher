@@ -9,7 +9,7 @@ attribute of the patch bundle manifest. A warning is logged when an older bundle
 
 `addInstructions(Int, String, ExternalLabel...)` replaces `addInstructionsWithLabels()`, which is deprecated.
 
-Labels declared in code added with `addInstructions()` now work at any index.
+Labels declared in code added with `addInstructions()` and `replaceInstructions()` now work at any index.
 
 ```kt
 // Before.
@@ -18,6 +18,44 @@ method.addInstructionsWithLabels(index, smali, ExternalLabel("skip", skipIndex))
 // After.
 method.addInstructions(index, smali, ExternalLabel("skip", skipIndex))
 ```
+
+### 🧮 Temporary registers in smali code
+
+Smali code added with `addInstructions()` and `replaceInstructions()` can use temporary registers
+`t0`, `t1`, ..., which are replaced with free registers. If not enough registers are free, registers
+are added to the method without adding instructions, so fingerprint match indexes stay the same.
+
+```kt
+// Before.
+val registerProvider = getFreeRegisterProvider(insertIndex, 2, p0Register)
+val screenRegister = registerProvider.getFreeRegister()
+val preferenceRegister = registerProvider.getFreeRegister()
+
+addInstructions(
+    insertIndex,
+    """
+        invoke-virtual { p0 }, $getPreferenceScreen
+        move-result-object v$screenRegister
+        invoke-static { v$screenRegister }, $createPreference
+        move-result-object v$preferenceRegister
+        invoke-virtual { v$screenRegister, v$preferenceRegister }, $addPreference
+    """
+)
+
+// After.
+addInstructions(
+    insertIndex,
+    """
+        invoke-virtual { p0 }, $getPreferenceScreen
+        move-result-object t0
+        invoke-static { t0 }, $createPreference
+        move-result-object t1
+        invoke-virtual { t0, t1 }, $addPreference
+    """
+)
+```
+
+See [Advanced APIs](4_apis.md) for details.
 
 ## 2.7.0
 

@@ -11,6 +11,7 @@ package app.morphe.patcher.extensions
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.smali.ExternalLabel
+import app.morphe.patcher.util.smali.TemporaryRegisters
 import app.morphe.patcher.util.smali.toInstruction
 import app.morphe.patcher.util.smali.toInstructions
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
@@ -141,6 +142,13 @@ object InstructionExtensions {
      * The instructions can declare their own labels and jump to them. To jump to an instruction
      * of the method, pass an [ExternalLabel] for it and use its name as a label in the instructions.
      *
+     * The instructions can use temporary registers (t0, t1, t2, ...), which are replaced with
+     * registers that are free at the index and at the instructions of the [externalLabels].
+     * If not enough registers are free, registers are added to the method without adding any
+     * instructions, so instruction indices stay the same. Adding registers moves the parameter
+     * registers up, so register numbers of parameter registers read before this call must be
+     * read again. See the patcher documentation for details.
+     *
      * @param index The index to add the instructions at.
      * @param smaliInstructions The instructions to add.
      * @param externalLabels Labels for instructions of the method that [smaliInstructions] jumps to.
@@ -153,24 +161,40 @@ object InstructionExtensions {
         // Resolve the external label indices before any instructions are added.
         val externalLabelIndices = externalLabels.map { externalLabelIndex(it) }
 
+        val prepared = TemporaryRegisters.prepare(this, index, smaliInstructions, externalLabelIndices)
+
         // Create reference dummy instructions for the instructions.
         val nopSmali =
-            StringBuilder(smaliInstructions).also { builder ->
+            StringBuilder(prepared?.smali ?: smaliInstructions).also { builder ->
                 externalLabels.forEach { label ->
                     builder.append("\n:${label.name}\nnop")
                 }
             }.toString()
 
         // Compile the instructions with the dummy labels
-        val compiledInstructions = nopSmali.toInstructions(this)
+        val compiledInstructions = prepared?.compile(nopSmali) ?: nopSmali.toInstructions(this)
+
+        addCompiledInstructions(index, compiledInstructions, externalLabelIndices)
+    }
+
+    /**
+     * Add compiled smali instructions to a method, and point their labels to instructions of the method.
+     *
+     * @param index The index to add the instructions at.
+     * @param compiledInstructions The compiled instructions, followed by a dummy instruction
+     * for each of the [externalLabelIndices].
+     * @param externalLabelIndices The indices of the instructions of the method the dummy instructions are for.
+     */
+    private fun MutableMethod.addCompiledInstructions(
+        index: Int,
+        compiledInstructions: List<BuilderInstruction>,
+        externalLabelIndices: List<Int>
+    ) {
+        val addedCount = compiledInstructions.size - externalLabelIndices.size
 
         // Add the compiled list of instructions to the method.
-        addInstructions(
-            index,
-            compiledInstructions.subList(0, compiledInstructions.size - externalLabels.size)
-        )
+        addInstructions(index, compiledInstructions.subList(0, addedCount))
 
-        val addedCount = compiledInstructions.size - externalLabels.size
         implementation!!.apply {
             this@apply.instructions.subList(index, index + addedCount)
                 .forEachIndexed { compiledInstructionIndex, compiledInstruction ->
@@ -219,8 +243,7 @@ object InstructionExtensions {
                     // If the compiled instruction targets its own instruction,
                     // which means it points to some of its own, simply an offset has to be applied.
                     val labelIndex = compiledInstruction.target.location.index
-                    val dummyInstructionsStartIndex = compiledInstructions.size - externalLabels.size
-                    if (labelIndex < dummyInstructionsStartIndex) {
+                    if (labelIndex < addedCount) {
                         // Get the targets index (insertion index + the index of the dummy instruction).
                         makeNewLabel(index + labelIndex)
                         return@forEachIndexed
@@ -230,8 +253,8 @@ object InstructionExtensions {
                     // we can find the real instruction which it was created for by calculation.
 
                     // Get the index of the external label which the dummy instruction was created for.
-                    // This works because we created the dummy instructions in the same order as the externalLabels list.
-                    val targetIndex = externalLabelIndices[labelIndex - dummyInstructionsStartIndex]
+                    // This works because the dummy instructions were created in the same order as the external labels.
+                    val targetIndex = externalLabelIndices[labelIndex - addedCount]
 
                     // Instructions at or after the insertion index were moved by the added instructions.
                     makeNewLabel(if (targetIndex >= index) targetIndex + addedCount else targetIndex)
@@ -364,13 +387,30 @@ object InstructionExtensions {
     /**
      * Replace instructions at the given index.
      *
+     * As many instructions are replaced as [smaliInstructions] has. The instructions can declare
+     * their own labels and jump to them, and can use temporary registers (t0, t1, t2, ...)
+     * the same as [addInstructions]. Registers that only the replaced instructions read are free.
+     * Instructions the patcher adds for temporary registers, such as moves to call a method with
+     * a range call, do not replace more instructions, so the instructions after them move by as many.
+     *
      * @param index The index to replace the instructions at.
      * @param smaliInstructions The smali instructions to replace the instructions with.
      */
     fun MutableMethod.replaceInstructions(
         index: Int,
         smaliInstructions: String
-    ) = implementation!!.replaceInstructions(index, smaliInstructions.toInstructions(this))
+    ) {
+        if (TemporaryRegisters.contains(smaliInstructions)) {
+            // Remove the instructions first, so the registers only they read are free.
+            removeInstructions(index, TemporaryRegisters.instructionCount(smaliInstructions))
+            addInstructions(index, smaliInstructions)
+            return
+        }
+
+        val compiledInstructions = smaliInstructions.toInstructions(this)
+        removeInstructions(index, compiledInstructions.size)
+        addCompiledInstructions(index, compiledInstructions, emptyList())
+    }
 
     /**
      * Get an instruction at the given index.
