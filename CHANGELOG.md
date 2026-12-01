@@ -1,3 +1,10 @@
+# [2.8.0-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.1-dev.1...v2.8.0-dev.1) (2026-12-01)
+
+
+### Features
+
+* Declare and use temporary registers without finding them ([#307](https://github.com/MorpheApp/morphe-patcher/issues/307)) ([c745d6b](https://github.com/MorpheApp/morphe-patcher/commit/c745d6bc22713bff4a2996b790d0f32aba50640f))
+
 ## [2.7.1-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.7.0...v2.7.1-dev.1) (2026-12-01)
 
 
