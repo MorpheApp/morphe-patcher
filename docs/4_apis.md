@@ -21,7 +21,7 @@ a fingerprint is declared.
 11. 🔌 Let extension code call obfuscated app code with `addPatchInterface()`
 12. 🔁 Change every matching instruction in all methods with `matchAllMethodIndicesForEach()`
 13. ✏️ Replace strings in all methods with `replaceStrings()`
-14. 🏷️ Insert code that jumps to existing code with `addInstructionsWithLabels()` and `addInstructionsAtControlFlowLabel()`
+14. 🏷️ Insert code that jumps to existing code with `addInstructions()` and `ExternalLabel`, or runs at a branch target with `addInstructionsAtControlFlowLabel()`
 15. 🔤 Find classes by the strings they contain with `classDefByStrings(String)`
 16. 🆔 Look up resource ids with `resourceId(ResourceType, String)` and `hasResourceId(ResourceType, String)`
 17. ✅ Run extra checks while developing patches with `validate`
@@ -744,12 +744,12 @@ execute {
 - An exact string declared more than once in a call throws an `IllegalArgumentException`.
 - Strings in annotations and the initial values of static fields are not changed.
 
-#### 🏷️ `addInstructionsWithLabels()` and `addInstructionsAtControlFlowLabel()`
+#### 🏷️ Labels in `addInstructions()` and `addInstructionsAtControlFlowLabel()`
 
-Added smali can declare its own labels, but it cannot jump to an instruction outside of the added code.
+Smali code added with `addInstructions()` can declare its own labels and jump to them.
 
-**With a `nop`:** end the added code with a label on a `nop`. Control flow stays inside the added code,
-and the `nop` does nothing at runtime.
+**With a `nop`:** to skip to the end of the added code, end it with a label on a `nop`. Control flow stays
+inside the added code, and the `nop` does nothing at runtime.
 
 ```kt
 execute {
@@ -769,7 +769,7 @@ execute {
 
 This needs a free register for `v0`, see `findFreeRegister` above.
 
-**With an `ExternalLabel`:** `addInstructionsWithLabels` jumps to an existing instruction instead.
+**With an `ExternalLabel`:** the added code jumps to an existing instruction instead.
 Pass an `ExternalLabel(name, instruction)`, `ExternalLabel(name, targetIndex)`, or `ExternalLabel(name, instructionMatch)`
 for each outside label the smali refers to. An index is the index of the instruction before the new instructions are added.
 
@@ -777,7 +777,7 @@ for each outside label the smali refers to. An index is the index of the instruc
 execute {
     val method = ShowAdsFingerprint.method
 
-    method.addInstructionsWithLabels(
+    method.addInstructions(
         0,
         """
             invoke-static { }, Lapp/morphe/extension/AdsPatch;->hideAds()Z

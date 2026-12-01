@@ -32,7 +32,6 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.InstructionFilter
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.externalLabelIndex
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -166,7 +165,7 @@ fun MutableMethod.addInstructionsAtControlFlowLabel(
 
     // Add patch code at same index as duplicated instruction,
     // so it uses the original instruction control flow label.
-    addInstructionsWithLabels(insertIndex + 1, instructions, *adjustedLabels)
+    addInstructions(insertIndex + 1, instructions, *adjustedLabels)
 
     // Remove original non duplicated instruction.
     removeInstruction(insertIndex)

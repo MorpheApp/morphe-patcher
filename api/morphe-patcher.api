@@ -751,7 +751,8 @@ public final class app/morphe/patcher/extensions/InstructionExtensions {
 	public final fun addInstruction (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;ILjava/lang/String;)V
 	public final fun addInstruction (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;Lcom/android/tools/smali/dexlib2/builder/BuilderInstruction;)V
 	public final fun addInstruction (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;Ljava/lang/String;)V
-	public final fun addInstructions (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;ILjava/lang/String;)V
+	public final synthetic fun addInstructions (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;ILjava/lang/String;)V
+	public final fun addInstructions (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;ILjava/lang/String;[Lapp/morphe/patcher/util/smali/ExternalLabel;)V
 	public final fun addInstructions (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;ILjava/util/List;)V
 	public final synthetic fun addInstructions (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;Ljava/lang/String;)V
 	public final fun addInstructions (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;Ljava/util/List;)V

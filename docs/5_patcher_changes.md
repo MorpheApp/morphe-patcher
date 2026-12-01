@@ -3,6 +3,22 @@
 Patches built for an older Morphe Patcher keep the old behavior, decided by the `Patcher-Version`
 attribute of the patch bundle manifest. A warning is logged when an older bundle gets a newer behavior.
 
+## 2.8.0
+
+### 🏷️ External labels with `addInstructions()`
+
+`addInstructions(Int, String, ExternalLabel...)` replaces `addInstructionsWithLabels()`, which is deprecated.
+
+Labels declared in code added with `addInstructions()` now work at any index.
+
+```kt
+// Before.
+method.addInstructionsWithLabels(index, smali, ExternalLabel("skip", skipIndex))
+
+// After.
+method.addInstructions(index, smali, ExternalLabel("skip", skipIndex))
+```
+
 ## 2.7.0
 
 ### ➕ Add methods with `addMethod()`
