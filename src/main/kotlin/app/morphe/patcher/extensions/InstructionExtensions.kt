@@ -136,32 +136,16 @@ object InstructionExtensions {
     fun MutableMethod.addInstructions(instructions: List<BuilderInstruction>) = implementation!!.addInstructions(instructions)
 
     /**
-     * Add instructions to a method.
-     *
-     * @param smaliInstructions The instructions to add.
-     */
-    fun MutableMethod.addInstructions(
-        index: Int,
-        smaliInstructions: String
-    ) = implementation!!.addInstructions(index, smaliInstructions.toInstructions(this))
-
-    /**
-     * Add instructions to a method.
-     *
-     * @param smaliInstructions The instructions to add.
-     */
-    @Deprecated("Use addInstructions(int, String)", level = DeprecationLevel.HIDDEN)
-    fun MutableMethod.addInstructions(smaliInstructions: String) = implementation!!.addInstructions(smaliInstructions.toInstructions(this))
-
-    /**
      * Add instructions to a method at the given index.
+     *
+     * The instructions can declare their own labels and jump to them. To jump to an instruction
+     * of the method, pass an [ExternalLabel] for it and use its name as a label in the instructions.
      *
      * @param index The index to add the instructions at.
      * @param smaliInstructions The instructions to add.
-     * @param externalLabels A list of [ExternalLabel] for instructions outside of [smaliInstructions].
+     * @param externalLabels Labels for instructions of the method that [smaliInstructions] jumps to.
      */
-// Special function for adding instructions with external labels.
-    fun MutableMethod.addInstructionsWithLabels(
+    fun MutableMethod.addInstructions(
         index: Int,
         smaliInstructions: String,
         vararg externalLabels: ExternalLabel
@@ -254,6 +238,40 @@ object InstructionExtensions {
                 }
         }
     }
+
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun MutableMethod.addInstructions(
+        index: Int,
+        smaliInstructions: String
+    ) = addInstructions(index, smaliInstructions, *emptyArray<ExternalLabel>())
+
+    /**
+     * Add instructions to a method.
+     *
+     * @param smaliInstructions The instructions to add.
+     */
+    @Deprecated("Use addInstructions(int, String)", level = DeprecationLevel.HIDDEN)
+    fun MutableMethod.addInstructions(smaliInstructions: String) = implementation!!.addInstructions(smaliInstructions.toInstructions(this))
+
+    /**
+     * Add instructions to a method at the given index.
+     *
+     * @param index The index to add the instructions at.
+     * @param smaliInstructions The instructions to add.
+     * @param externalLabels Labels for instructions of the method that [smaliInstructions] jumps to.
+     */
+    @Deprecated(
+        "addInstructions() now supports labels",
+        ReplaceWith(
+            "addInstructions(index, smaliInstructions, *externalLabels)",
+            "app.morphe.patcher.extensions.InstructionExtensions.addInstructions"
+        )
+    )
+    fun MutableMethod.addInstructionsWithLabels(
+        index: Int,
+        smaliInstructions: String,
+        vararg externalLabels: ExternalLabel
+    ) = addInstructions(index, smaliInstructions, *externalLabels)
 
     /**
      * Get the index of the instruction an [ExternalLabel] is for.
