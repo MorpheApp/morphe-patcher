@@ -383,6 +383,33 @@ private object InstructionExtensionsTest {
             }
         }
 
+    @Test
+    fun replaceSmaliInstructionsWithInternalLabelInMethodIndexed() =
+        applyToMethod {
+            replaceInstructions(
+                5,
+                """
+                    if-eqz v0, :skip
+                    const/16 v1, 0
+                    :skip
+                    nop
+                """
+            )
+
+            val branch = getInstruction<BuilderOffsetInstruction>(5)
+            val target = branch.target.location
+
+            // The label must point to the nop of this method, not the compiled snippet.
+            assertEquals(7, target.index)
+            assertSame(getInstruction(7), target.instruction)
+            assertEquals(Opcode.NOP, target.instruction!!.opcode)
+            // if-eqz (2 code units) + const/16 (2 code units).
+            assertEquals(4, branch.codeOffset)
+            // Three instructions are replaced.
+            assertRegisterIs(8, 8)
+            assertEquals(10, implementation!!.instructions.size)
+        }
+
     // region Helper methods
 
     private fun applyToImplementation(block: MutableMethodImplementation.() -> Unit) {

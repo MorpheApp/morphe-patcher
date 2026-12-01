@@ -87,7 +87,7 @@ class InlineSmaliCompiler {
             if (parser.numberOfSyntaxErrors > 0 || lexer.numberOfSyntaxErrors > 0) {
                 val temporaryRegisters = if (TemporaryRegisters.contains(instructions)) {
                     " Temporary registers (t0, t1, ...) can only be used with addInstructions()" +
-                            " and addInstructionsAtControlFlowLabel()."
+                            " and replaceInstructions()."
                 } else {
                     ""
                 }

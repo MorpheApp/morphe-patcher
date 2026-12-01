@@ -276,16 +276,15 @@ execute {
 }
 ```
 
-#### 🧮 Temporary registers `t0`, `t1`, ... in `addInstructions()`
+#### 🧮 Temporary registers `t0`, `t1`, ... in `addInstructions()` and `replaceInstructions()`
 
 Injected code often needs a register to hold a temporary value. Using a hard coded register such as
 `v0` is fragile, because the original code may still need the value in that register after the
 injected code runs.
 
-Smali code added with `addInstructions()` and `addInstructionsAtControlFlowLabel()` can use temporary
-registers `t0`, `t1`, `t2` and so on, anywhere a `v` or `p` register can be used. The patcher replaces them
-with registers that are free where the code is added, so there is no need to find free registers or to list
-the registers the code uses.
+Smali code added with `addInstructions()` and `replaceInstructions()` can use temporary registers `t0`, `t1`,
+`t2` and so on, anywhere a `v` or `p` register can be used. The patcher replaces them with registers that are
+free where the code is added, so there is no need to find free registers or to list the registers the code uses.
 
 ```kt
 execute {
@@ -337,8 +336,11 @@ moved parameter register, such as an `iget` of `p0` when `p0` moves above `v15`.
 The added code may change to fit the chosen registers, such as `const/4` to `const/16` or a method call
 to a range call, so do not rely on its number of instructions.
 
-`addInstruction(String)`, `replaceInstruction(String)` and `replaceInstructions(String)` do not accept
-temporary registers.
+`replaceInstructions(String)` replaces as many instructions as the smali code has, and the registers that
+only those instructions read are free. Instructions added to fit the chosen registers do not replace more
+instructions.
+
+`addInstruction(String)` and `replaceInstruction(String)` do not accept temporary registers.
 
 #### 🧮 `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
 
@@ -809,7 +811,7 @@ execute {
 
 #### 🏷️ Labels in `addInstructions()` and `addInstructionsAtControlFlowLabel()`
 
-Smali code added with `addInstructions()` can declare its own labels and jump to them.
+Smali code added with `addInstructions()` or `replaceInstructions()` can declare its own labels and jump to them.
 
 **With a `nop`:** to skip to the end of the added code, end it with a label on a `nop`. Control flow stays
 inside the added code, and the `nop` does nothing at runtime.

@@ -9,7 +9,7 @@ attribute of the patch bundle manifest. A warning is logged when an older bundle
 
 `addInstructions(Int, String, ExternalLabel...)` replaces `addInstructionsWithLabels()`, which is deprecated.
 
-Labels declared in code added with `addInstructions()` now work at any index.
+Labels declared in code added with `addInstructions()` and `replaceInstructions()` now work at any index.
 
 ```kt
 // Before.
@@ -21,9 +21,9 @@ method.addInstructions(index, smali, ExternalLabel("skip", skipIndex))
 
 ### 🧮 Temporary registers in smali code
 
-Smali code added with `addInstructions()` can use temporary registers `t0`, `t1`, ..., which are
-replaced with free registers. If not enough registers are free, registers are added to the method
-without adding instructions, so fingerprint match indexes stay the same.
+Smali code added with `addInstructions()` and `replaceInstructions()` can use temporary registers
+`t0`, `t1`, ..., which are replaced with free registers. If not enough registers are free, registers
+are added to the method without adding instructions, so fingerprint match indexes stay the same.
 
 ```kt
 // Before.

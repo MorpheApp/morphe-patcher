@@ -86,6 +86,17 @@ internal object TemporaryRegisters {
     fun contains(smali: String) = temporaryRegisterTokens(smali).isNotEmpty()
 
     /**
+     * @return The number of instructions of [smali], before its temporary registers are replaced.
+     * @throws PatchException If [smali] cannot be parsed.
+     */
+    fun instructionCount(smali: String): Int =
+        try {
+            Snippet.parse(smali, temporaryRegisterTokens(smali)).instructionCount
+        } catch (e: PatchException) {
+            throw PatchException("${e.message}\n${smali.trimIndent()}", e)
+        }
+
+    /**
      * Replaces the temporary registers of [smali] with registers that are free at [index],
      * adding registers to the method if needed.
      *
@@ -187,6 +198,7 @@ internal object TemporaryRegisters {
     private class Snippet(
         val code: String,
         val statements: List<Statement>,
+        val instructionCount: Int,
         val fallsThrough: Boolean
     ) {
         companion object {
@@ -216,6 +228,7 @@ internal object TemporaryRegisters {
                     ?: throw PatchException("No instructions found")
 
                 val statements = mutableListOf<Statement>()
+                var instructionCount = 0
                 // The code continues to the instruction after it, unless its last instruction returns,
                 // throws or jumps, and no label is after the last instruction.
                 var lastInstructionContinues = true
@@ -228,6 +241,7 @@ internal object TemporaryRegisters {
                         smaliParser.tokenNames[item.type].startsWith("I_STATEMENT_") -> {
                             // The label of a payload is not a jump target.
                             labelWithoutInstruction = false
+                            instructionCount++
                             val opcode = opcodes.getOpcodeByName(item.getChild(0).text) ?: return@forEach
 
                             statements += parseStatement(item as CommonTree, opcode, code, temporaryStarts)
@@ -240,7 +254,7 @@ internal object TemporaryRegisters {
                     }
                 }
 
-                return Snippet(code, statements, lastInstructionContinues || labelWithoutInstruction)
+                return Snippet(code, statements, instructionCount, lastInstructionContinues || labelWithoutInstruction)
             }
 
             private fun parseStatement(

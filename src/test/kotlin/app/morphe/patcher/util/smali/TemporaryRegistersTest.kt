@@ -9,6 +9,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
 import app.morphe.patcher.util.findFreeRegister
@@ -17,6 +18,7 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMuta
 import app.morphe.patcher.util.registersUsed
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.iface.debug.StartLocal
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.writer.builder.DexBuilder
@@ -540,6 +542,84 @@ class TemporaryRegistersTest {
         assertEquals(listOf(1, 0), method.registersAt(1))
         assertEquals(listOf(1), method.registersAt(2))
         assertEquals(7, (method.instructions[0] as NarrowLiteralInstruction).narrowLiteral)
+    }
+
+    @Test
+    fun `replacing instructions frees the registers only they read`() {
+        val method = method(
+            2,
+            """
+                const/4 v0, 0x1
+                const/4 v1, 0x2
+                invoke-static { v0 }, LFoo;->read(I)V
+                nop
+                nop
+                nop
+                nop
+                invoke-static { v1 }, LFoo;->read(I)V
+                return-void
+            """
+        )
+
+        // v0 is free after the replaced instructions are removed, and v1 is read after them.
+        method.replaceInstructions(
+            2,
+            """
+                invoke-static { }, LFoo;->a()I
+                move-result t0
+                if-eqz t0, :skip
+                invoke-static { t0 }, LFoo;->b(I)V
+                :skip
+                nop
+            """
+        )
+
+        assertEquals(2, method.implementation!!.registerCount)
+        assertEquals(9, method.instructions.size)
+        assertEquals(listOf(0), method.registersAt(3))
+        assertEquals(listOf(0), method.registersAt(5))
+        assertEquals(6, (method.instructions[4] as BuilderOffsetInstruction).target.location.index)
+        assertEquals(listOf(1), method.registersAt(7))
+    }
+
+    @Test
+    fun `replacing instructions does not replace the instructions added for temporary registers`() {
+        val method = method(
+            20,
+            """
+                nop
+                nop
+                invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
+                const/16 v16, 0x0
+                const/16 v17, 0x0
+                const/16 v18, 0x0
+                const/16 v19, 0x0
+                return-void
+            """
+        )
+
+        // The arguments are copied to consecutive registers, which adds two instructions.
+        method.replaceInstructions(
+            0,
+            """
+                const/4 t0, 0x1
+                invoke-static { v3, t0 }, LFoo;->b(Ljava/lang/Object;I)V
+            """
+        )
+
+        assertEquals(
+            listOf(
+                Opcode.CONST_16,
+                Opcode.MOVE_OBJECT_16,
+                Opcode.MOVE_16,
+                Opcode.INVOKE_STATIC_RANGE,
+                Opcode.INVOKE_STATIC_RANGE,
+                Opcode.CONST_16,
+            ),
+            method.opcodes().take(6)
+        )
+        assertEquals((0..15).toList(), method.registersAt(4))
+        assertEquals(10, method.instructions.size)
     }
 
     @Test
