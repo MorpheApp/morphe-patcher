@@ -1,3 +1,10 @@
+## [2.8.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.8.0...v2.8.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* Support a label after the last instruction in `addInstructions()` and `replaceInstructions()` ([734cdb8](https://github.com/MorpheApp/morphe-patcher/commit/734cdb8419bfdd019a68c9e19ac779fd44898fcf)), closes [#311](https://github.com/MorpheApp/morphe-patcher/issues/311)
+
 ## [2.8.1-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.8.0...v2.8.1-dev.1) (2026-12-02)
 
 
