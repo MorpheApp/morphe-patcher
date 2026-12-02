@@ -814,7 +814,8 @@ execute {
 Smali code added with `addInstructions()` or `replaceInstructions()` can declare its own labels and jump to them.
 
 **With a `nop`:** to skip to the end of the added code, end it with a label on a `nop`. Control flow stays
-inside the added code, and the `nop` does nothing at runtime.
+inside the added code, and the `nop` does nothing at runtime. A label at the end without a `nop` also works,
+and points to the instruction after the added code.
 
 ```kt
 execute {

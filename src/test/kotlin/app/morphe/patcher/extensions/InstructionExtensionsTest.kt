@@ -184,6 +184,73 @@ private object InstructionExtensionsTest {
         }
 
     @Test
+    fun addSmaliInstructionsWithTrailingLabelToMethodIndexed() =
+        applyToMethod {
+            addInstructions(
+                5,
+                """
+                    if-eqz v0, :continue
+                    const/16 v1, 0
+                    :continue
+                """
+            )
+
+            val branch = getInstruction<BuilderOffsetInstruction>(5)
+            val target = branch.target.location
+
+            // The label points to the instruction that was at the index.
+            assertEquals(7, target.index)
+            assertSame(getInstruction(7), target.instruction)
+            assertRegisterIs(5, 7)
+            assertEquals(12, implementation!!.instructions.size)
+        }
+
+    @Test
+    fun addSmaliInstructionsWithTrailingLabelAndExternalLabel() =
+        applyToMethod {
+            val label = ExternalLabel("testLabel", getInstruction(8))
+
+            addInstructions(
+                5,
+                """
+                    if-eqz v0, :continue
+                    goto :${label.name}
+                    :continue
+                """,
+                label
+            )
+
+            // The trailing label points to the instruction that was at the index, not the external label.
+            val branch = getInstruction<BuilderOffsetInstruction>(5)
+            assertSame(getInstruction(7), branch.target.location.instruction)
+            assertRegisterIs(5, 7)
+
+            val goto = getInstruction<BuilderOffsetInstruction>(6)
+            assertSame(getInstruction(10), goto.target.location.instruction)
+            assertRegisterIs(8, 10)
+            assertEquals(12, implementation!!.instructions.size)
+        }
+
+    @Test
+    fun addSmaliInstructionsWithTrailingLabelAndTemporaryRegister() =
+        applyToMethod {
+            addInstructions(
+                5,
+                """
+                    const/4 t0, 0x0
+                    if-eqz t0, :continue
+                    const/16 t0, 0
+                    :continue
+                """
+            )
+
+            val branch = getInstruction<BuilderOffsetInstruction>(6)
+            assertSame(getInstruction(8), branch.target.location.instruction)
+            assertRegisterIs(5, 8)
+            assertEquals(13, implementation!!.instructions.size)
+        }
+
+    @Test
     fun addSmaliInstructionsWithExternalLabelToMethodIndexed() =
         applyToMethod {
             val label = ExternalLabel("testLabel", getInstruction(5))
@@ -407,6 +474,26 @@ private object InstructionExtensionsTest {
             assertEquals(4, branch.codeOffset)
             // Three instructions are replaced.
             assertRegisterIs(8, 8)
+            assertEquals(10, implementation!!.instructions.size)
+        }
+
+    @Test
+    fun replaceSmaliInstructionsWithTrailingLabelInMethodIndexed() =
+        applyToMethod {
+            replaceInstructions(
+                5,
+                """
+                    if-eqz v0, :continue
+                    const/16 v1, 0
+                    :continue
+                """
+            )
+
+            val branch = getInstruction<BuilderOffsetInstruction>(5)
+
+            // The label points to the instruction after the replaced instructions.
+            assertSame(getInstruction(7), branch.target.location.instruction)
+            assertRegisterIs(7, 7)
             assertEquals(10, implementation!!.instructions.size)
         }
 
