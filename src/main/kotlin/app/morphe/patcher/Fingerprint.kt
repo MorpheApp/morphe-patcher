@@ -14,11 +14,11 @@ import app.morphe.patcher.Fingerprint.Companion.SLOW_MATCH_NANOS
 import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
 import app.morphe.patcher.logging.toLogString
 import app.morphe.patcher.patch.BytecodePatchContext
+import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.currentBytecode
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.validate
-import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.PatchClasses
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableField
@@ -1131,7 +1131,7 @@ open class Fingerprint private constructor(
          * Resolving a fingerprint that takes longer than this is logged if
          * [PatcherConfig.validate] is set.
          */
-        private val SLOW_MATCH_NANOS = TimeUnit.MILLISECONDS.toNanos(30)
+        private val SLOW_MATCH_NANOS = TimeUnit.MILLISECONDS.toNanos(10)
 
         /**
          * The indexes of the declared methods limit the candidate classes only
