@@ -5,7 +5,6 @@ package app.morphe.patcher.extensions
 import app.morphe.patcher.Match
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.removeInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.removeInstructions
@@ -27,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 
 private object InstructionExtensionsTest {
     private lateinit var testMethod: MutableMethod
@@ -140,7 +140,7 @@ private object InstructionExtensionsTest {
     @Test
     fun addSmaliInstructionsToMethodIndexed() =
         applyToMethod {
-            addInstructionsWithLabels(5, getTestSmaliInstructions(0..1)).also {
+            addInstructions(5, getTestSmaliInstructions(0..1)).also {
                 assertRegisterIs(0, 5)
                 assertRegisterIs(1, 6)
 
@@ -160,11 +160,35 @@ private object InstructionExtensionsTest {
         }
 
     @Test
+    fun addSmaliInstructionsWithInternalLabelToMethodIndexed() =
+        applyToMethod {
+            addInstructions(
+                5,
+                """
+                    if-eqz v0, :skip
+                    const/16 v1, 0
+                    :skip
+                    nop
+                """
+            )
+
+            val branch = getInstruction<BuilderOffsetInstruction>(5)
+            val target = branch.target.location
+
+            // The label must point to the added nop of this method, not the compiled snippet.
+            assertEquals(7, target.index)
+            assertSame(getInstruction(7), target.instruction)
+            assertEquals(Opcode.NOP, target.instruction!!.opcode)
+            // if-eqz (2 code units) + const/16 (2 code units).
+            assertEquals(4, branch.codeOffset)
+        }
+
+    @Test
     fun addSmaliInstructionsWithExternalLabelToMethodIndexed() =
         applyToMethod {
             val label = ExternalLabel("testLabel", getInstruction(5))
 
-            addInstructionsWithLabels(
+            addInstructions(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
                 label
@@ -186,7 +210,7 @@ private object InstructionExtensionsTest {
         applyToMethod {
             val label = ExternalLabel("testLabel", 5)
 
-            addInstructionsWithLabels(
+            addInstructions(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
                 label
@@ -208,7 +232,7 @@ private object InstructionExtensionsTest {
         applyToMethod {
             val label = ExternalLabel("testLabel", 2)
 
-            addInstructionsWithLabels(
+            addInstructions(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
                 label
@@ -227,7 +251,7 @@ private object InstructionExtensionsTest {
             val instructionMatch = Match.InstructionMatch(opcode(Opcode.CONST_16), 5, getInstruction(5))
             val label = ExternalLabel("testLabel", instructionMatch)
 
-            addInstructionsWithLabels(
+            addInstructions(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
                 label
@@ -251,7 +275,7 @@ private object InstructionExtensionsTest {
             val immutableInstruction = sourceMethod.implementation!!.instructions.elementAt(5)
             val label = ExternalLabel("testLabel", immutableInstruction)
 
-            addInstructionsWithLabels(
+            addInstructions(
                 5,
                 getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
                 label
@@ -275,7 +299,7 @@ private object InstructionExtensionsTest {
             val label = ExternalLabel("testLabel", foreignInstruction)
 
             assertFailsWith<PatchException> {
-                addInstructionsWithLabels(
+                addInstructions(
                     5,
                     getTestSmaliInstructions(0..1).plus("\n").plus("goto :${label.name}"),
                     label
@@ -293,7 +317,7 @@ private object InstructionExtensionsTest {
             addInstructions(0, getTestSmaliInstruction(0))
 
             assertFailsWith<PatchException> {
-                addInstructionsWithLabels(5, "goto :${label.name}", label)
+                addInstructions(5, "goto :${label.name}", label)
             }
         }
 
@@ -303,7 +327,7 @@ private object InstructionExtensionsTest {
             val label = ExternalLabel("testLabel", 10)
 
             assertFailsWith<PatchException> {
-                addInstructionsWithLabels(5, "goto :${label.name}", label)
+                addInstructions(5, "goto :${label.name}", label)
             }
 
             // The method is not changed if a label is invalid.
@@ -357,6 +381,33 @@ private object InstructionExtensionsTest {
                 assertRegisterIs(1, 6)
                 assertRegisterIs(7, 7)
             }
+        }
+
+    @Test
+    fun replaceSmaliInstructionsWithInternalLabelInMethodIndexed() =
+        applyToMethod {
+            replaceInstructions(
+                5,
+                """
+                    if-eqz v0, :skip
+                    const/16 v1, 0
+                    :skip
+                    nop
+                """
+            )
+
+            val branch = getInstruction<BuilderOffsetInstruction>(5)
+            val target = branch.target.location
+
+            // The label must point to the nop of this method, not the compiled snippet.
+            assertEquals(7, target.index)
+            assertSame(getInstruction(7), target.instruction)
+            assertEquals(Opcode.NOP, target.instruction!!.opcode)
+            // if-eqz (2 code units) + const/16 (2 code units).
+            assertEquals(4, branch.codeOffset)
+            // Three instructions are replaced.
+            assertRegisterIs(8, 8)
+            assertEquals(10, implementation!!.instructions.size)
         }
 
     // region Helper methods

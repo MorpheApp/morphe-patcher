@@ -37,6 +37,8 @@ import app.morphe.patcher.util.FreeRegisterProvider.Companion.wideThirdRegisterO
 import app.morphe.patcher.util.FreeRegisterProvider.Companion.writeOpcodes
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcode.*
+import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
+import com.android.tools.smali.dexlib2.builder.BuilderSwitchPayload
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
@@ -54,16 +56,16 @@ import java.util.EnumSet
  * Allows allocating multiple free registers for a given index.
  *
  * If you only need a single free register, instead use [findFreeRegister].
+ * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
+ * which are picked automatically.
  *
  * @param index Index you need to use a free register at.
  * @param numberOfFreeRegistersNeeded The minimum free registers to find.
  * @param registersToExclude Registers to exclude, and consider as used. For most use cases,
  *                           all registers used in injected code should be specified.
  *
- * @throws IllegalArgumentException If no free registers can be found at the given index.
- *                                  This includes unusual method indexes that read from every
- *                                  register before any registers are written to, or if the paths of
- *                                  a branch or switch statement have no common free registers.
+ * @throws IllegalArgumentException If no free registers can be found at the given index,
+ *                                  such as when every register is read before it is written.
  */
 fun Method.getFreeRegisterProvider(index: Int, numberOfFreeRegistersNeeded: Int, registersToExclude: List<Int>) =
     FreeRegisterProvider(this, index, numberOfFreeRegistersNeeded, registersToExclude)
@@ -73,16 +75,16 @@ fun Method.getFreeRegisterProvider(index: Int, numberOfFreeRegistersNeeded: Int,
  * Allows allocating multiple free registers for a given index.
  *
  * If you only need a single free register, instead use [findFreeRegister].
+ * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
+ * which are picked automatically.
  *
  * @param index Index you need to use a free register at.
  * @param numberOfFreeRegistersNeeded The minimum free registers to find.
  * @param registersToExclude Registers to exclude, and consider as used. For most use cases,
  *                           all registers used in injected code should be specified.
  *
- * @throws IllegalArgumentException If no free registers can be found at the given index.
- *                                  This includes unusual method indexes that read from every
- *                                  register before any registers are written to, or if the paths of
- *                                  a branch or switch statement have no common free registers.
+ * @throws IllegalArgumentException If no free registers can be found at the given index,
+ *                                  such as when every register is read before it is written.
  */
 fun Method.getFreeRegisterProvider(index: Int, numberOfFreeRegistersNeeded: Int, vararg registersToExclude: Int) =
     FreeRegisterProvider(this, index, numberOfFreeRegistersNeeded, *registersToExclude)
@@ -297,12 +299,12 @@ class FreeRegisterProvider internal constructor(
 }
 
 /**
- * Starting from and including the instruction at index [index],
- * finds the next register that is written to and not read from. If a return instruction
- * is encountered, then the lowest unused register is returned.
+ * Finds a register that code inserted at index [index] can overwrite. A register is free if no path
+ * from the index reads it before writing it. Paths follow branches, switches and the exception
+ * handlers of try blocks. Registers written soon after the index are returned first.
  *
- * This method should work for all situations including inserting at a branch or switch statement,
- * but this may not work if the branch paths have no common free registers.
+ * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
+ * which are picked automatically.
  *
  * If you need multiple free registers, then instead use [Method.getFreeRegisterProvider].
  *
@@ -310,11 +312,8 @@ class FreeRegisterProvider internal constructor(
  * @param registersToExclude Registers to exclude, and consider as used. For most use cases,
  *                           all registers used in injected code should be specified.
  * @return A free register at the given index. 4-bit registers are preferred over larger registers.
- * @throws IllegalArgumentException If no free registers can be found at the given index.
- *                                  This includes unusual method indexes that read from every register
- *                                  before any registers are written to, or if the index is at/before a branch
- *                                  or switch statement and the method has an unusually high amount of branching
- *                                  where no common free registers exist in all branch paths.
+ * @throws IllegalArgumentException If no free registers can be found at the given index,
+ *                                  such as when every register is read before it is written.
  */
 fun Method.findFreeRegister(
     index: Int,
@@ -326,12 +325,12 @@ fun Method.findFreeRegister(
 ).first()
 
 /**
- * Starting from and including the instruction at index [index],
- * finds the next register that is written to and not read from. If a return instruction
- * is encountered, then the lowest unused register is returned.
+ * Finds a register that code inserted at index [index] can overwrite. A register is free if no path
+ * from the index reads it before writing it. Paths follow branches, switches and the exception
+ * handlers of try blocks. Registers written soon after the index are returned first.
  *
- * This method should work for all situations including inserting at a branch or switch statement,
- * but this may not work if the branch paths have no common free registers.
+ * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
+ * which are picked automatically.
  *
  * If you need multiple free registers, then instead use [Method.getFreeRegisterProvider].
  *
@@ -339,11 +338,8 @@ fun Method.findFreeRegister(
  * @param registersToExclude Registers to exclude, and consider as used. For most use cases,
  *                           all registers used in injected code should be specified.
  * @return A free register at the given index. 4-bit registers are preferred over larger registers.
- * @throws IllegalArgumentException If no free registers can be found at the given index.
- *                                  This includes unusual method indexes that read from every register
- *                                  before any registers are written to, or if the index is at/before a branch
- *                                  or switch statement and the method has an unusually high amount of branching
- *                                  where no common free registers exist in all branch paths.
+ * @throws IllegalArgumentException If no free registers can be found at the given index,
+ *                                  such as when every register is read before it is written.
  */
 fun Method.findFreeRegister(
     index: Int,
@@ -361,25 +357,75 @@ private fun Method.findFreeRegisters(
 ): List<Int> {
     if (logFreeRegisterSearch) println(" Searching startIndex: $startIndex method: $this")
 
-    val freeRegisters = findFreeRegistersInternal(
-        startIndex = startIndex,
+    val freeRegisters = orderedFreeRegisters(
+        index = startIndex,
         numberOfFreeRegistersNeeded = numberOfFreeRegistersNeeded,
-        currentDepth = 0,
-        foundFreeRegistersAtIndex = mutableMapOf(),
         registersToExclude = registersToExclude,
-        offsetArray = instructionCodeOffsets()
+        // The caller may insert code before the instruction at the index,
+        // or in its place with addInstructionsAtControlFlowLabel.
+        asOriginalInstruction = null
     )
 
     if (freeRegisters.isEmpty()) {
-        // Should only happen if the branch paths have no common free registers.
         throw IllegalArgumentException("Could not find a free register from startIndex: " +
                 "$startIndex excluding: $registersToExclude")
     }
 
     if (logFreeRegisterSearch) println(" final free registers found: $freeRegisters")
 
+    return freeRegisters
+}
+
+/**
+ * Finds the registers that code inserted at [index] can overwrite.
+ *
+ * The registers come in the order the forward search of [findFreeRegistersInternal] finds them,
+ * so a register written soon after the index comes first. The search can return a register that
+ * an exception handler still reads, so registers that are live according to [RegisterLiveness]
+ * are left out, and the other registers that are not live are added after the ones found.
+ * 4-bit registers come before larger registers.
+ *
+ * @param asOriginalInstruction See [RegisterLiveness.liveForInsertion].
+ * @param includeLiveBefore If false, the registers live before the instruction at [index] are free,
+ *        for code that never continues to it.
+ */
+internal fun Method.orderedFreeRegisters(
+    index: Int,
+    numberOfFreeRegistersNeeded: Int,
+    registersToExclude: Collection<Int>,
+    asOriginalInstruction: Boolean? = false,
+    includeLiveBefore: Boolean = true,
+    alsoLiveAt: Collection<Int> = emptyList(),
+): List<Int> {
+    val implementation = checkNotNull(implementation) { "Method has no implementation: $this" }
+    val liveness = RegisterLiveness(this)
+    val live = if (includeLiveBefore) {
+        liveness.liveForInsertion(index, asOriginalInstruction)
+    } else {
+        liveness.liveAtHandlersOfInsertion(index, asOriginalInstruction)
+    }
+    alsoLiveAt.forEach { live.or(liveness.liveBefore(it)) }
+
+    val excluded = registersToExclude.toSet()
+    val searched = if (includeLiveBefore && index < instructions.count()) {
+        findFreeRegistersInternal(
+            startIndex = index,
+            numberOfFreeRegistersNeeded = numberOfFreeRegistersNeeded.coerceAtLeast(1),
+            currentDepth = 0,
+            foundFreeRegistersAtIndex = mutableMapOf(),
+            registersToExclude = registersToExclude.toList(),
+            offsetArray = instructionCodeOffsets()
+        ).filter { !live.get(it) }
+    } else {
+        emptyList()
+    }
+    val searchedSet = searched.toSet()
+    val others = (0 until implementation.registerCount).filter {
+        !live.get(it) && it !in excluded && it !in searchedSet
+    }
+
     // Use 4-bit registers first, but keep sorting stable among 4-bit vs not 4-bit.
-    return freeRegisters.sortedWith { first, second ->
+    return (searched.distinct() + others).sortedWith { first, second ->
         val firstIsFourBit = first < 16
         val secondIsFourBit = second < 16
         if (firstIsFourBit == secondIsFourBit) {
@@ -392,6 +438,9 @@ private fun Method.findFreeRegisters(
 
 /**
  * Returns all free registers found starting from [startIndex]. Follows all branch and switch paths.
+ *
+ * This search does not follow exception handlers, so it can return a register that a handler
+ * still reads. [orderedFreeRegisters] uses it only for the order of the registers.
  *
  * @param startIndex Inclusive starting index.
  * @param numberOfFreeRegistersNeeded The minimum free registers to ensure will be returned.
@@ -489,8 +538,12 @@ private fun Method.findFreeRegistersInternal(
             val payload = getInstruction(payloadIndex) as SwitchPayload
 
             // Case offsets are relative to the switch instruction, not the payload.
-            val targetIndices = payload.switchElements.map {
-                findInstructionIndexByOffset(offsetArray[i] + it.offset, offsetArray)
+            val targetIndices = if (payload is BuilderSwitchPayload) {
+                payload.switchElements.map { it.target.location.index }
+            } else {
+                payload.switchElements.map {
+                    findInstructionIndexByOffset(offsetArray[i] + it.offset, offsetArray)
+                }
             } + (i + 1) // No case matched.
 
             // A register is free only if it is free on every path.
@@ -584,6 +637,10 @@ private fun Method.getBranchTargetInstructionIndex(
         IF_EQZ, IF_NEZ, IF_LTZ, IF_GEZ, IF_GTZ, IF_LEZ,
         // Switch opcodes target the payload that holds the case targets.
         PACKED_SWITCH, SPARSE_SWITCH -> {
+            // The code offset of a builder instruction added twice, as addInstructionsAtControlFlowLabel
+            // does for a moment, is from its last location. The label of the target is right for both.
+            if (instruction is BuilderOffsetInstruction) return instruction.target.location.index
+
             val offset = (instruction as OffsetInstruction).codeOffset
             val targetOffset = currentOffset + offset
             // Find the instruction index at this offset.
@@ -647,19 +704,28 @@ val Instruction.registersUsed: List<Int>
  *
  * @return The registers used by this instruction, including the second register of each wide value.
  */
-private val Instruction.registersAccessed: List<Int>
-    get() {
-        val registers = registersUsed
-        val wideSecondHalves = registers.filterIndexed { position, _ ->
-            when (position) {
-                0 -> opcode.setsWideRegister() || opcode in wideFirstRegisterReadOpcodes
-                1 -> opcode in wideSecondRegisterOpcodes
-                2 -> opcode in wideThirdRegisterOpcodes
-                else -> false
-            }
-        }.map { it + 1 }
-        return registers + wideSecondHalves
-    }
+internal val Instruction.registersAccessed: List<Int>
+    get() = registersUsed + wideRegisterOperands.map { it + 1 }
+
+/**
+ * Register lists of method calls are not included, as they list both registers of a wide value.
+ *
+ * @return The registers of this instruction that hold a wide (long or double) value.
+ *         The value also uses the register after each of them.
+ */
+internal val Instruction.wideRegisterOperands: List<Int>
+    get() = registersUsed.filterIndexed { position, _ -> opcode.isWideOperand(position) }
+
+/**
+ * @return If the register at [position] of the registers of this opcode, in the order of
+ *         [registersUsed], holds a wide (long or double) value.
+ */
+internal fun Opcode.isWideOperand(position: Int) = when (position) {
+    0 -> setsWideRegister() || this in wideFirstRegisterReadOpcodes
+    1 -> this in wideSecondRegisterOpcodes
+    2 -> this in wideThirdRegisterOpcodes
+    else -> false
+}
 
 /**
  * @return The register that is written to by this instruction,

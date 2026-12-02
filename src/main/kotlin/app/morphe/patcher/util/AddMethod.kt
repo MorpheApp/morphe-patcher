@@ -7,7 +7,7 @@
 
 package app.morphe.patcher.util
 
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
@@ -105,7 +105,7 @@ internal fun MutableClass.addMethod(
     ).toMutable()
 
     try {
-        method.addInstructionsWithLabels(0, smali)
+        method.addInstructions(0, smali)
     } catch (ex: Exception) {
         throw PatchException(
             "Could not compile the instructions of $description added to $type:\n${smali.trimIndent()}",

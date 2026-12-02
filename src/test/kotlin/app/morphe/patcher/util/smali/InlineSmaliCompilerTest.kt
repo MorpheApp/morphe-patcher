@@ -3,7 +3,6 @@
 package app.morphe.patcher.util.smali
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.newLabel
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
@@ -42,7 +41,7 @@ internal object InlineSmaliCompilerTest {
                 Arrays.fill(it, "const/4 v0, 0x0")
             }.joinToString("\n")
         )
-        method.addInstructionsWithLabels(
+        method.addInstructions(
             targetIndex,
             """
                 :test
@@ -72,7 +71,7 @@ internal object InlineSmaliCompilerTest {
 
         assertEquals(labelIndex, method.newLabel(labelIndex).location.index)
 
-        method.addInstructionsWithLabels(
+        method.addInstructions(
             method.implementation!!.instructions.size,
             """
                 const/4 v0, 0x1
