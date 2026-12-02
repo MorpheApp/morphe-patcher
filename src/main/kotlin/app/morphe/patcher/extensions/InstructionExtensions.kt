@@ -163,9 +163,9 @@ object InstructionExtensions {
 
         val prepared = TemporaryRegisters.prepare(this, index, smaliInstructions, externalLabelIndices)
 
-        // Create reference dummy instructions for the instructions.
+        // Add the end instruction and a dummy instruction for each external label.
         val nopSmali =
-            StringBuilder(prepared?.smali ?: smaliInstructions).also { builder ->
+            StringBuilder(prepared?.smali ?: smaliInstructions).append(END_INSTRUCTION_SMALI).also { builder ->
                 externalLabels.forEach { label ->
                     builder.append("\n:${label.name}\nnop")
                 }
@@ -178,11 +178,17 @@ object InstructionExtensions {
     }
 
     /**
+     * Compiled after the smali instructions, so a label after the last instruction is on an instruction.
+     * A label on it points to the instruction after the added instructions. It is not added to the method.
+     */
+    private const val END_INSTRUCTION_SMALI = "\nnop"
+
+    /**
      * Add compiled smali instructions to a method, and point their labels to instructions of the method.
      *
      * @param index The index to add the instructions at.
-     * @param compiledInstructions The compiled instructions, followed by a dummy instruction
-     * for each of the [externalLabelIndices].
+     * @param compiledInstructions The compiled instructions, followed by the instruction of
+     * [END_INSTRUCTION_SMALI] and a dummy instruction for each of the [externalLabelIndices].
      * @param externalLabelIndices The indices of the instructions of the method the dummy instructions are for.
      */
     private fun MutableMethod.addCompiledInstructions(
@@ -190,7 +196,7 @@ object InstructionExtensions {
         compiledInstructions: List<BuilderInstruction>,
         externalLabelIndices: List<Int>
     ) {
-        val addedCount = compiledInstructions.size - externalLabelIndices.size
+        val addedCount = compiledInstructions.size - externalLabelIndices.size - 1
 
         // Add the compiled list of instructions to the method.
         addInstructions(index, compiledInstructions.subList(0, addedCount))
@@ -240,11 +246,11 @@ object InstructionExtensions {
                         replaceInstruction(index + compiledInstructionIndex, newInstruction)
                     }
 
-                    // If the compiled instruction targets its own instruction,
-                    // which means it points to some of its own, simply an offset has to be applied.
+                    // If the compiled instruction targets one of the added instructions,
+                    // or the end instruction after them, simply an offset has to be applied.
+                    // The end instruction is at the index of the instruction after the added instructions.
                     val labelIndex = compiledInstruction.target.location.index
-                    if (labelIndex < addedCount) {
-                        // Get the targets index (insertion index + the index of the dummy instruction).
+                    if (labelIndex <= addedCount) {
                         makeNewLabel(index + labelIndex)
                         return@forEachIndexed
                     }
@@ -254,7 +260,7 @@ object InstructionExtensions {
 
                     // Get the index of the external label which the dummy instruction was created for.
                     // This works because the dummy instructions were created in the same order as the external labels.
-                    val targetIndex = externalLabelIndices[labelIndex - addedCount]
+                    val targetIndex = externalLabelIndices[labelIndex - addedCount - 1]
 
                     // Instructions at or after the insertion index were moved by the added instructions.
                     makeNewLabel(if (targetIndex >= index) targetIndex + addedCount else targetIndex)
@@ -407,8 +413,8 @@ object InstructionExtensions {
             return
         }
 
-        val compiledInstructions = smaliInstructions.toInstructions(this)
-        removeInstructions(index, compiledInstructions.size)
+        val compiledInstructions = (smaliInstructions + END_INSTRUCTION_SMALI).toInstructions(this)
+        removeInstructions(index, compiledInstructions.size - 1)
         addCompiledInstructions(index, compiledInstructions, emptyList())
     }
 
