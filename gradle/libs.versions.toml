@@ -9,7 +9,7 @@ junit = "5.10.1"
 kotlin = "2.4.21"
 kotlinx-coroutines-core = "1.10.2"
 mockk = "1.14.12"
-smali = "aee934e659"
+smali = "a68ae1212f"
 
 [libraries]
 android = { module = "com.google.android:android", version.ref = "android" }
