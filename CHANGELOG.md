@@ -1,3 +1,10 @@
+## [2.8.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.8.1...v2.8.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* Update smali dependency ([05e0f8f](https://github.com/MorpheApp/morphe-patcher/commit/05e0f8f57d7165014492324c6e75a59b5028609a))
+
 ## [2.8.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.8.0...v2.8.1) (2026-12-02)
 
 
