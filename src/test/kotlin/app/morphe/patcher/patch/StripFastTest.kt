@@ -276,6 +276,34 @@ internal class StripFastTest {
 
     @OptIn(InternalApi::class)
     @Test
+    fun `an original class that is added again and removed again is not output`() {
+        val apk = temporaryDirectory.resolve("input.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("classes.dex"))
+            zip.write(dexOf("La;", "Lb;"))
+            zip.closeEntry()
+        }
+        val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
+            bytecodeEnabled = true
+            initializeTemporaryFilesDirectories()
+        }
+        val extension = dexOf("La;")
+        val patch = bytecodePatch { extendWith(Supplier { extension.inputStream() }) }
+
+        val dexFiles = BytecodePatchContext(config, mockk(relaxed = true)).use { context ->
+            context.decodeDexFiles()
+            assertEquals(1, context.removeClasses(listOf("La;")))
+            context.mergeExtension(patch)
+            assertEquals(1, context.removeClasses(listOf("La;")))
+            context.get().associate { it.name to it.stream.use { stream -> stream.readBytes() } }
+        }
+
+        assertEquals(setOf("classes.dex"), dexFiles.keys)
+        assertEquals(setOf("Lb;"), typesIn(dexFiles.getValue("classes.dex")))
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
     fun `unchanged extension classes are output in a copy of their extension dex file`() {
         val apk = temporaryDirectory.resolve("input.apk")
         ZipOutputStream(apk.outputStream()).use { zip ->

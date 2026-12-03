@@ -266,9 +266,9 @@ internal object PatchClassesTest {
         val classes = patchClasses
         classes.getClassesByReferenceMap()
 
-        val removed = classes.removeClasses(listOf("Lcom/test/Class1;", "Lcom/test/Class2;"))
+        val removed = classes.removeClasses(listOf("Lcom/test/Class1;", "Lcom/test/Class2;", "Lcom/test/Missing;"))
 
-        assertEquals(setOf("Lcom/test/Class1;", "Lcom/test/Class2;"), removed)
+        assertEquals(listOf("Lcom/test/Class1;", "Lcom/test/Class2;"), removed.map { it.classDef.type })
         assertNull(classes.classByOrNull("Lcom/test/Class1;"))
         assertNull(classes.classByOrNull("Lcom/test/Class2;"))
         assertNotNull(classes.classByOrNull("Lcom/test/Class3;"))
@@ -288,7 +288,7 @@ internal object PatchClassesTest {
 
         assertEquals(
             setOf("Lcom/test/Class1;", "Lcom/test/Class2;", "Lcom/test/Class3;"),
-            removed
+            removed.mapTo(HashSet()) { it.classDef.type }
         )
         assertNull(classes.classByOrNull("Lcom/test/Class1;"))
         assertNotNull(classes.classByOrNull("Lcom/test/EmptyClass;"))
