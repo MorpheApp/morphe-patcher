@@ -1,3 +1,10 @@
+# [2.9.0-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.8.2...v2.9.0-dev.1) (2026-12-03)
+
+
+### Features
+
+* Add `removeClasses()` functionality ([#313](https://github.com/MorpheApp/morphe-patcher/issues/313)) ([0959572](https://github.com/MorpheApp/morphe-patcher/commit/09595723a1f2da8a6ecdb9f0328708897aac6a60))
+
 ## [2.8.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.8.1...v2.8.2) (2026-12-03)
 
 
