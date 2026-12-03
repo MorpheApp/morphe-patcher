@@ -1337,6 +1337,9 @@ public final class app/morphe/patcher/patch/PatchFunctionsKt {
 	public static final fun mutableClassDefByOrNull (Ljava/lang/String;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;
 	public static final fun mutableClassDefByOrNull (Lkotlin/jvm/functions/Function1;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;
 	public static final fun readXml (Ljava/io/InputStream;)Lapp/morphe/patcher/xml/ResourceXml;
+	public static final fun removeClasses (Ljava/util/Collection;)I
+	public static final fun removeClasses (Lkotlin/jvm/functions/Function1;)I
+	public static final fun removeClasses ([Ljava/lang/String;)I
 	public static final fun replaceStrings (Ljava/lang/Iterable;)I
 	public static final fun replaceStrings (Ljava/lang/Iterable;Lkotlin/jvm/functions/Function3;)I
 	public static final fun replaceStrings ([Lapp/morphe/patcher/StringFilter;Lkotlin/jvm/functions/Function3;)I
