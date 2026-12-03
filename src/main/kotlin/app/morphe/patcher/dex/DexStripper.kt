@@ -26,7 +26,7 @@ import java.util.zip.Adler32
  * preventing ART from seeing duplicate definitions across DEX files and satisfying
  * dexdump's cross-reference validation.
  *
- * The real implementations of stripped classes live in separate DEX files.
+ * Modified classes are written to separate DEX files; explicitly deleted classes are omitted.
  */
 internal object DexStripper {
 
@@ -55,7 +55,7 @@ internal object DexStripper {
      * class_defs array and their class_data_items out of the data section.
      *
      * @param mappedFile The DEX file to edit in-place.
-     * @param classDescriptorsToStrip Set of class descriptors to strip (e.g., "Lcom/example/Foo;").
+     * @param classDescriptorsToStrip Descriptors of modified or explicitly deleted classes.
      * @return The number of class definitions stripped.
      */
     fun stripInPlace(mappedFile: MappedFile, classDescriptorsToStrip: Set<String>): Int {
@@ -69,7 +69,7 @@ internal object DexStripper {
      * Strips class definitions from the contents of a DEX file, as [stripInPlace] does.
      *
      * @param buffer The whole DEX file to edit.
-     * @param classDescriptorsToStrip Set of class descriptors to strip (e.g., "Lcom/example/Foo;").
+     * @param classDescriptorsToStrip Descriptors of modified or explicitly deleted classes.
      * @return The number of class definitions stripped.
      */
     fun strip(buffer: ByteBuffer, classDescriptorsToStrip: Set<String>): Int {

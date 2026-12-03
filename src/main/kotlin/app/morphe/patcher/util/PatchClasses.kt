@@ -1014,6 +1014,35 @@ internal class PatchClasses internal constructor(
         if (indexBuild != null) classesToIndex += wrapper
     }
 
+    /**
+     * Removes classes from the current class map while keeping instruction indexes valid.
+     *
+     * The indexes may retain wrappers, as they do for replaced classes. Marking each removed
+     * wrapper as replaced makes indexed lookups ignore it without rebuilding the indexes.
+     */
+    internal fun removeClasses(predicate: (ClassDef) -> Boolean): Set<String> {
+        val selected = classMap.values.toList().filter { wrapper ->
+            !wrapper.replaced && predicate(wrapper.classDef)
+        }
+        val removed = LinkedHashSet<String>(selected.size)
+        selected.forEach { wrapper ->
+            if (classMap[wrapper.classDef.type] === wrapper) {
+                classMap.remove(wrapper.classDef.type)
+                wrapper.replaced = true
+                hasReplacedClasses = true
+                mutableWrappers.remove(wrapper)
+                removed += wrapper.classDef.type
+            }
+        }
+        return removed
+    }
+
+    internal fun removeClasses(classTypes: Collection<String>): Set<String> {
+        if (classTypes.isEmpty()) return emptySet()
+        val types = classTypes.toHashSet()
+        return removeClasses { it.type in types }
+    }
+
     internal fun getClassesByReferenceMap(): Map<String, List<ClassDefWrapper>> {
         if (stringMap != null) {
             return stringMap!!

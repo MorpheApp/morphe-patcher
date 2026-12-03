@@ -116,6 +116,166 @@ internal class StripFastTest {
 
     @OptIn(InternalApi::class)
     @Test
+    fun `removes exact classes from original dex files`() {
+        val apk = temporaryDirectory.resolve("input.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("classes.dex"))
+            zip.write(dexOf("La;", "Lb;", "Lc;"))
+            zip.closeEntry()
+        }
+        val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
+            bytecodeEnabled = true
+            initializeTemporaryFilesDirectories()
+        }
+
+        val dexFiles = BytecodePatchContext(config, mockk(relaxed = true)).use { context ->
+            context.decodeDexFiles()
+            assertEquals(2, context.removeClasses(listOf("La;", "Lc;")))
+            assertEquals(null, context.patchClasses.classByOrNull("La;"))
+            context.get().associate { it.name to it.stream.use { stream -> stream.readBytes() } }
+        }
+
+        assertEquals(setOf("classes.dex"), dexFiles.keys)
+        assertEquals(setOf("Lb;"), typesIn(dexFiles.getValue("classes.dex")))
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `removes every class matching a package prefix`() {
+        val apk = temporaryDirectory.resolve("input.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("classes.dex"))
+            zip.write(dexOf("Landroid/support/v4/os/A;", "Landroid/support/v4/os/B;", "Landroid/support/v4/other/C;", "Lkeep/D;"))
+            zip.closeEntry()
+        }
+        val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
+            bytecodeEnabled = true
+            initializeTemporaryFilesDirectories()
+        }
+
+        val dexFiles = BytecodePatchContext(config, mockk(relaxed = true)).use { context ->
+            context.decodeDexFiles()
+            assertEquals(2, context.removeClasses { it.type.startsWith("Landroid/support/v4/os/") })
+            context.get().associate { it.name to it.stream.use { stream -> stream.readBytes() } }
+        }
+
+        assertEquals(setOf("classes.dex"), dexFiles.keys)
+        assertEquals(setOf("Landroid/support/v4/other/C;", "Lkeep/D;"), typesIn(dexFiles.getValue("classes.dex")))
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `deleting a modified class prevents it from being written to a new dex`() {
+        val apk = temporaryDirectory.resolve("input.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("classes.dex"))
+            zip.write(dexOf("La;", "Lb;"))
+            zip.closeEntry()
+        }
+        val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
+            bytecodeEnabled = true
+            initializeTemporaryFilesDirectories()
+        }
+
+        val dexFiles = BytecodePatchContext(config, mockk(relaxed = true)).use { context ->
+            context.decodeDexFiles()
+            context.mutableClassDefBy("La;")
+            assertEquals(1, context.removeClasses(listOf("La;")))
+            assertEquals(0, context.removeClasses(listOf("La;")))
+            context.get().associate { it.name to it.stream.use { stream -> stream.readBytes() } }
+        }
+
+        assertEquals(setOf("classes.dex"), dexFiles.keys)
+        assertEquals(setOf("Lb;"), typesIn(dexFiles.getValue("classes.dex")))
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `deleting an extension class prevents it from being copied`() {
+        val apk = temporaryDirectory.resolve("input.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("classes.dex"))
+            zip.write(dexOf("La;"))
+            zip.closeEntry()
+        }
+        val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
+            bytecodeEnabled = true
+            initializeTemporaryFilesDirectories()
+        }
+        val extension = dexOf("Lext/A;", "Lext/B;", opcodes = Opcodes.forApi(27))
+        val patch = bytecodePatch { extendWith(Supplier { extension.inputStream() }) }
+
+        val dexFiles = BytecodePatchContext(config, mockk(relaxed = true)).use { context ->
+            context.decodeDexFiles()
+            context.mergeExtension(patch)
+            assertEquals(1, context.removeClasses { it.type == "Lext/A;" })
+            context.get().associate { it.name to it.stream.use { stream -> stream.readBytes() } }
+        }
+
+        assertEquals(setOf("classes2.dex"), dexFiles.keys)
+        assertEquals(setOf("Lext/B;"), typesIn(dexFiles.getValue("classes2.dex")))
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `deleting all classes from one original dex removes it and renumbers the rest`() {
+        val apk = temporaryDirectory.resolve("input.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            listOf(
+                "classes.dex" to arrayOf("Landroid/support/v4/os/A;", "Landroid/support/v4/os/B;"),
+                "classes2.dex" to arrayOf("Landroid/support/v4/os/C;", "Lkeep/D;")
+            ).forEach { (name, types) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(dexOf(*types))
+                zip.closeEntry()
+            }
+        }
+        val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
+            bytecodeEnabled = true
+            initializeTemporaryFilesDirectories()
+        }
+
+        val (dexFiles, complete) = BytecodePatchContext(config, mockk(relaxed = true)).use { context ->
+            context.decodeDexFiles()
+            assertEquals(3, context.removeClasses { it.type.startsWith("Landroid/support/v4/os/") })
+            context.get().associate { it.name to it.stream.use { stream -> stream.readBytes() } } to context.dexFilesComplete
+        }
+
+        assertEquals(setOf("classes.dex"), dexFiles.keys)
+        assertEquals(setOf("Lkeep/D;"), typesIn(dexFiles.getValue("classes.dex")))
+        assertTrue(complete)
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `removed original class can be re-added by an extension`() {
+        val apk = temporaryDirectory.resolve("input.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("classes.dex"))
+            zip.write(dexOf("La;", "Lb;"))
+            zip.closeEntry()
+        }
+        val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
+            bytecodeEnabled = true
+            initializeTemporaryFilesDirectories()
+        }
+        val extension = dexOf("La;")
+        val patch = bytecodePatch { extendWith(Supplier { extension.inputStream() }) }
+
+        val dexFiles = BytecodePatchContext(config, mockk(relaxed = true)).use { context ->
+            context.decodeDexFiles()
+            assertEquals(1, context.removeClasses(listOf("La;")))
+            context.mergeExtension(patch)
+            context.get().associate { it.name to it.stream.use { stream -> stream.readBytes() } }
+        }
+
+        assertEquals(setOf("classes.dex", "classes2.dex"), dexFiles.keys)
+        assertEquals(setOf("Lb;"), typesIn(dexFiles.getValue("classes.dex")))
+        assertEquals(setOf("La;"), typesIn(dexFiles.getValue("classes2.dex")))
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
     fun `unchanged extension classes are output in a copy of their extension dex file`() {
         val apk = temporaryDirectory.resolve("input.apk")
         ZipOutputStream(apk.outputStream()).use { zip ->

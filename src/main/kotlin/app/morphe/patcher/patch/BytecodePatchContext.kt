@@ -102,6 +102,12 @@ class BytecodePatchContext internal constructor(
     private val extensionDexFiles = mutableListOf<ExtensionDexFile>()
 
     /**
+     * Class descriptors explicitly removed by patches. Kept separately from modified classes:
+     * removed classes must not be written to a new DEX or carried into its baseline profile.
+     */
+    private val deletedClassDescriptors = LinkedHashSet<String>()
+
+    /**
      * An extension DEX file merged into the app.
      *
      * @param bytes The contents of the file.
@@ -267,6 +273,31 @@ class BytecodePatchContext internal constructor(
                 extensionDexFiles += ExtensionDexFile(bytes, classTypes, addedClasses)
             }
         }
+    }
+
+    /**
+     * Removes classes from the bytecode being patched.
+     *
+     * @return The number of classes removed.
+     */
+    internal fun removeClasses(classTypes: Collection<String>): Int {
+        val removed = patchClasses.removeClasses(classTypes)
+        deletedClassDescriptors.addAll(removed)
+        return removed.size
+    }
+
+    /**
+     * Removes every class matching [predicate].
+     *
+     * The classes are selected from a snapshot, so removing them does not modify the collection
+     * while the predicate is being evaluated.
+     *
+     * @return The number of classes removed.
+     */
+    internal fun removeClasses(predicate: (ClassDef) -> Boolean): Int {
+        val removed = patchClasses.removeClasses(predicate)
+        deletedClassDescriptors.addAll(removed)
+        return removed.size
     }
 
     /**
@@ -481,10 +512,14 @@ class BytecodePatchContext internal constructor(
      * Reads the baseline profile of the input for [StrippedDexProfile], while the original DEX files are
      * still as the input holds them.
      *
-     * @param changedClasses The descriptors of the original classes patches changed.
+     * @param changedClasses The descriptors of original classes moved to new DEX files.
+     * @param deletedClasses The descriptors of original classes removed without replacement.
      * @return The profile, or null if the input has none, or if it cannot be carried over.
      */
-    private fun prepareStrippedDexProfile(changedClasses: Set<String>): StrippedDexProfile? = try {
+    private fun prepareStrippedDexProfile(
+        changedClasses: Set<String>,
+        deletedClasses: Set<String>
+    ): StrippedDexProfile? = try {
         val apkProfile = ApkProfile.read(config.apkFile)
         if (apkProfile.profile == null) {
             // Other profile entries describe the DEX files of the input all the same.
@@ -495,7 +530,8 @@ class BytecodePatchContext internal constructor(
                 apkProfile.profile,
                 originalDexMappings.entries.associate { (file, mappedFile) -> file.name to mappedFile.buffer },
                 apkProfile.dexChecksums,
-                changedClasses
+                changedClasses,
+                deletedClasses
             )
         }
     } catch (exception: Exception) {
@@ -517,7 +553,7 @@ class BytecodePatchContext internal constructor(
     }
 
     /**
-     * Remove modified class_def entries from original DEX files
+     * Remove modified and explicitly deleted class_def entries from original DEX files
      * in-place (compacting the class_defs array), then write modified + new classes to
      * separate DEX files numbered after the originals.
      *
@@ -526,7 +562,7 @@ class BytecodePatchContext internal constructor(
      * stripped originals and the new files: the output keeps every other original DEX entry as is.
      */
     private fun compileStripFast(task: TaskProgress): Set<PatcherResult.PatchedDexFile> {
-        val (modifiedOriginalDescriptors, classesForNewDex)
+        val (modifiedOriginalDescriptors, deletedOriginalDescriptors, classesForNewDex)
                 = getModifiedOriginalDescriptorsAndClassesForNewDex()
 
         // 1. Copy the extension DEX files with the extension classes that patches did not change,
@@ -550,19 +586,26 @@ class BytecodePatchContext internal constructor(
             dexFile.safelyMoveTo(dexOutputDir.resolve(getDexName(nextDexIndex++)))
         }
 
-        val profile = prepareStrippedDexProfile(modifiedOriginalDescriptors)
+        // A removed class that was subsequently re-added is now a moved class, not a deletion.
+        val movedOriginalDescriptors = modifiedOriginalDescriptors +
+            (deletedClassDescriptors - deletedOriginalDescriptors)
+        val profile = prepareStrippedDexProfile(movedOriginalDescriptors, deletedOriginalDescriptors)
 
-        // 3. Strip modified class_def entries from original DEX files in-place, in parallel, as each of
-        // them is hashed whole again.
+        // 3. Strip modified and deleted class_def entries from original DEX files in-place,
+        // in parallel, as each of them is hashed whole again.
         val originalDexNames = originalDexMappings.keys.mapTo(HashSet()) { it.name }
+        val descriptorsToStrip = modifiedOriginalDescriptors + deletedClassDescriptors
         val strippedCounts = originalDexMappings.entries.toList().mapInParallel { (originalDex, mappedFile) ->
-            originalDex.name to DexStripper.stripInPlace(mappedFile, modifiedOriginalDescriptors)
+            originalDex.name to DexStripper.stripInPlace(mappedFile, descriptorsToStrip)
         }
         val strippedDexNames = strippedCounts.filter { (_, stripped) -> stripped > 0 }.mapTo(HashSet()) { it.first }
         val emptiedDexNames = strippedCounts.filter { (name, stripped) ->
             stripped > 0 && stripped == readResult.entryClassCounts[name]
         }.mapTo(HashSet()) { it.first }
-        logger.info("Stripped ${modifiedOriginalDescriptors.size} modified classes from ${strippedDexNames.size} original DEX files")
+        logger.info(
+            "Stripped ${modifiedOriginalDescriptors.size} modified and " +
+                "${deletedOriginalDescriptors.size} deleted classes from ${strippedDexNames.size} original DEX files"
+        )
         val memoryDexFiles = readResult.mappedFiles.filterIsInstance<MemoryDexFile>()
         releaseAllDexMappings()
 
@@ -676,10 +719,10 @@ class BytecodePatchContext internal constructor(
         return copies
     }
 
-     private fun getModifiedOriginalDescriptorsAndClassesForNewDex(): Pair<HashSet<String>, MutableList<ClassDef>> {
-        // Identify modified original class descriptors.
+    private fun getModifiedOriginalDescriptorsAndClassesForNewDex():
+        Triple<HashSet<String>, HashSet<String>, MutableList<ClassDef>> {
+        // Identify modified original class descriptors and collect classes for the new DEX.
         val modifiedOriginalDescriptors = HashSet<String>(1024, 0.5f)
-        // Collect classes for the new DEX: modified originals + brand-new extension classes.
         val classesForNewDex = ArrayList<ClassDef>(1024)
 
         for (entry in patchClasses.classMap.values) {
@@ -697,7 +740,12 @@ class BytecodePatchContext internal constructor(
             }
         }
 
-        return modifiedOriginalDescriptors to classesForNewDex
+        // A descriptor only counts as deleted if no class with that descriptor was added again.
+        val deletedOriginalDescriptors = deletedClassDescriptors.filterTo(HashSet()) {
+            patchClasses.classByOrNull(it) == null
+        }
+
+        return Triple(modifiedOriginalDescriptors, deletedOriginalDescriptors, classesForNewDex)
     }
 
     /**

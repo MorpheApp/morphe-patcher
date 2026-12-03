@@ -123,6 +123,33 @@ fun retainOriginalV2Signature() {
 //
 
 /**
+ * Removes classes by their exact DEX descriptors.
+ *
+ * This does not rewrite references to removed classes. The patch must ensure that no remaining
+ * code references them.
+ *
+ * @return The number of classes removed.
+ */
+fun removeClasses(vararg classTypes: String): Int = currentBytecode.removeClasses(classTypes.asList())
+
+/**
+ * Removes classes by their exact DEX descriptors.
+ *
+ * @return The number of classes removed.
+ */
+fun removeClasses(classTypes: Collection<String>): Int = currentBytecode.removeClasses(classTypes)
+
+/**
+ * Removes every class that matches [predicate], evaluated against the current class definitions.
+ *
+ * This does not rewrite references to removed classes. The patch must ensure that no remaining
+ * code references them.
+ *
+ * @return The number of classes removed.
+ */
+fun removeClasses(predicate: (ClassDef) -> Boolean): Int = currentBytecode.removeClasses(predicate)
+
+/**
  * Find a class by its type.
  *
  * @param classType The full classname.
