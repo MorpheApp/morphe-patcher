@@ -533,4 +533,108 @@ class PatchInterfacesTest {
         }
         assertTrue(target.interfaces.isEmpty())
     }
+
+    @Test
+    fun `unimplemented interface methods are found`() {
+        val target = targetClass()
+        val resolver = resolver(target)
+        target.addPatchInterface(resolver, INTERFACE, "patch_stop", "return-void", null)
+
+        val issues = findUnimplementedPatchInterfaceMethods(resolver, mapOf(TARGET to setOf(INTERFACE)))
+
+        val issue = issues.single()
+        assertTrue("patch_stop" !in issue, issue)
+        assertTrue("patch_seek(JLjava/lang/Object;)Z" in issue, issue)
+        assertTrue("patch_overloaded(Ljava/lang/String;)V" in issue, issue)
+        // The class extends a framework class, which cannot be checked.
+        assertTrue("Landroid/app/Activity;" in issue, issue)
+    }
+
+    @Test
+    fun `methods of extended interfaces must be implemented`() {
+        val target = targetClass()
+        val resolver = resolver(target)
+        val childInterface = "Lapp/morphe/extension/Patch${'$'}ChildAccess;"
+        target.addPatchInterface(resolver, childInterface, "patch_child", "return-void", null)
+
+        val issue = findUnimplementedPatchInterfaceMethods(resolver, mapOf(TARGET to setOf(childInterface))).single()
+
+        assertTrue("patch_child" !in issue, issue)
+        assertTrue("patch_stop()V" in issue, issue)
+    }
+
+    @Test
+    fun `inherited, default and object methods count as implemented`() {
+        val partialInterface = assemble(
+            """
+                .class public interface abstract Lapp/morphe/extension/Partial;
+                .super Ljava/lang/Object;
+                .method public abstract patch_fromParent()V
+                .end method
+                .method public abstract patch_own()V
+                .end method
+                .method public abstract toString()Ljava/lang/String;
+                .end method
+                .method public patch_default()V
+                    .registers 1
+                    return-void
+                .end method
+                .method public abstract patch_default2()V
+                .end method
+            """
+        )
+        val extendingInterface = assemble(
+            """
+                .class public interface abstract Lapp/morphe/extension/Extending;
+                .super Ljava/lang/Object;
+                .implements Lapp/morphe/extension/Partial;
+                .method public patch_default2()V
+                    .registers 1
+                    return-void
+                .end method
+            """
+        )
+        val base = assemble(
+            """
+                .class public Lapp/Base;
+                .super Ljava/lang/Object;
+                .method public patch_fromParent()V
+                    .registers 1
+                    return-void
+                .end method
+            """
+        )
+        val child = MutableClass(
+            assemble(
+                """
+                    .class public Lapp/Child;
+                    .super Lapp/Base;
+                """
+            )
+        )
+        val abstractClass = assemble(
+            """
+                .class public abstract Lapp/Abstract;
+                .super Ljava/lang/Object;
+            """
+        )
+        val classes = listOf(partialInterface, extendingInterface, base, child, abstractClass).associateBy { it.type }
+        val resolver: ClassResolver = { type -> classes[type] }
+
+        child.addPatchInterface(resolver, "Lapp/morphe/extension/Extending;", "patch_own", "return-void", null)
+
+        assertEquals(
+            emptyList(),
+            findUnimplementedPatchInterfaceMethods(
+                resolver,
+                mapOf(
+                    "Lapp/Child;" to setOf("Lapp/morphe/extension/Extending;"),
+                    // Subclasses can implement the methods.
+                    "Lapp/Abstract;" to setOf("Lapp/morphe/extension/Partial;"),
+                    // Removed by a later patch.
+                    "Lapp/Removed;" to setOf("Lapp/morphe/extension/Partial;"),
+                )
+            )
+        )
+    }
 }

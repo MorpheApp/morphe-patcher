@@ -76,6 +76,13 @@ class BytecodePatchContext internal constructor(
     internal var fingerprintMatchNanos = 0L
 
     /**
+     * The interfaces each class was given with addPatchInterface, by class type.
+     * Only filled if [validate] is set, to check the interface methods are all implemented
+     * after all patches executed.
+     */
+    internal val patchInterfaces = LinkedHashMap<String, LinkedHashSet<String>>()
+
+    /**
      * [Opcodes] of the supplied [PatcherConfig.apkFile].
      */
     internal lateinit var opcodes: Opcodes

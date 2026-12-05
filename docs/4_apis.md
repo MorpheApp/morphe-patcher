@@ -691,6 +691,9 @@ execute {
   implement: `parameters = listOf("J", "Ljava/lang/String;")`.
 - A `PatchException` is thrown if the interface or the interface method does not exist,
   or if the class already has the method.
+- When patching with `--validate`, patching fails after all patches are done if a class does not implement
+  every method of an interface given to it with `addPatchInterface()`. Calling such a method from extension
+  code would crash the app with an `AbstractMethodError`.
 
 #### 🔁 `matchAllMethodIndicesForEach()`
 
