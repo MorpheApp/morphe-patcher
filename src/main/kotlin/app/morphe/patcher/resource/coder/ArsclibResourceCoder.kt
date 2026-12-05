@@ -853,9 +853,7 @@ internal class ArsclibResourceCoder(
         // Absent means the platform default (true since API 23), so treat it as a value rather
         // than skipping: adding or removing the attribute is exactly the interesting case.
         val original = originalExtractNativeLibs ?: true
-        val current = xmlStore.readManifest { manifest ->
-            manifest.elements("application").firstOrNull()?.attribute("android:extractNativeLibs")?.toBooleanStrictOrNull()
-        } ?: true
+        val current = extractsNativeLibraries(ResourceMode.FULL)
         if (current == original) return
 
         logger.info("extractNativeLibs changed to $current, restaging native libraries")
@@ -877,6 +875,18 @@ internal class ArsclibResourceCoder(
                 }
             }
         }
+    }
+
+    /**
+     * `android:extractNativeLibs` as the patched manifest declares it. Without a decoded manifest,
+     * as in [ResourceMode.RAW_ONLY], it is the value of the input APK, read with the package metadata
+     * when patching starts.
+     */
+    private fun extractsNativeLibraries(resourceMode: ResourceMode): Boolean {
+        if (resourceMode != ResourceMode.FULL) return originalExtractNativeLibs ?: true
+        return xmlStore.readManifest { manifest ->
+            manifest.elements("application").firstOrNull()?.attribute("android:extractNativeLibs")?.toBooleanStrictOrNull()
+        } ?: true
     }
 
     /**
@@ -1596,6 +1606,16 @@ internal class ArsclibResourceCoder(
             val path = it.absoluteFile.invariantSeparatorsPath.replace(workingDirPath, "")
             val subPath = path.substringAfter("/root/")
             otherFiles[it] = pathMap.getOriginalName(subPath) ?: subPath
+        }
+
+        // An app that does not extract its native libraries loads them from the APK, which needs them
+        // stored. A library a patch added is not in the input's list of stored entries, and if it is
+        // compressed the app does not install.
+        val nativeLibraries = otherFiles.values.filter { name ->
+            name.startsWith("$NATIVE_LIBRARY_DIRECTORY/") && name.endsWith(".so")
+        }
+        if (nativeLibraries.isNotEmpty() && !extractsNativeLibraries(resourceMode)) {
+            uncompressedOverrides += nativeLibraries
         }
 
         return otherFiles
