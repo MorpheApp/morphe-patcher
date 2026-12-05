@@ -671,6 +671,50 @@ class TemporaryRegistersTest {
     }
 
     @Test
+    fun `adding registers keeps payloads when instructions change size`() {
+        // The add-int/2addr becomes add-int, which is one code unit longer,
+        // so the payload needs an alignment nop after registers are added.
+        val method = method(
+            16,
+            """
+                invoke-static/range { v0 .. v14 }, LFoo;->read(IIIIIIIIIIIIIII)V
+                add-int/2addr p0, p0
+                packed-switch p0, :data
+                return-void
+                :data
+                .packed-switch 0x0
+                    :case
+                .end packed-switch
+                :case
+                return-void
+            """,
+            parameters = "I"
+        )
+
+        method.addInstructions(0, "const/4 t0, 0x0\ninvoke-static { t0 }, LFoo;->a(I)V")
+
+        assertEquals(17, method.implementation!!.registerCount)
+        assertEquals(
+            listOf(
+                Opcode.CONST_4,
+                Opcode.INVOKE_STATIC,
+                Opcode.INVOKE_STATIC_RANGE,
+                Opcode.ADD_INT,
+                Opcode.PACKED_SWITCH,
+                Opcode.RETURN_VOID,
+                Opcode.NOP,
+                Opcode.PACKED_SWITCH_PAYLOAD,
+                Opcode.RETURN_VOID,
+            ),
+            method.opcodes()
+        )
+        assertEquals(listOf(15), method.registersAt(0))
+        assertEquals(listOf(16, 16, 16), method.registersAt(3))
+        assertEquals(listOf(16), method.registersAt(4))
+        assertEquals(7, (method.instructions[4] as BuilderOffsetInstruction).target.location.index)
+    }
+
+    @Test
     fun `single instruction functions do not accept temporary registers`() {
         val method = method(2, "return-void")
 
