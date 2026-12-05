@@ -8,7 +8,7 @@ guava = "33.5.0-jre"
 junit = "5.10.1"
 kotlin = "2.4.21"
 kotlinx-coroutines-core = "1.10.2"
-mockk = "1.14.12"
+mockk = "1.14.13"
 smali = "a68ae1212f"
 
 [libraries]
