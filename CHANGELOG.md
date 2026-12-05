@@ -1,3 +1,10 @@
+# [2.9.0-dev.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.1...v2.9.0-dev.2) (2026-12-05)
+
+
+### Features
+
+* Load only the classes a patch bundle's index names ([2f2847d](https://github.com/MorpheApp/morphe-patcher/commit/2f2847d531fe994be46ff7b6504ba0af34ba00d4))
+
 # [2.9.0-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.8.2...v2.9.0-dev.1) (2026-12-03)
 
 
