@@ -78,6 +78,16 @@ internal class DexReadWriteTest {
     }
 
     @Test
+    fun `a dex stream is read onto the heap so that its classes can be copied`() {
+        val dexBytes = dexOf(Opcodes.forApi(27), "La;" to stringInstruction("a"))
+
+        val dexFile = DexReadWrite.readDexStream(dexBytes.inputStream())
+
+        // BytecodePatchContext copies the unchanged classes of an extension only from these bytes.
+        assertContentEquals(dexBytes, (dexFile as CachingDexBackedDexFile).bytes)
+    }
+
+    @Test
     fun `dex copies keep only the kept classes with the dex version of the dex pool`() {
         val dexBytes = dexOf(Opcodes.forApi(27), "La;" to stringInstruction("a"), "Lb;" to stringInstruction("b"))
         assertEquals(38, HeaderItem.getVersion(dexBytes, 0))

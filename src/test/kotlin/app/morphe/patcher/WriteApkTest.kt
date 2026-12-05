@@ -19,6 +19,8 @@ import app.morphe.patcher.apk.overlapDexCompression
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.patch.Patch
 import app.morphe.patcher.patch.PatchBundleInfo
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.ResourcePatchContext
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.patch
@@ -27,6 +29,7 @@ import app.morphe.patcher.patch.resourcePatch
 import app.morphe.patcher.patch.retainOriginalV1Signature
 import app.morphe.patcher.patch.retainOriginalV2Signature
 import app.morphe.patcher.resource.CpuArchitecture
+import app.morphe.patcher.resource.coder.ArsclibResourceCoder
 import app.morphe.patcher.resource.coder.FULL_RESOURCE_ENCODE_PROPERTY
 import app.morphe.patcher.resource.coder.ResourceTestApk
 import com.android.apksig.KeyConfig
@@ -44,6 +47,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -430,6 +434,127 @@ internal class WriteApkTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = ["on request", "up front", "full rebuild", "raw"])
+    fun `a native library a patch adds is stored when the app maps its libraries from the APK`(decoding: String) {
+        val input = inputApk(extractNativeLibs = false) {
+            addStored("lib/arm64-v8a/libfoo.so", ByteArray(5000) { it.toByte() })
+        }
+
+        val (applied, written) = withFullRebuild(decoding == "full rebuild") {
+            patchBothWays(input, Config(), addingNativeLibrary(decoding))
+        }
+
+        val entries = assertSameApk(applied, written)
+        // Compressible, so only the rule for native libraries stores it.
+        assertEquals(ZipEntry.STORED, entries.getValue(ADDED_LIBRARY).method)
+        assertEquals(ZipEntry.STORED, entries.getValue("lib/arm64-v8a/libfoo.so").method)
+        assertContentEquals(ADDED_LIBRARY_CONTENTS, read(written, ADDED_LIBRARY))
+        assertSigns(written)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["on request", "raw"])
+    fun `a native library a patch adds is compressed when the app extracts its libraries`(decoding: String) {
+        val input = inputApk(extractNativeLibs = true) {
+            addStored("lib/arm64-v8a/libfoo.so", ByteArray(5000) { it.toByte() })
+        }
+
+        val (applied, written) = patchBothWays(input, Config(), addingNativeLibrary(decoding))
+
+        val entries = assertSameApk(applied, written)
+        assertEquals(ZipEntry.DEFLATED, entries.getValue(ADDED_LIBRARY).method)
+    }
+
+    @Test
+    fun `a native library a patch adds is stored when a patch stops the app from extracting its libraries`() {
+        val input = inputApk(extractNativeLibs = true) {
+            add("lib/arm64-v8a/libfoo.so", "existing library ".repeat(300))
+        }
+        val patches = {
+            setOf(
+                resourcePatch("Map libraries from the APK") {
+                    execute {
+                        document("AndroidManifest.xml").use { document ->
+                            val application = document.getElementsByTagName("application").item(0) as Element
+                            application.setAttribute("android:extractNativeLibs", "false")
+                        }
+                        addNativeLibrary()
+                    }
+                }.builtFor(ON_REQUEST)
+            )
+        }
+
+        val (applied, written) = patchBothWays(input, Config(), patches)
+
+        val entries = assertSameApk(applied, written)
+        assertEquals(ZipEntry.STORED, entries.getValue(ADDED_LIBRARY).method)
+        assertEquals(ZipEntry.STORED, entries.getValue("lib/arm64-v8a/libfoo.so").method)
+    }
+
+    @Test
+    fun `an APK whose libraries the platform cannot map fails instead of being written`() {
+        // The input itself would not install: it maps its libraries from the APK, but one is compressed.
+        val input = inputApk(extractNativeLibs = false) {
+            add("lib/arm64-v8a/libbroken.so", "compressed library ".repeat(100))
+        }
+        val patches = { addingNativeLibrary("on request")() }
+
+        val applied = tempDir.resolve("applied.apk")
+        val result = patcher(input, "a", Config(), patches()).use { it.get() }
+        if (result.resources.resourcesApk == null) input.copyTo(applied, overwrite = true)
+        val appliedFailure = assertFailsWith<IllegalStateException> { result.applyTo(applied) }
+        assertTrue("lib/arm64-v8a/libbroken.so is compressed" in appliedFailure.message!!, appliedFailure.message)
+
+        val written = tempDir.resolve("written.apk")
+        val writtenFailure = assertFailsWith<IllegalStateException> {
+            patcher(input, "b", Config(), patches()).use { it.writeApk(written) }
+        }
+        assertEquals(appliedFailure.message, writtenFailure.message)
+        assertFalse(written.exists(), "no APK that would not install is left behind")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["on request", "up front"])
+    fun `a raw resource patch that changes the manifest fails instead of losing the change`(decoding: String) {
+        val input = inputApk { add("assets/data.txt", "data") }
+        val patches = {
+            val patch = rawResourcePatch("Change the manifest") {
+                execute { get("AndroidManifest.xml").writeText("<manifest package=\"com.test.app\"/>") }
+            }
+            setOf(if (decoding == "up front") patch.builtFor("1.15.1") else patch.builtFor(ON_REQUEST))
+        }
+
+        val failure = assertFailsWith<PatchException> { patcher(input, "a", Config(), patches()).use { it.get() } }
+        assertTrue("A raw resource patch changed AndroidManifest.xml" in failure.message!!, failure.message)
+
+        val written = tempDir.resolve("written.apk")
+        assertFailsWith<PatchException> { patcher(input, "b", Config(), patches()).use { it.writeApk(written) } }
+        assertFalse(written.exists())
+    }
+
+    @Test
+    fun `a file a patch writes beside the res directory reaches the root of the APK with a warning`() {
+        val input = inputApk { add("assets/data.txt", "data") }
+        val patches = {
+            setOf(
+                resourcePatch("Write beside res") {
+                    execute { get("res", false).resolveSibling("beside-res.txt").writeText("beside ".repeat(20)) }
+                }.builtFor(ON_REQUEST)
+            )
+        }
+
+        lateinit var apks: Pair<File, File>
+        val messages = messagesLoggedBy(ArsclibResourceCoder::class.java.name) {
+            apks = patchBothWays(input, Config(), patches)
+        }
+
+        val entries = assertSameApk(apks.first, apks.second)
+        assertTrue("beside-res.txt" in entries)
+        assertContentEquals("beside ".repeat(20).toByteArray(), read(apks.second, "beside-res.txt"))
+        assertTrue(messages.any { "resourceFile(\"beside-res.txt\")" in it }, messages.toString())
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = ["NONE", "RAW_ONLY", "FULL"])
     fun `an input written with data descriptors writes what applyTo writes`(resourceMode: String) {
         val input = withDataDescriptors(
@@ -634,6 +759,23 @@ internal class WriteApkTest {
         return applied to written
     }
 
+    /** Patches that add [ADDED_LIBRARY], with a raw resource patch if [decoding] is "raw". */
+    private fun addingNativeLibrary(decoding: String): () -> Set<Patch> = {
+        setOf(
+            when (decoding) {
+                "raw" -> rawResourcePatch("Add a native library") { execute { addNativeLibrary() } }
+                "up front" -> resourcePatch("Add a native library") { execute { addNativeLibrary() } }.builtFor("1.15.1")
+                else -> resourcePatch("Add a native library") { execute { addNativeLibrary() } }.builtFor(ON_REQUEST)
+            }
+        )
+    }
+
+    /** Adds [ADDED_LIBRARY] as a patch adds a library: replacing what is there without reading it. */
+    private fun ResourcePatchContext.addNativeLibrary() = get(ADDED_LIBRARY, false).apply {
+        parentFile.mkdirs()
+        writeBytes(ADDED_LIBRARY_CONTENTS)
+    }
+
     // endregion
 
     // region Assertions
@@ -718,8 +860,12 @@ internal class WriteApkTest {
     }
 
     /** [ResourceTestApk] with the entries [build] adds. */
-    private fun inputApk(useEmbeddedDex: Boolean = false, build: InputBuilder.() -> Unit): File {
-        val apk = ResourceTestApk.build(tempDir.resolve("input").apply { mkdirs() }, useEmbeddedDex)
+    private fun inputApk(
+        useEmbeddedDex: Boolean = false,
+        extractNativeLibs: Boolean? = null,
+        build: InputBuilder.() -> Unit
+    ): File {
+        val apk = ResourceTestApk.build(tempDir.resolve("input").apply { mkdirs() }, useEmbeddedDex, extractNativeLibs)
         ZFile.openReadWrite(apk).use { zFile -> InputBuilder(zFile).build() }
         return apk
     }
@@ -846,6 +992,8 @@ internal class WriteApkTest {
 
     private companion object {
         const val PLATFORM_VERSION = 30
+        const val ADDED_LIBRARY = "lib/arm64-v8a/libadded.so"
+        val ADDED_LIBRARY_CONTENTS = "added library ".repeat(500).toByteArray()
         val ON_REQUEST = PatcherBehavior.ON_REQUEST_RESOURCE_DECODING.since.toString()
     }
 }

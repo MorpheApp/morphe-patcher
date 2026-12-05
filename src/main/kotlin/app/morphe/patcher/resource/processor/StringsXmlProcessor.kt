@@ -15,6 +15,20 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Logger
 
+/**
+ * The element whose text is a string in the values file named [fileName], or null if the file holds no
+ * strings: `<string>` in `strings.xml`, and `<item>` in `arrays.xml` and `plurals.xml`. The items of an
+ * array are strings, as aapt reads them, unless they are references or numbers, which escaping leaves as
+ * they are.
+ */
+internal fun stringElementOf(fileName: String): String? = when (fileName) {
+    "strings.xml" -> STRING_ELEMENT
+    "arrays.xml", "plurals.xml" -> "item"
+    else -> null
+}
+
+private const val STRING_ELEMENT = "string"
+
 internal abstract class StringsXmlProcessor(
     internal val get: (String, String) -> File,
     internal val packageDirectories: Map<String, File>,
@@ -22,12 +36,11 @@ internal abstract class StringsXmlProcessor(
 ) {
     private val logger = Logger.getLogger(this::class.java.name)
 
-    /** Every strings file of every package. */
+    /** Every values file of every package that holds strings, see [stringElementOf]. */
     fun stringsFiles(): List<File> = buildList {
         packageDirectories.forEach { (resPackageName, rootDir) ->
             rootDir.resolve("res").listFiles { it.isDirectory }?.forEach { dir ->
-                // TODO Strings declared in arrays.xml may also need unescaping of string literals.
-                dir.listFiles { it.name == "strings.xml" }?.forEach { file ->
+                dir.listFiles { stringElementOf(it.name) != null }?.forEach { file ->
                     val path = "res/${dir.name}/${file.name}"
                     logger.fine { "Processing $path" }
                     add(get(path, resPackageName))
@@ -37,7 +50,7 @@ internal abstract class StringsXmlProcessor(
     }
 
     /**
-     * @param files The strings files to process. Anything else in the collection is ignored.
+     * @param files The files to process. Files that hold no strings, see [stringElementOf], are ignored.
      * @param log Whether to log that strings are processed, which decoding a single file on request does not.
      * @param onProgress Called with how many of the strings files are processed, from the threads that process them.
      */
@@ -47,7 +60,7 @@ internal abstract class StringsXmlProcessor(
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ) {
         if (log) logger.info(logString)
-        val stringsFiles = files.filter { it.name == "strings.xml" && it.isFile }
+        val stringsFiles = files.filter { stringElementOf(it.name) != null && it.isFile }
         val done = AtomicInteger()
         stringsFiles.parallelStream().forEach { file ->
             processFile(file)
@@ -56,29 +69,30 @@ internal abstract class StringsXmlProcessor(
     }
 
     private fun processFile(file: File) {
+        val element = stringElementOf(file.name) ?: return
         val xml = file.readText(Charsets.UTF_8)
-        val processed = processXml(xml)
+        val processed = processXml(xml, element)
         if (processed == null) {
             logger.fine { "Processing ${file.name} with an XML parser" }
-            processFileWithParser(file)
+            processFileWithParser(file, element)
         } else if (processed != xml) {
             file.writeText(processed, Charsets.UTF_8)
         }
     }
 
     /**
-     * Processes the text of every string element of [xml] by scanning the text of the document instead
+     * Processes the text of every [element] of [xml], an element that holds a string, by scanning the text of the document instead
      * of parsing and writing it again, which XML parsers and serializers are slow at on Android.
      * Only the text that [processString] changes is rewritten, so everything else of the document is
      * kept as it is, and a document without changes is not written at all.
      *
-     * Text is processed as [processFileWithParser] processes it: the text of a string element and of
+     * Text is processed as [processFileWithParser] processes it: the text of an [element] and of
      * the elements nested in it, with each run of text between tags processed as one string.
      *
      * @return The processed document, the same instance if nothing changed, or null if the document
      * uses XML this does not handle, such as a document type declaration or an unknown entity.
      */
-    internal fun processXml(xml: String): String? {
+    internal fun processXml(xml: String, element: String = STRING_ELEMENT): String? {
         if (xml.contains("<!DOCTYPE")) return null
 
         var result: StringBuilder? = null
@@ -120,26 +134,26 @@ internal abstract class StringsXmlProcessor(
             val open = xml.indexOf('<', position)
             if (open < 0) break
 
-            // Skip a comment, CDATA section or processing instruction, and any tag but a string start tag.
+            // Skip a comment, CDATA section or processing instruction, and any tag but a start tag of element.
             val markupEnd = markupEnd(xml, open)
             if (markupEnd < 0) return null
             if (markupEnd > 0) {
                 position = markupEnd
                 continue
             }
-            if (!isStringStartTag(xml, open)) {
+            if (!isStartTag(xml, open, element)) {
                 position = open + 1
                 continue
             }
             position = tagEnd(xml, open)
             if (position < 0) return null
-            // An empty string element.
+            // An empty element.
             if (xml[position - 2] == '/') continue
 
             var depth = 0
             var runStart = position
             while (true) {
-                // A string element without an end tag.
+                // An element without an end tag.
                 val tagOpen = xml.indexOf('<', position)
                 if (tagOpen < 0) return null
 
@@ -168,7 +182,7 @@ internal abstract class StringsXmlProcessor(
 
                 if (xml[tagOpen + 1] == '/') {
                     if (depth == 0) {
-                        if (!isStringEndTag(xml, tagOpen)) return null
+                        if (!isEndTag(xml, tagOpen, element)) return null
                         break
                     }
                     depth--
@@ -182,7 +196,7 @@ internal abstract class StringsXmlProcessor(
         return builder.append(xml, copied, xml.length).toString()
     }
 
-    internal fun processFileWithParser(file: File) {
+    internal fun processFileWithParser(file: File, element: String = STRING_ELEMENT) {
         val tempFile = File(file.parentFile, file.name + ".tmp")
 
         file.parseXml { parser ->
@@ -202,7 +216,7 @@ internal abstract class StringsXmlProcessor(
                             serializer.startTag(parser.namespace, tagName)
                             serializer.copyAttributes(parser)
 
-                            if (tagName == "string") {
+                            if (tagName == element) {
                                 insideString = true
                             }
                         }
@@ -220,7 +234,7 @@ internal abstract class StringsXmlProcessor(
                             val tagName = parser.name
                             serializer.endTag(parser.namespace, tagName)
 
-                            if (tagName == "string") {
+                            if (tagName == element) {
                                 insideString = false
                             }
                         }
@@ -252,7 +266,6 @@ internal abstract class StringsXmlProcessor(
     abstract fun processString(text: String): String
 
     private companion object {
-        private const val STRING_TAG_NAME = "string"
         private const val CDATA_START = "<![CDATA["
         private const val CDATA_END = "]]>"
 
@@ -289,13 +302,13 @@ internal abstract class StringsXmlProcessor(
             return -1
         }
 
-        /** Whether the tag that starts at [open] is a string start tag or empty string element. */
-        fun isStringStartTag(xml: String, open: Int) =
-            xml.startsWith(STRING_TAG_NAME, open + 1) && endsTagName(xml, open + 1 + STRING_TAG_NAME.length)
+        /** Whether the tag that starts at [open] is a start tag or empty element of [element]. */
+        fun isStartTag(xml: String, open: Int, element: String) =
+            xml.startsWith(element, open + 1) && endsTagName(xml, open + 1 + element.length)
 
-        /** Whether the end tag that starts at [open] is a string end tag. */
-        fun isStringEndTag(xml: String, open: Int) =
-            xml.startsWith(STRING_TAG_NAME, open + 2) && endsTagName(xml, open + 2 + STRING_TAG_NAME.length)
+        /** Whether the end tag that starts at [open] is an end tag of [element]. */
+        fun isEndTag(xml: String, open: Int, element: String) =
+            xml.startsWith(element, open + 2) && endsTagName(xml, open + 2 + element.length)
 
         private fun endsTagName(xml: String, index: Int) =
             index < xml.length && xml[index].let { it == '>' || it == '/' || it.isWhitespace() }
