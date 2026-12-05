@@ -1,3 +1,10 @@
+# [2.9.0-dev.6](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.5...v2.9.0-dev.6) (2026-12-05)
+
+
+### Features
+
+* Fail validation if a class does not implement every method of an interface added with `addPatchInterface()` ([cfb7085](https://github.com/MorpheApp/morphe-patcher/commit/cfb7085955d2d46649725410e42bec10155b001f))
+
 # [2.9.0-dev.5](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.4...v2.9.0-dev.5) (2026-12-05)
 
 
