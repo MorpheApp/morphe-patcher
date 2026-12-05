@@ -1153,6 +1153,8 @@ class PatchResult internal constructor(val patch: Patch, val exception: PatchExc
  *
  * Loads unnamed patches from JAR or DEX files declared as public static fields
  * or returned by public static and non-parametrized methods.
+ * Only the classes that the [PatchClassIndex] of a bundle names are searched, or all its classes
+ * if it has no index.
  *
  * @param byPatchesFile The patches associated by the patches file they were loaded from.
  */
@@ -1163,13 +1165,14 @@ sealed class PatchLoader(
     /**
      * @param patchesFiles A set of JAR or DEX files to load the patches from.
      * @param getBinaryClassNames A function that returns the binary names of all classes accessible by the class loader.
+     * Only called for a patches file without a [PatchClassIndex].
      * @param classLoader The [ClassLoader] to use for loading the classes.
      */
     constructor(
         patchesFiles: Set<File>,
         getBinaryClassNames: (patchesFile: File) -> List<String>,
         classLoader: ClassLoader
-    ) : this(classLoader.loadPatches(patchesFiles.associateWith { getBinaryClassNames(it).toSet() }))
+    ) : this(classLoader.loadPatches(patchesFiles, getBinaryClassNames))
 
     /**
      * A [PatchLoader] for JAR files.
@@ -1290,40 +1293,58 @@ sealed class PatchLoader(
          * Each patch remembers the patch bundle it was loaded from, see [Patch.bundle],
          * and so do its dependencies that are not loaded themselves, such as unnamed patches.
          *
-         * @param binaryClassNamesByPatchesFile The binary class name of the classes to load the patches from
-         * associated by the patches file.
+         * @param patchesFiles The patches files to load the patches from.
+         * @param getBinaryClassNames A function that returns the binary names of all classes of a patches file,
+         * to search the classes of a patches file that has no [PatchClassIndex].
          *
          * @return The loaded patches associated by the patches file.
          */
-        private fun ClassLoader.loadPatches(binaryClassNamesByPatchesFile: Map<File, Set<String>>) =
-            binaryClassNamesByPatchesFile.mapValues { (patchesFile, binaryClassNames) ->
-                val bundle = PatchBundleInfo.read(patchesFile)
-                // Before any class is loaded, as this VM may not be able to load them.
+        private fun ClassLoader.loadPatches(
+            patchesFiles: Set<File>,
+            getBinaryClassNames: (patchesFile: File) -> Collection<String>
+        ) = patchesFiles.associateWith { patchesFile ->
+            val bundle = PatchBundleInfo.read(patchesFile)
+            val index = PatchClassIndex.read(patchesFile)
+            // Before any class is loaded, as this VM may not be able to load them.
+            // An index declares the newest class file version, so the class files are only read
+            // to name those that are too new.
+            if (index == null || index.maxClassFileVersion > MAX_CLASS_FILE_VERSION) {
                 checkClassFileVersions(bundle)
+            }
 
-                binaryClassNames.asSequence().mapNotNull {
-                    try {
-                        loadClass(it)
-                    } catch (e: NoClassDefFoundError) {
-                        // Can happen under certain conditions, like loading classes with no base version.
-                        // Should be caught by filtering out classes under META-INF, but check again here
-                        // just in case.
-                        null
-                    } catch (e: ClassNotFoundException) {
-                        // The DEX of the bundle can lack a class listed among its class files
-                        null
+            val binaryClassNames = index?.classNames ?: getBinaryClassNames(patchesFile)
+            binaryClassNames.asSequence().distinct().mapNotNull {
+                try {
+                    loadClass(it)
+                } catch (e: NoClassDefFoundError) {
+                    // Can happen under certain conditions, like loading classes with no base version.
+                    // Should be caught by filtering out classes under META-INF, but check again here
+                    // just in case.
+                    null
+                } catch (e: ClassNotFoundException) {
+                    // An index that names a missing class is out of date, so the patches it should hold
+                    // would be missing without notice.
+                    if (index != null) {
+                        throw PatchException(
+                            "Patch bundle $bundle (${bundle.file}) names the class $it in its patch class index, " +
+                                "but has no such class",
+                            e
+                        )
                     }
-                }.flatMap { patchClass ->
-                    (patchClass.patchFields + patchClass.patchMethods).also { patches ->
-                        if (patches.isNotEmpty()) patchClass.nameUnnamedPatches()
-                    }
-                }.filter {
-                    it.name != null
-                }.onEach {
-                    it.bundle = bundle
-                    it.assignBundleToDependencies(bundle)
-                }.toSet()
-            }.also { checkUniversalPatchDefaults(it.values.flatten()) }
+                    // The DEX of the bundle can lack a class listed among its class files
+                    null
+                }
+            }.flatMap { patchClass ->
+                (patchClass.patchFields + patchClass.patchMethods).also { patches ->
+                    if (patches.isNotEmpty()) patchClass.nameUnnamedPatches()
+                }
+            }.filter {
+                it.name != null
+            }.onEach {
+                it.bundle = bundle
+                it.assignBundleToDependencies(bundle)
+            }.toSet()
+        }.also { checkUniversalPatchDefaults(it.values.flatten()) }
 
         /**
          * Fails if a class of the bundle is compiled for a newer Java version than [MAX_CLASS_FILE_VERSION],
