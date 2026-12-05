@@ -1,3 +1,10 @@
+# [2.9.0-dev.3](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.2...v2.9.0-dev.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* Store native libraries a patch adds uncompressed when the app does not extract them ([da32e9a](https://github.com/MorpheApp/morphe-patcher/commit/da32e9a0acbf8f5078210583467ecaa1375c34b8))
+
 # [2.9.0-dev.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.1...v2.9.0-dev.2) (2026-12-05)
 
 
