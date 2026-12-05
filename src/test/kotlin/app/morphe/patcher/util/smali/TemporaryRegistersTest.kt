@@ -640,6 +640,36 @@ class TemporaryRegistersTest {
         assertUnchanged()
     }
 
+    /**
+     * v0 to v13 and p0 (v14) are read after index 0, so registers must be added.
+     */
+    private fun methodWithoutFreeRegisters() = method(
+        15,
+        """
+            invoke-static/range { v0 .. v13 }, LFoo;->read(IIIIIIIIIIIIII)V
+            invoke-static { p0 }, LFoo;->use(I)V
+            return-void
+        """,
+        parameters = "I"
+    )
+
+    @Test
+    fun `fails if explicit registers of the code are on both sides of added registers`() {
+        listOf(
+            "invoke-static/range { v13 .. v14 }, LFoo;->a(II)I\nmove-result t0",
+            "invoke-static/range { v13 .. p0 }, LFoo;->a(II)I\nmove-result t0",
+            "move-wide/16 t0, v13",
+            "const/4 t0, 0x0\ninvoke-static { t0, v13, v14 }, LFoo;->a(IJ)V",
+        ).forEach { smali ->
+            val method = methodWithoutFreeRegisters()
+
+            val exception = assertFailsWith<PatchException>(smali) { method.addInstructions(0, smali) }
+            assertTrue("both sides" in exception.message!!, exception.message)
+            assertEquals(15, method.implementation!!.registerCount)
+            assertEquals(3, method.instructions.size)
+        }
+    }
+
     @Test
     fun `single instruction functions do not accept temporary registers`() {
         val method = method(2, "return-void")

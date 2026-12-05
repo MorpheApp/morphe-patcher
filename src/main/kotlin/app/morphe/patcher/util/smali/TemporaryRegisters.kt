@@ -653,11 +653,38 @@ internal object TemporaryRegisters {
          *         registers are added, or null if they fit.
          */
         private fun checkExplicitRegisters(added: Int): String? {
+            // Registers that must stay consecutive cannot be split by the added registers.
+            fun splits(first: Operand, last: Operand) =
+                first.register() < firstParameterRegister && last.register() >= firstParameterRegister
+
             snippet.statements.forEach { statement ->
+                val opcode = statement.opcode.name
                 statement.registers.filter { !it.isTemporary }.forEach { operand ->
                     if (operand.register(added) > operand.maxRegister) {
                         return "${operand.name} is register v${operand.register(added)} after " +
-                                "adding $added registers, which ${statement.opcode.name} cannot use"
+                                "adding $added registers, which $opcode cannot use"
+                    }
+                    if (operand.wide && operand.register() == firstParameterRegister - 1) {
+                        return "The wide value in ${operand.name} of $opcode uses the registers " +
+                                "on both sides of the added registers"
+                    }
+                }
+
+                statement.list?.let { list ->
+                    statement.wideListPositions.forEach { position ->
+                        val low = list[position]
+                        val high = list[position + 1]
+                        if (!low.isTemporary && splits(low, high)) {
+                            return "The wide argument in ${low.name} and ${high.name} of $opcode uses " +
+                                    "the registers on both sides of the added registers"
+                        }
+                    }
+                }
+
+                statement.range?.takeIf { range -> range.isNotEmpty() && !range.first().isTemporary }?.let { range ->
+                    if (splits(range.first(), range.last())) {
+                        return "The register range ${range.first().name} .. ${range.last().name} of $opcode " +
+                                "includes registers on both sides of the added registers"
                     }
                 }
             }
