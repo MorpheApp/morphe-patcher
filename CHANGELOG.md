@@ -1,3 +1,10 @@
+# [2.9.0-dev.5](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.4...v2.9.0-dev.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* Escape array and plural strings, and fail raw resource patches that change the manifest ([#318](https://github.com/MorpheApp/morphe-patcher/issues/318)) ([49ca0a8](https://github.com/MorpheApp/morphe-patcher/commit/49ca0a8e9317d125983b250e802d93644140a423))
+
 # [2.9.0-dev.4](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.3...v2.9.0-dev.4) (2026-12-05)
 
 
