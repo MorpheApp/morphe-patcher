@@ -7,6 +7,7 @@ package app.morphe.patcher.resource.xml
 
 import app.morphe.patcher.resource.processor.StringsXmlEscapeProcessor
 import app.morphe.patcher.resource.processor.StringsXmlUnEscapeProcessor
+import app.morphe.patcher.resource.processor.stringElementOf
 import app.morphe.patcher.xml.XmlElement
 import com.reandroid.xml.XMLElement
 import com.reandroid.xml.XMLText
@@ -49,13 +50,14 @@ internal class ValuesEdits(val packageName: String, val path: String) {
 
     val isEmpty get() = elements.isEmpty() && removed.isEmpty()
 
-    val isStrings get() = isStringsFile(path)
+    /** The element whose text is a string in this file, see [stringElementOf], or null if it holds none. */
+    val stringElement: String? get() = stringElementOf(path.substringAfterLast('/'))
 
     /**
      * The resources to encode, as the encoder reads them from a values file: the text of strings unescaped
-     * as [StringsXmlUnEscapeProcessor] unescapes the strings files patches changed.
+     * as [StringsXmlUnEscapeProcessor] unescapes the values files patches changed.
      */
-    fun encodableElements(): List<XMLElement> = elements.values.map { it.toXmlElement(isStrings) }
+    fun encodableElements(): List<XMLElement> = elements.values.map { it.toXmlElement(stringElement) }
 }
 
 /**
@@ -74,8 +76,6 @@ internal fun qualifiersOfValuesPath(path: String): String {
     val separator = directory.indexOf('-')
     return if (separator > 0) directory.substring(separator) else ""
 }
-
-private fun isStringsFile(path: String) = path.substringAfterLast('/') == "strings.xml"
 
 /**
  * Elements whose white space only text is the indentation of their child elements, which the decoder writes.
@@ -100,7 +100,7 @@ internal class ValuesXmlDocument(
 ) : TreeDocument() {
     override val root: TreeElement = ValuesRoot()
 
-    private val isStrings = edits.isStrings
+    private val stringElement = edits.stringElement
 
     /** The resources decoded so far, by name. */
     private val loaded = HashMap<String, TreeElement>()
@@ -260,7 +260,7 @@ internal class ValuesXmlDocument(
         fun convert(source: XMLElement, inString: Boolean): TreeElement {
             val element = createElement(source.getName(false))
             for (attribute in source.attributes) element.attributes[attribute.getName(true)] = attribute.dataAsString
-            val string = inString || (isStrings && element.tag == "string")
+            val string = inString || element.tag == stringElement
             for (node in source) {
                 when (node) {
                     is XMLElement -> element.addParsedNode(convert(node, string))
@@ -324,12 +324,13 @@ internal fun TreeElement.copyTo(document: TreeDocument): TreeElement {
 /**
  * The element as ARSCLib reads it from a values file.
  *
- * @param strings Whether the element is of a strings file, whose strings are unescaped first.
+ * @param stringElement The element whose text is a string in the file of the element, which is unescaped
+ * first, see [stringElementOf], or null if the file holds no strings.
  */
-internal fun TreeElement.toXmlElement(strings: Boolean): XMLElement {
+internal fun TreeElement.toXmlElement(stringElement: String?): XMLElement {
     fun convert(source: TreeElement, target: XMLElement, inString: Boolean) {
         source.attributes.forEach { (name, value) -> target.setAttribute(name, value) }
-        val string = inString || (strings && source.tag == "string")
+        val string = inString || source.tag == stringElement
         source.rawNodes().forEach { node ->
             when (node) {
                 is TreeElement -> convert(node, target.newElement(node.tag), string)

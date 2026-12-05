@@ -1140,21 +1140,23 @@ internal class ArsclibResourceCoderTest {
             module.writeApk(apk)
         }
         val testWorkingDir = tempDir.resolve("native-working").also { it.mkdirs() }
-        val testCoder = ArsclibResourceCoder(testWorkingDir, apk)
         assertEquals(extractNativeLibs, ApkModule.loadApkFile(apk).use { it.androidManifest.isExtractNativeLibs })
-        // Patching reads the package metadata before any patch runs.
-        testCoder.getPackageMetadata()
+        // Closed so that it lets go of the APK, which Windows does not delete while it is open.
+        return ArsclibResourceCoder(testWorkingDir, apk).use { testCoder ->
+            // Patching reads the package metadata before any patch runs.
+            testCoder.getPackageMetadata()
 
-        val libDir = testWorkingDir.resolve("root/lib/arm64-v8a").also { it.mkdirs() }
-        libDir.resolve("libadded.so").writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
-        testCoder.fileSnapshotCache = mutableMapOf()
-        testCoder.pathMap = PathMap.EMPTY
+            val libDir = testWorkingDir.resolve("root/lib/arm64-v8a").also { it.mkdirs() }
+            libDir.resolve("libadded.so").writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
+            testCoder.fileSnapshotCache = mutableMapOf()
+            testCoder.pathMap = PathMap.EMPTY
 
-        val outputDir = tempDir.resolve("native-output").also { it.mkdirs() }
-        val other = testCoder.getOtherResourceFiles(outputDir, ResourceMode.RAW_ONLY)!!
-        assertTrue(other.resolve("lib/arm64-v8a/libadded.so").isFile, "precondition: the library is an other file")
+            val outputDir = tempDir.resolve("native-output").also { it.mkdirs() }
+            val other = testCoder.getOtherResourceFiles(outputDir, ResourceMode.RAW_ONLY)!!
+            assertTrue(other.resolve("lib/arm64-v8a/libadded.so").isFile, "precondition: the library is an other file")
 
-        return testCoder.getUncompressedFiles(ResourceMode.RAW_ONLY)
+            testCoder.getUncompressedFiles(ResourceMode.RAW_ONLY)
+        }
     }
 
     @Test

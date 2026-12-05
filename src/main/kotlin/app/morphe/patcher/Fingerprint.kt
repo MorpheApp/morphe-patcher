@@ -83,28 +83,28 @@ open class Fingerprint private constructor(
     @Deprecated(
         "Instead use matched method fields",
         replaceWith = ReplaceWith("method.definingClass"),
-        level = DeprecationLevel.ERROR // TODO: Change this to hidden level
+        level = DeprecationLevel.HIDDEN
     )
     fun getDefiningClass(): String? = definingClass
 
     @Deprecated(
         "Instead use matched method fields",
         replaceWith = ReplaceWith("method.name"),
-        level = DeprecationLevel.ERROR // TODO: Change this to hidden level
+        level = DeprecationLevel.HIDDEN
     )
     fun getName(): String? = name
 
     @Deprecated(
         "Instead use matched method fields",
         replaceWith = ReplaceWith("method.returnType"),
-        level = DeprecationLevel.ERROR // TODO: Change this to hidden level
+        level = DeprecationLevel.HIDDEN
     )
     fun getReturnType(): String? = returnType
 
     @Deprecated(
         "Instead use matched method fields",
         replaceWith = ReplaceWith("method.parameterTypes"),
-        level = DeprecationLevel.ERROR // TODO: Change this to hidden level
+        level = DeprecationLevel.HIDDEN
     )
     fun getParameters(): List<String>? = parameters
 

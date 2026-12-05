@@ -36,6 +36,7 @@ import app.morphe.patcher.resource.processor.ResourceIdProcessor
 import app.morphe.patcher.resource.processor.StringsXmlEscapeProcessor
 import app.morphe.patcher.resource.processor.StringsXmlSanitizeProcessor
 import app.morphe.patcher.resource.processor.StringsXmlUnEscapeProcessor
+import app.morphe.patcher.resource.processor.stringElementOf
 import app.morphe.patcher.resource.utf8Writer
 import app.morphe.patcher.resource.xml.MANIFEST_PATH
 import app.morphe.patcher.resource.xml.ResourceXmlHost
@@ -366,7 +367,7 @@ internal class ArsclibResourceCoder(
         xmlStore.open(path, packageName, copy)
 
     /**
-     * Decodes the manifest to text, if resources are decoded on request and it is not decoded yet. A
+     * Decodes the manifest to text, if resources are decoded on request, and it is not decoded yet. A
      * manifest a patch changed in its binary form is written out instead.
      */
     private fun ensureManifestDecoded() {
@@ -952,7 +953,8 @@ internal class ArsclibResourceCoder(
 
         timings.measure("stripLibs") { stripNativeLibraries() }
 
-        // TODO: We could potentially remove unused resource splits here as well
+        // Resource splits a device has no use for, of other densities and languages, are left out while
+        // the splits are merged (see TargetDevice), before the merged table this encodes exists.
 
         // Detect which files were added or modified since decoding.
         timings.measure("detectChanges") { detectFileChanges() }
@@ -1560,6 +1562,20 @@ internal class ArsclibResourceCoder(
     }
 
     /**
+     * Fails if a patch wrote the manifest while resources were extracted in raw mode, which copies the binary
+     * manifest of the input APK as it is. The change would otherwise be left out of the patched APK without a
+     * word. Raw mode only extracts the binary manifest, as `AndroidManifest.xml.bin`, so a decoded manifest
+     * there is what a patch wrote.
+     */
+    private fun checkManifestUnchangedInRawMode() {
+        if (!workingDir.resolve(MANIFEST_PATH).exists()) return
+        throw PatchException(
+            "A raw resource patch changed AndroidManifest.xml, which raw mode copies from the input APK as it " +
+                "is. Change the manifest in a resource patch, which decodes and encodes it."
+        )
+    }
+
+    /**
      * The files that are not encoded into the resource APK but added to the patched APK as they are,
      * mapped to their archive entry names. [getOtherResourceFiles] moves them to its directory, and
      * [writeApk] adds them from where they are. In [ResourceMode.RAW_ONLY], this detects which files
@@ -1568,15 +1584,21 @@ internal class ArsclibResourceCoder(
     private fun collectOtherResourceFiles(resourceMode: ResourceMode): Map<File, String> {
         if (resourceMode == ResourceMode.NONE) return emptyMap()
 
+        // A manifest a raw resource patch wrote would be left out, as the binary manifest is copied as it is.
+        if (resourceMode == ResourceMode.RAW_ONLY) checkManifestUnchangedInRawMode()
+
         val otherFiles = LinkedHashMap<File, String>()
-        packageDirectories.values.forEach { packageDirectory ->
+        packageDirectories.forEach { (packageName, packageDirectory) ->
             packageDirectory.listFiles()?.filter {
-                // Include any files that were copied to the resources folder root.
-                // This is the equivalent of copying to the APK root when using apktool.
-                // TODO: This is kind of bad. We should treat the resources folder as a read-only view and have all
-                //  modified/added files end up somewhere else.
                 it.isFile && it.name != "package.json" && it.name != "AndroidManifest.xml"
             }?.forEach {
+                // getFile stages a root entry, such as assets/data.bin, beside the package directories and
+                // never in one. A file a patch wrote beside the res directory of a package by its own path
+                // still reaches the root of the APK, as when copying to the resources folder of apktool did.
+                logger.warning(
+                    "${it.name} was written beside the resources of $packageName, which adds it to the root of " +
+                        "the APK. Get it with resourceFile(\"${it.name}\") instead."
+                )
                 otherFiles[it] = it.name
             }
         }
@@ -1840,7 +1862,8 @@ internal class ArsclibResourceCoder(
             if (copy) onRequestDecoder?.packages?.get(pkgName)?.let { decodeOnRequest(it, listOf(aliasedPath)) }
             file
         } else if (aliasedPath == MANIFEST_PATH) {
-            // TODO: Doesn't handle modifications to binary AndroidManifest.xml, but then again neither does apktool in raw mode.
+            // Decoded here when resources are decoded on request. Raw mode never decodes it, so a manifest
+            // a raw resource patch writes here fails patching, see checkManifestUnchangedInRawMode.
             ensureManifestDecoded()
             workingDir.resolve(aliasedPath)
         } else {
@@ -1955,7 +1978,7 @@ internal class ArsclibResourceCoder(
         }
 
         // Strings are escaped as when decoding every resource, which is the form patches expect.
-        val stringsFiles = decoded.filter { it.name == "strings.xml" }
+        val stringsFiles = decoded.filter { stringElementOf(it.name) != null }
         if (stringsFiles.isNotEmpty()) {
             StringsXmlSanitizeProcessor({ path, pkg -> getFile(path, pkg, false) }, packageDirectories)
                 .process(stringsFiles, log = false)
