@@ -39,7 +39,12 @@ import com.reandroid.arsc.chunk.TableBlock
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
 import com.android.tools.smali.dexlib2.writer.io.FileDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import kotlinx.coroutines.flow.toList
@@ -372,6 +377,28 @@ internal class WriteApkTest {
     }
 
     @Test
+    fun `a parameter a patch renames keeps its name in a method whose instructions it left alone`() {
+        val input = inputApk { add("classes.dex", dexWithParameterNamed("count")) }
+        assertEquals("count", parameterNameIn(read(input, "classes.dex")), "precondition: the input names it")
+        val patches = {
+            setOf(
+                bytecodePatch("Rename a parameter") {
+                    execute {
+                        // Only the parameter changes, so the code item of the method is copied as it is,
+                        // while the name is in its debug information.
+                        mutableClassDefBy("La;").methods.single().parameters.single().setName("renamed")
+                    }
+                }
+            )
+        }
+
+        val (applied, written) = patchBothWays(input, Config(), patches)
+
+        assertEquals("renamed", parameterNameIn(read(applied, "classes.dex")))
+        assertEquals("renamed", parameterNameIn(read(written, "classes.dex")))
+    }
+
+    @Test
     fun `a dex file the input stores is compressed as applyTo compresses it`() {
         val input = inputApk {
             addStored("classes.dex", dexOf("La;", "Lb;"))
@@ -530,6 +557,28 @@ internal class WriteApkTest {
         assertTrue("beside-res.txt" in entries)
         assertContentEquals("beside ".repeat(20).toByteArray(), read(apks.second, "beside-res.txt"))
         assertTrue(messages.any { "resourceFile(\"beside-res.txt\")" in it }, messages.toString())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["on request", "up front"])
+    fun `no file is said to be written beside the res directory when no patch writes one`(decoding: String) {
+        val input = inputApk { add("assets/data.txt", "data") }
+        val patches = {
+            // Writes a resource and a root file, the files a patch usually writes, but nothing beside res.
+            val patch = resourcePatch("Write resources") {
+                execute {
+                    get("res/values/strings.xml").apply { writeText(readText()) }
+                    get("assets/data.txt").writeText("changed")
+                }
+            }
+            setOf(if (decoding == "up front") patch.builtFor("1.15.1") else patch.builtFor(ON_REQUEST))
+        }
+
+        val messages = messagesLoggedBy(ArsclibResourceCoder::class.java.name) {
+            patchBothWays(input, Config(), patches)
+        }
+
+        assertTrue(messages.none { "was written beside the resources" in it }, messages.toString())
     }
 
     @ParameterizedTest
@@ -962,6 +1011,25 @@ internal class WriteApkTest {
         }
         return file.readBytes()
     }
+
+    /** A DEX file of class La; with a method whose one parameter is named [name] in its debug information. */
+    private fun dexWithParameterNamed(name: String): ByteArray {
+        val file = tempDir.resolve("dex/parameter.dex").apply { parentFile.mkdirs() }
+        val method = ImmutableMethod(
+            "La;", "run", listOf(ImmutableMethodParameter("I", null, name)), "V", AccessFlags.PUBLIC.value,
+            null, null, ImmutableMethodImplementation(2, listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)), null, null)
+        )
+        DexPool(Opcodes.getDefault()).apply {
+            internClass(
+                ImmutableClassDef("La;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;", null, null, null, null, listOf(method))
+            )
+            writeTo(FileDataStore(file))
+        }
+        return file.readBytes()
+    }
+
+    private fun parameterNameIn(dex: ByteArray) = DexBackedDexFile.fromInputStream(null, dex.inputStream().buffered())
+        .classes.single { it.type == "La;" }.methods.single().parameters.single().name
 
     private fun typesIn(dex: ByteArray) =
         DexBackedDexFile.fromInputStream(null, dex.inputStream().buffered()).classes.mapTo(HashSet()) { it.type }

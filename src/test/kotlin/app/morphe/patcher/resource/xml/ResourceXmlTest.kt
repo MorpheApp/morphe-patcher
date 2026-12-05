@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.w3c.dom.Element
 import java.io.File
 import java.util.concurrent.Executors
@@ -43,9 +45,10 @@ internal class ResourceXmlTest {
     @AfterEach
     fun tearDown() = coders.forEach(ArsclibResourceCoder::close)
 
-    private fun coder(name: String = "working", input: File = apk) =
+    /** @param onRequest Whether resources are decoded on request, or all of them up front. */
+    private fun coder(name: String = "working", input: File = apk, onRequest: Boolean = true) =
         ArsclibResourceCoder(tempDir.resolve(name).apply { mkdirs() }, input).also(coders::add).apply {
-            decodeResources(true)
+            decodeResources(onRequest)
         }
 
     private val ArsclibResourceCoder.packageDirectory get() = packageDirectories.getValue("com.test.app")
@@ -166,9 +169,10 @@ internal class ResourceXmlTest {
         }
     }
 
-    @Test
-    fun `strings of arrays and plurals are escaped as strings of strings files are`() {
-        val coder = coder()
+    @ParameterizedTest(name = "on request: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `strings of arrays and plurals are escaped as strings of strings files are`(onRequest: Boolean) {
+        val coder = coder(onRequest = onRequest)
         coder.xml("res/values/arrays.xml").use { arrays ->
             val quotes = arrays.resourceOrNull("quotes")!!
             assertEquals(listOf("It\\'s \\\"q\\\"", "plain"), quotes.children.map { it.text })
@@ -196,9 +200,10 @@ internal class ResourceXmlTest {
         }
     }
 
-    @Test
-    fun `strings a patch writes to a decoded arrays file are unescaped`() {
-        val coder = coder()
+    @ParameterizedTest(name = "on request: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `strings a patch writes to a decoded arrays file are unescaped`(onRequest: Boolean) {
+        val coder = coder(onRequest = onRequest)
         val file = coder.getFile("res/values/arrays.xml")
         val decoded = file.readText()
         assertTrue("It\\'s \\\"q\\\"" in decoded, decoded)
