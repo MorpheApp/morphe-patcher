@@ -623,6 +623,24 @@ class TemporaryRegistersTest {
     }
 
     @Test
+    fun `a failed replacement leaves the method unchanged`() {
+        val method = method(1, "invoke-static { p0 }, LFoo;->use(I)V\nnop\nreturn-void", parameters = "I")
+
+        fun assertUnchanged() {
+            assertEquals(1, method.implementation!!.registerCount)
+            assertEquals(listOf(Opcode.INVOKE_STATIC, Opcode.NOP, Opcode.RETURN_VOID), method.opcodes())
+            assertEquals(listOf(0), method.registersAt(0))
+        }
+
+        // A register is added for t0 and t1, and then t1 is found to be read before it is written.
+        val smali = "const/4 t0, 0x1\ninvoke-static { t0, t1 }, LFoo;->a(II)V"
+        assertFailsWith<PatchException> { method.replaceInstructions(1, smali) }
+        assertUnchanged()
+        assertFailsWith<PatchException> { method.addInstructions(1, smali) }
+        assertUnchanged()
+    }
+
+    @Test
     fun `single instruction functions do not accept temporary registers`() {
         val method = method(2, "return-void")
 

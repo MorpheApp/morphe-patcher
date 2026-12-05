@@ -52,12 +52,13 @@ class InlineSmaliCompiler {
         /**
          * Compiles smali code for [method], with its parameters and registers.
          *
+         * @param addedRegisters Registers to compile with in addition to the registers of [method].
          * @return A method with the compiled code.
          */
-        internal fun compileMethod(instructions: String, method: MutableMethod): Method = compileMethod(
+        internal fun compileMethod(instructions: String, method: MutableMethod, addedRegisters: Int = 0): Method = compileMethod(
             instructions,
             method.parameters.joinToString("") { it },
-            method.implementation!!.registerCount,
+            method.implementation!!.registerCount + addedRegisters,
             AccessFlags.STATIC.isSet(method.accessFlags)
         )
 
