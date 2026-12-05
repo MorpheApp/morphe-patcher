@@ -1,3 +1,12 @@
+# [2.9.0-dev.4](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.3...v2.9.0-dev.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* Fail if added registers split explicit registers of code with temporary registers ([7981168](https://github.com/MorpheApp/morphe-patcher/commit/7981168cb82e01a427c80d5874672c6f4da1e2e0))
+* Keep payloads when adding registers changes the size of instructions ([04d2c9c](https://github.com/MorpheApp/morphe-patcher/commit/04d2c9c55f53b9addd11fab2720fa4d96baf8d25))
+* Leave the method unchanged if adding or replacing instructions with temporary registers fails ([c134054](https://github.com/MorpheApp/morphe-patcher/commit/c1340543e563cd939c85d6f0b6f11f6883bad2a6))
+
 # [2.9.0-dev.3](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.2...v2.9.0-dev.3) (2026-12-05)
 
 
