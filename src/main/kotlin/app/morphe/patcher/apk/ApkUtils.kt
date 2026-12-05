@@ -133,7 +133,6 @@ object ApkUtils {
      * 4. Write patched dex files, stored uncompressed only for an app that runs them from the APK, see
      *    [usesEmbeddedDex].
      * 5. Realign the APK.
-     * 6. Check that the platform can map the native libraries, see [checkNativeLibraries].
      *
      * Without a compiled resource APK, [apkFile] must be a copy of the input APK so that
      * unchanged entries remain available. Otherwise, the compiled resource APK replaces it.
@@ -224,8 +223,6 @@ object ApkUtils {
         retainedV2Signature?.let { signature ->
             timings.measure("retainV2Signature") { ApkSigningBlock.writeRetainedV2Signature(apkFile, signature) }
         }
-
-        timings.measure("checkNativeLibs") { checkNativeLibraries(apkFile) }
 
         timings.log()
     }

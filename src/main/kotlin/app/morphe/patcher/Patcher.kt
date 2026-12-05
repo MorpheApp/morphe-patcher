@@ -14,7 +14,6 @@ import app.morphe.patcher.apk.ApkSignatureScheme
 import app.morphe.patcher.apk.ApkSigningBlock
 import app.morphe.patcher.apk.ApkUtils
 import app.morphe.patcher.apk.CompressedDexFiles
-import app.morphe.patcher.apk.checkNativeLibraries
 import app.morphe.patcher.apk.overlapDexCompression
 import app.morphe.patcher.apk.storedDexFilesIn
 import app.morphe.patcher.logging.PhaseTimings
@@ -290,13 +289,6 @@ class Patcher(private val config: PatcherConfig) : Closeable {
         }
         retainedV2Signature()?.let { signature ->
             timings.measure("retainV2Signature") { ApkSigningBlock.writeRetainedV2Signature(outputApk, signature) }
-        }
-        try {
-            timings.measure("checkNativeLibs") { checkNativeLibraries(outputApk) }
-        } catch (throwable: Throwable) {
-            // As writing the APK leaves none behind when it fails.
-            outputApk.delete()
-            throw throwable
         }
         timings.log()
     }

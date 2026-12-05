@@ -1862,8 +1862,8 @@ internal class ArsclibResourceCoder(
             if (copy) onRequestDecoder?.packages?.get(pkgName)?.let { decodeOnRequest(it, listOf(aliasedPath)) }
             file
         } else if (aliasedPath == MANIFEST_PATH) {
-            // Raw mode does not decode the manifest, which checkManifestUnchangedInRawMode makes a patch that
-            // changes it fail for. Decoding on request decodes everything once a patch gets the manifest.
+            // Decoded here when resources are decoded on request. Raw mode never decodes it, so a manifest
+            // a raw resource patch writes here fails patching, see checkManifestUnchangedInRawMode.
             ensureManifestDecoded()
             workingDir.resolve(aliasedPath)
         } else {

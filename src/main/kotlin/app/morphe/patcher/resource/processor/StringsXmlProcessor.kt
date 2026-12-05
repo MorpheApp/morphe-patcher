@@ -81,8 +81,9 @@ internal abstract class StringsXmlProcessor(
     }
 
     /**
-     * Processes the text of every [element] of [xml], an element that holds a string, by scanning the text of the document instead
-     * of parsing and writing it again, which XML parsers and serializers are slow at on Android.
+     * Processes the text of every [element] of [xml], the element that holds a string, by scanning the
+     * text of the document instead of parsing and writing it again, which XML parsers and serializers are
+     * slow at on Android.
      * Only the text that [processString] changes is rewritten, so everything else of the document is
      * kept as it is, and a document without changes is not written at all.
      *

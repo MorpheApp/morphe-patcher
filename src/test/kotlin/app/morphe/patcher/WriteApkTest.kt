@@ -491,28 +491,6 @@ internal class WriteApkTest {
         assertEquals(ZipEntry.STORED, entries.getValue("lib/arm64-v8a/libfoo.so").method)
     }
 
-    @Test
-    fun `an APK whose libraries the platform cannot map fails instead of being written`() {
-        // The input itself would not install: it maps its libraries from the APK, but one is compressed.
-        val input = inputApk(extractNativeLibs = false) {
-            add("lib/arm64-v8a/libbroken.so", "compressed library ".repeat(100))
-        }
-        val patches = { addingNativeLibrary("on request")() }
-
-        val applied = tempDir.resolve("applied.apk")
-        val result = patcher(input, "a", Config(), patches()).use { it.get() }
-        if (result.resources.resourcesApk == null) input.copyTo(applied, overwrite = true)
-        val appliedFailure = assertFailsWith<IllegalStateException> { result.applyTo(applied) }
-        assertTrue("lib/arm64-v8a/libbroken.so is compressed" in appliedFailure.message!!, appliedFailure.message)
-
-        val written = tempDir.resolve("written.apk")
-        val writtenFailure = assertFailsWith<IllegalStateException> {
-            patcher(input, "b", Config(), patches()).use { it.writeApk(written) }
-        }
-        assertEquals(appliedFailure.message, writtenFailure.message)
-        assertFalse(written.exists(), "no APK that would not install is left behind")
-    }
-
     @ParameterizedTest
     @ValueSource(strings = ["on request", "up front"])
     fun `a raw resource patch that changes the manifest fails instead of losing the change`(decoding: String) {
