@@ -409,9 +409,9 @@ internal class IncrementalResourceEncoderTest {
             val pkg = module.tableBlock.pickOne()
             // New types get the type ids after the highest one of the app, in the order they are created in.
             val expected = mapOf(
-                Triple("bool", "enabled", DataType.BOOLEAN) to 0x7f090000,
-                Triple("dimen", "gap", DataType.DIMENSION) to 0x7f0a0000,
-                Triple("dimen", "margin", DataType.DIMENSION) to 0x7f0a0001
+                Triple("bool", "enabled", DataType.BOOLEAN) to 0x7f0a0000,
+                Triple("dimen", "gap", DataType.DIMENSION) to 0x7f0b0000,
+                Triple("dimen", "margin", DataType.DIMENSION) to 0x7f0b0001
             )
             expected.forEach { (resource, id) ->
                 val (type, name, dataType) = resource

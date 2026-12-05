@@ -14,11 +14,11 @@ internal class StringsXmlSanitizeProcessor(
 ) {
     private val logger = Logger.getLogger(StringsXmlSanitizeProcessor::class.java.name)
 
-    /** Every strings file of every package. */
+    /** Every values file of every package that holds strings, see [stringElementOf]. */
     fun stringsFiles(): List<File> = buildList {
         packageDirectories.forEach { (_, rootDir) ->
             rootDir.resolve("res").listFiles { it.isDirectory }?.forEach { dir ->
-                dir.listFiles { it.name == "strings.xml" }?.forEach { file ->
+                dir.listFiles { stringElementOf(it.name) != null }?.forEach { file ->
                     add(file)
                 }
             }
@@ -35,7 +35,7 @@ internal class StringsXmlSanitizeProcessor(
         files.parallelStream().forEach { file ->
             val rawXml = file.readText(Charsets.UTF_8)
             val sanitizedXml = sanitizeXmlText(rawXml)
-            if (sanitizedXml !== rawXml) {
+            if (sanitizedXml != rawXml) {
                 file.writeText(sanitizedXml, Charsets.UTF_8)
             }
         }

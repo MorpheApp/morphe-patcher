@@ -32,6 +32,9 @@ import java.util.logging.Logger
  * registers are added to the method with [MutableMethod.addRegistersBeforeParameters],
  * which adds no instructions.
  *
+ * Preparing and compiling the code does not change the method, so a failure leaves it unchanged.
+ * The registers are added with [Prepared.addRegisters] after the code is compiled.
+ *
  * Temporary registers work like v registers: a wide (long or double) value in tN also uses tN+1,
  * and a register list or range keeps its registers in order. They hold no value when the code
  * starts, and do not keep their value after it.
@@ -57,18 +60,21 @@ internal object TemporaryRegisters {
      * Smali code with its temporary registers replaced.
      *
      * @param smali The smali code to compile.
+     * @param addedRegisters The number of registers to add before the parameter registers.
      */
     class Prepared internal constructor(
         val smali: String,
         private val method: MutableMethod,
+        private val addedRegisters: Int,
         private val temporaryRegisterNames: Map<Int, String>
     ) {
         /**
          * Compiles [smali], which is [Prepared.smali] with code added after it,
          * and checks that no temporary register is read before it is written.
+         * The code is compiled as if the registers were already added.
          */
         fun compile(smali: String): List<BuilderInstruction> {
-            val compiled = InlineSmaliCompiler.compileMethod(smali, method)
+            val compiled = InlineSmaliCompiler.compileMethod(smali, method, addedRegisters)
             val live = RegisterLiveness(compiled).liveBefore(0)
             val readFirst = temporaryRegisterNames.filterKeys { live.get(it) }.values
             if (readFirst.isNotEmpty()) {
@@ -77,6 +83,16 @@ internal object TemporaryRegisters {
                 )
             }
             return compiled.implementation!!.instructions.map { it as BuilderInstruction }
+        }
+
+        /**
+         * Adds the registers the code needs to [target], which is the method the code was prepared for,
+         * or a method with the same instructions.
+         */
+        fun addRegisters(target: MutableMethod) {
+            if (addedRegisters == 0) return
+            logger.fine { "Adding $addedRegisters registers to $target for temporary registers" }
+            target.addRegistersBeforeParameters(addedRegisters)
         }
     }
 
@@ -97,8 +113,8 @@ internal object TemporaryRegisters {
         }
 
     /**
-     * Replaces the temporary registers of [smali] with registers that are free at [index],
-     * adding registers to the method if needed.
+     * Replaces the temporary registers of [smali] with registers that are free at [index].
+     * The method is not changed, and the registers to add, if any, are added with [Prepared.addRegisters].
      *
      * @param externalLabelIndices The indices of instructions [smali] can jump to.
      * @return The prepared code, or null if [smali] has no temporary registers.
@@ -637,11 +653,38 @@ internal object TemporaryRegisters {
          *         registers are added, or null if they fit.
          */
         private fun checkExplicitRegisters(added: Int): String? {
+            // Registers that must stay consecutive cannot be split by the added registers.
+            fun splits(first: Operand, last: Operand) =
+                first.register() < firstParameterRegister && last.register() >= firstParameterRegister
+
             snippet.statements.forEach { statement ->
+                val opcode = statement.opcode.name
                 statement.registers.filter { !it.isTemporary }.forEach { operand ->
                     if (operand.register(added) > operand.maxRegister) {
                         return "${operand.name} is register v${operand.register(added)} after " +
-                                "adding $added registers, which ${statement.opcode.name} cannot use"
+                                "adding $added registers, which $opcode cannot use"
+                    }
+                    if (operand.wide && operand.register() == firstParameterRegister - 1) {
+                        return "The wide value in ${operand.name} of $opcode uses the registers " +
+                                "on both sides of the added registers"
+                    }
+                }
+
+                statement.list?.let { list ->
+                    statement.wideListPositions.forEach { position ->
+                        val low = list[position]
+                        val high = list[position + 1]
+                        if (!low.isTemporary && splits(low, high)) {
+                            return "The wide argument in ${low.name} and ${high.name} of $opcode uses " +
+                                    "the registers on both sides of the added registers"
+                        }
+                    }
+                }
+
+                statement.range?.takeIf { range -> range.isNotEmpty() && !range.first().isTemporary }?.let { range ->
+                    if (splits(range.first(), range.last())) {
+                        return "The register range ${range.first().name} .. ${range.last().name} of $opcode " +
+                                "includes registers on both sides of the added registers"
                     }
                 }
             }
@@ -742,18 +785,13 @@ internal object TemporaryRegisters {
             edits.sortedWith(compareByDescending<Triple<Int, Int, String>> { it.first }.thenByDescending { it.second })
                 .forEach { (start, end, text) -> code.replace(start, end, text) }
 
-            if (plan.addedRegisters > 0) {
-                logger.fine("Adding ${plan.addedRegisters} registers to $method for temporary registers")
-                method.addRegistersBeforeParameters(plan.addedRegisters)
-            }
-
             val names = mutableMapOf<Int, String>()
             plan.blocks.forEachIndexed { blockIndex, block ->
                 block.names.forEachIndexed { position, name ->
                     if (name != null) names[plan.starts[blockIndex] + position] = name
                 }
             }
-            return Prepared(code.toString(), method, names)
+            return Prepared(code.toString(), method, plan.addedRegisters, names)
         }
     }
 }

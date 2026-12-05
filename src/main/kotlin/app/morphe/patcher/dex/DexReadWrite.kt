@@ -196,7 +196,7 @@ internal object DexReadWrite {
     /**
      * The DEX entries of the archive, in its order, each with the file it is extracted to in [outputDir].
      *
-     * @throws SecurityException If an entry would be extracted outside [outputDir].
+     * @throws SecurityException If an entry was extracted outside [outputDir].
      */
     private fun ZipFile.dexEntries(outputDir: File): List<Pair<ZipEntry, File>> =
         entries().asSequence()
@@ -245,6 +245,15 @@ internal object DexReadWrite {
 
     /**
      * Reads a dex file from an [InputStream] and returns a [DexFile] containing all classes from the dex file.
+     *
+     * The file is read onto the heap rather than mapped as [readMultidexFileFromZip] can, because:
+     * - An extension is a resource of the patches, a stream inflated from their archive, and mapping it
+     *   would first take writing it to a file and reading it back.
+     * - The returned file keeps its [CachingDexBackedDexFile.bytes], which [writeDexCopy] copies the
+     *   unchanged classes of an extension from. The classes of a mapped file are written by a [DexPool]
+     *   instead, which takes longer.
+     * - Extensions are small, a few MiB at most, next to the DEX files of an app.
+     *
      * @param inputStream The [InputStream] to read the dex file from.
      *
      * @return A [DexFile] containing all classes from the dex file.
@@ -252,8 +261,6 @@ internal object DexReadWrite {
     internal fun readDexStream(inputStream: InputStream): DexFile {
         // This doesn't handle ODEX/OAT files, but we don't need to handle those for our use case, so it's fine.
         // Normally DexFileFactory would take care of this, but it doesn't support reading from streams, so we have to do it ourselves.
-
-        // TODO: Load extensions in memory mapped fashion?
         return CachingDexBackedDexFile(null, inputStream.readBytes())
     }
 

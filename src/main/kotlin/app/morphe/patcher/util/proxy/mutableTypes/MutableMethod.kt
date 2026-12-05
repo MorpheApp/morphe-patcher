@@ -151,12 +151,14 @@ class MutableMethod(method: Method) :
         val shift = RegisterShift(implementation.registerCount - numberOfParameterRegisters, count)
 
         val instructions = implementation.instructions
-        val shifted = instructions.mapIndexed { index, instruction ->
-            try {
+        // Every instruction is shifted before any is replaced, so a failure changes nothing.
+        val replacements = instructions.mapIndexedNotNull { index, instruction ->
+            val shifted = try {
                 shift.shift(instruction)
             } catch (e: RegisterShiftException) {
                 throw PatchException("Cannot add registers to method: $this. ${e.message} at index $index", e)
             }
+            if (shifted === instruction) null else instruction.location to shifted
         }
 
         // Debug items are kept by the location of the instruction they are before. The last
@@ -167,9 +169,9 @@ class MutableMethod(method: Method) :
             locations += implementation.newLabelForIndex(instructions.size).location
         }
 
-        shifted.forEachIndexed { index, instruction ->
-            if (instruction !== instructions[index]) implementation.replaceInstruction(index, instruction)
-        }
+        // An instruction that changes size can make the implementation add or remove the alignment nop
+        // of a payload, which moves the instructions after it. The index of a location stays correct.
+        replacements.forEach { (location, instruction) -> implementation.replaceInstruction(location.index, instruction) }
         locations.forEach { location -> shiftDebugItems(location, shift) }
 
         implementation.addedRegisterCount += count

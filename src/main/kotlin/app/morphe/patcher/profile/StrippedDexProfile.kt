@@ -14,9 +14,9 @@ import java.util.zip.CRC32
  * compiling writes.
  *
  * Stripping a class from an original DEX file keeps every id of that file, so the profile keeps its
- * indices there, and only the class definitions and the checksum change. The classes it strips, which
- * patches changed, are written to new DEX files, where they are found by their descriptor. These are the
- * classes patches hook into, so they are often among the ones the profile has ART compile.
+ * indices there, while class definitions and the checksum change. Modified classes are written to new
+ * DEX files and their profile entries follow them by descriptor. Explicitly deleted classes and their
+ * methods are left out of the profile.
  *
  * [prepare] reads the original DEX files before they are stripped, and [finish] the DEX files of the
  * patched APK.
@@ -131,13 +131,15 @@ internal class StrippedDexProfile private constructor(
          *
          * @param originalDex The contents of each original DEX file by its entry name.
          * @param originalChecksums The CRC-32 of each original DEX entry of the input APK.
-         * @param changedClasses The descriptors of the original classes patches changed.
+         * @param changedClasses The descriptors of original classes moved to new DEX files.
+         * @param deletedClasses The descriptors of original classes removed without replacement.
          */
         fun prepare(
             profile: BaselineProfile,
             originalDex: Map<String, ByteBuffer>,
             originalChecksums: Map<String, Int>,
-            changedClasses: Set<String>
+            changedClasses: Set<String>,
+            deletedClasses: Set<String>
         ): StrippedDexProfile {
             val kept = HashMap<String, DexProfile>()
             val movedClasses = HashSet<String>()
@@ -153,13 +155,23 @@ internal class StrippedDexProfile private constructor(
                 val definitionTypes = ids.classDefTypes()
                 // Types whose class moves, of the classes this DEX file defines.
                 val moved = BooleanArray(ids.typeCount)
-                if (changedClasses.isNotEmpty()) {
-                    definitionTypes.forEach { type -> if (ids.typeDescriptor(type) in changedClasses) moved[type] = true }
+                val deleted = BooleanArray(ids.typeCount)
+                if (changedClasses.isNotEmpty() || deletedClasses.isNotEmpty()) {
+                    definitionTypes.forEach { type ->
+                        val descriptor = ids.typeDescriptor(type)
+                        when {
+                            descriptor in deletedClasses -> deleted[type] = true
+                            descriptor in changedClasses -> moved[type] = true
+                        }
+                    }
                 }
 
                 val stayingClasses = IntList()
                 dexProfile.classes.forEach { type ->
-                    if (type < moved.size && moved[type]) movedClasses += ids.typeDescriptor(type) else stayingClasses.add(type)
+                    if (type >= deleted.size || !deleted[type]) {
+                        if (type < moved.size && moved[type]) movedClasses += ids.typeDescriptor(type)
+                        else stayingClasses.add(type)
+                    }
                 }
 
                 val methods = IntList()
@@ -167,7 +179,9 @@ internal class StrippedDexProfile private constructor(
                 dexProfile.methods.forEachIndexed { index, method ->
                     if (method >= ids.methodCount) return@forEachIndexed
                     val type = ids.methodClass(method)
-                    if (moved[type]) {
+                    if (deleted[type]) {
+                        return@forEachIndexed
+                    } else if (moved[type]) {
                         movedMethods.merge(ids.methodSignature(method), dexProfile.methodFlags[index].toInt(), Int::or)
                         movedMethodOwners += ids.typeDescriptor(type)
                     } else {

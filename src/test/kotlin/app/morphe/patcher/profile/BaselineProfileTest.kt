@@ -12,6 +12,7 @@ import app.morphe.patcher.PatcherConfig
 import app.morphe.patcher.apk.ApkUtils.applyTo
 import app.morphe.patcher.patch.Patch
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.removeClasses
 import app.morphe.patcher.resource.coder.ResourceTestApk
 import com.android.tools.build.apkzlib.zip.ZFile
 import com.android.tools.smali.dexlib2.AccessFlags
@@ -103,6 +104,27 @@ internal class BaselineProfileTest {
         ZipFile(written).use { zip ->
             BaselineProfile.ENTRIES.forEach { name -> assertEquals(ZipEntry.STORED, zip.getEntry(name).method, name) }
         }
+    }
+
+    @Test
+    fun `STRIP_FAST removes deleted classes and methods from the baseline profile`() {
+        val input = inputApk()
+        val patch = bytecodePatch("Delete a class") {
+            execute { removeClasses("La;") }
+        }
+        val written = tempDir.resolve("deleted.apk")
+
+        patcher(input, "a", setOf(patch)).use { it.writeApk(written) }
+
+        assertEquals(
+            mapOf(
+                "classes.dex" to Described(setOf("Lb;"), mapOf("Lb;->c()V" to POST_STARTUP)),
+                "classes2.dex" to Described(setOf("Lc;"), mapOf("Lc;->d()V" to HOT))
+            ),
+            described(written)
+        )
+        assertMetadataMatches(written)
+        assertEmbeddedProfileMatches(written)
     }
 
     @Test

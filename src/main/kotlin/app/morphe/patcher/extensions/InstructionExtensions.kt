@@ -9,6 +9,7 @@
 package app.morphe.patcher.extensions
 
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patcher.util.smali.TemporaryRegisters
@@ -174,6 +175,8 @@ object InstructionExtensions {
         // Compile the instructions with the dummy labels
         val compiledInstructions = prepared?.compile(nopSmali) ?: nopSmali.toInstructions(this)
 
+        // Nothing can fail after this, so a failure leaves the method unchanged.
+        prepared?.addRegisters(this)
         addCompiledInstructions(index, compiledInstructions, externalLabelIndices)
     }
 
@@ -407,9 +410,17 @@ object InstructionExtensions {
         smaliInstructions: String
     ) {
         if (TemporaryRegisters.contains(smaliInstructions)) {
-            // Remove the instructions first, so the registers only they read are free.
-            removeInstructions(index, TemporaryRegisters.instructionCount(smaliInstructions))
-            addInstructions(index, smaliInstructions)
+            val count = TemporaryRegisters.instructionCount(smaliInstructions)
+
+            // Choose the registers on a copy without the replaced instructions, so the registers
+            // only they read are free, and this method is not changed if anything fails.
+            val withoutReplaced = toMutable().apply { removeInstructions(index, count) }
+            val prepared = TemporaryRegisters.prepare(withoutReplaced, index, smaliInstructions)!!
+            val compiledInstructions = prepared.compile(prepared.smali + END_INSTRUCTION_SMALI)
+
+            removeInstructions(index, count)
+            prepared.addRegisters(this)
+            addCompiledInstructions(index, compiledInstructions, emptyList())
             return
         }
 

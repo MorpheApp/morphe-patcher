@@ -21,8 +21,11 @@ import java.io.File
  * A small APK with the kinds of resources apps ship, built in code.
  */
 internal object ResourceTestApk {
-    /** @param useEmbeddedDex Whether the manifest sets `android:useEmbeddedDex`. */
-    fun build(dir: File, useEmbeddedDex: Boolean = false): File {
+    /**
+     * @param useEmbeddedDex Whether the manifest sets `android:useEmbeddedDex`.
+     * @param extractNativeLibs What the manifest sets `android:extractNativeLibs` to, or null to leave it out.
+     */
+    fun build(dir: File, useEmbeddedDex: Boolean = false, extractNativeLibs: Boolean? = null): File {
         val packageName = "com.test.app"
         val table = TableBlock()
         table.addFramework(AndroidFrameworks.getLatest().tableBlock)
@@ -33,7 +36,8 @@ internal object ResourceTestApk {
         declare("string", "app_name", "hello", "keep", "styled", "escaped")
         declare("color", "accent", "selector", "shared_a", "shared_b")
         declare("style", "S")
-        declare("array", "arr")
+        declare("array", "arr", "quotes")
+        declare("plurals", "count")
         declare("layout", "main")
         declare("drawable", "icon", "sparse_a", "sparse_b", "sparse_c")
         declare("id", "existing_view")
@@ -54,7 +58,16 @@ internal object ResourceTestApk {
         values("-de", "string", """<string name="hello">Hallo</string><string name="keep">Behalten</string>""")
         values("", "color", """<color name="accent">#ffff0000</color>""")
         values("", "style", """<style name="S"><item name="myAttr">@color/accent</item></style>""")
-        values("", "array", """<string-array name="arr"><item>one</item><item>two</item></string-array>""")
+        // The items of quotes have characters patches see escaped, as in strings files.
+        values(
+            "", "array",
+            """<string-array name="arr"><item>one</item><item>two</item></string-array>
+               <string-array name="quotes"><item>It's "q"</item><item>plain</item></string-array>"""
+        )
+        values(
+            "", "plurals",
+            """<plurals name="count"><item quantity="one">It's one</item><item quantity="other">It's many</item></plurals>"""
+        )
         pkg.getOrCreate("", "id", "existing_view").setDataAsBoolean(false)
         pkg.getOrCreate("", "layout", "main").setDataAsString("res/layout/main.xml")
         pkg.getOrCreate("", "drawable", "icon").setDataAsString("res/drawable/icon.png")
@@ -97,6 +110,7 @@ internal object ResourceTestApk {
             getOrCreateApplicationElement().apply {
                 if (useEmbeddedDex) getOrCreateAndroidAttribute("useEmbeddedDex", ID_USE_EMBEDDED_DEX).setValueAsBoolean(true)
             }
+            extractNativeLibs?.let(::setExtractNativeLibs)
             refreshFull()
         }
 
