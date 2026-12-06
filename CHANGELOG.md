@@ -1,3 +1,10 @@
+# [2.9.0-dev.7](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.6...v2.9.0-dev.7) (2026-12-06)
+
+
+### Features
+
+* Add `Fingerprint.matchAllClasses()` to get the classes of all matched methods ([96a6897](https://github.com/MorpheApp/morphe-patcher/commit/96a6897b4af523571b6867c690d54e35caba1d56))
+
 # [2.9.0-dev.6](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.5...v2.9.0-dev.6) (2026-12-05)
 
 
