@@ -1878,6 +1878,60 @@ internal object PatcherTest {
     }
 
     @Test
+    fun `matchAllClasses gives each class of the matched methods once`() {
+        fun constructor(definingClass: String, vararg parameters: String) = ImmutableMethod(
+            definingClass,
+            "<init>",
+            parameters.map { ImmutableMethodParameter(it, null, null) },
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.CONSTRUCTOR.value,
+            null,
+            null,
+            null
+        )
+        fun classDef(type: String, interfaces: List<String>?, vararg methods: Method) = ImmutableClassDef(
+            type, AccessFlags.PUBLIC.value, "Ljava/lang/Object;", interfaces, null, null, null, methods.toList()
+        )
+
+        every { patcher.context.bytecodeContext.patchClasses } returns PatchClasses(
+            setOf(
+                classDef("Ltwo;", listOf("Lsession;"), constructor("Ltwo;"), constructor("Ltwo;", "I")),
+                classDef("Lone;", listOf("Lsession;"), constructor("Lone;")),
+                classDef("Lother;", null, constructor("Lother;")),
+            )
+        )
+
+        with(patcher.context.bytecodeContext) {
+            val fingerprint = Fingerprint(name = "<init>", interfaces = listOf("Lsession;"))
+
+            assertEquals(3, fingerprint.matchAll().size)
+            assertEquals(setOf("Ltwo;", "Lone;"), fingerprint.matchAllClasses().map { it.type }.toSet())
+            assertEquals(2, fingerprint.matchAllClasses().size)
+            assertEquals(2, fingerprint.matchAllClassesOrNull()?.size)
+            assertEquals(2, fingerprint.matchAllClasses(2..2).size)
+            assertThrows<PatchException> { fingerprint.matchAllClasses(3..3) }
+
+            // Searching a class stops at its first matching method.
+            var checkedMethods = 0
+            val counting = Fingerprint(
+                name = "<init>",
+                interfaces = listOf("Lsession;"),
+                custom = { _, _ -> checkedMethods++; true }
+            )
+            assertEquals(2, counting.matchAllClasses().size)
+            assertEquals(2, checkedMethods)
+            checkedMethods = 0
+            assertEquals(3, counting.matchAll().size)
+            assertEquals(3, checkedMethods)
+
+            val missing = Fingerprint(name = "<init>", interfaces = listOf("Lmissing;"))
+            assertNull(missing.matchAllClassesOrNull())
+            assertThrows<PatchException> { missing.matchAllClasses() }
+            assertEquals(0, missing.matchAllClasses(0..1).size)
+        }
+    }
+
+    @Test
     fun `fingerprints match values from lambdas that use the match of another fingerprint`() {
         fun method(definingClass: String, name: String, returnType: String, parameters: List<String>) =
             ImmutableMethod(

@@ -1553,6 +1553,22 @@ open class Fingerprint private constructor(
     }
 
     /**
+     * The first method of [classDef] that matches, or null if none match.
+     * Like [matchAllInClassOrNull], this does not clear the match of [classFingerprint].
+     */
+    private fun firstMatchInClassOrNull(classDef: ClassDef): Match? {
+        if (!classMatches(classDef)) return null
+
+        for (method in methodsOf(classDef)) {
+            val match = matchMethodOrNull(method, classDef) ?: continue
+            _matchOrNull = null
+            return match
+        }
+
+        return null
+    }
+
+    /**
      * The classes this fingerprint matches when it is the [classFingerprint] of another fingerprint.
      * Used only if [PatcherConfig.validate] is set, so the other fingerprint can be checked
      * against every class instead of only the first match.
@@ -2015,26 +2031,38 @@ open class Fingerprint private constructor(
      * Matches all methods in the target app that match, or returns NULL if none match.
      * Match method index will be the first match in the method.
      */
-    fun matchAllOrNull(): List<Match>? {
+    fun matchAllOrNull(): List<Match>? = matchAllOrNull(firstPerClass = false)
+
+    /**
+     * @param firstPerClass If true, only the first matching method of each class is matched.
+     */
+    private fun matchAllOrNull(firstPerClass: Boolean): List<Match>? {
         if (validate) {
-            return logIfSlow { matchAllOrNullUntimed() }
+            return logIfSlow { matchAllOrNullUntimed(firstPerClass) }
         }
 
-        return matchAllOrNullUntimed()
+        return matchAllOrNullUntimed(firstPerClass)
     }
 
-    private fun matchAllOrNullUntimed(): List<Match>? {
+    private fun matchAllOrNullUntimed(firstPerClass: Boolean = false): List<Match>? {
         // matchAll is an independent search, not an extension of a cached match.
         clearMatch()
 
         if (classFingerprint != null) {
             if (!currentBytecode.validate) {
+                if (firstPerClass) {
+                    return firstMatchInClassOrNull(classFingerprint.match().originalClassDef)?.let(::listOf)
+                }
                 return matchAll(classFingerprint.match().classDef)
             }
 
             // Only one of the classes the class fingerprint matches can contain matches.
             val matchesByClass = classFingerprint.classFingerprintClasses().mapNotNull { classDef ->
-                matchAllInClassOrNull(classDef)
+                if (firstPerClass) {
+                    firstMatchInClassOrNull(classDef)?.let(::listOf)
+                } else {
+                    matchAllInClassOrNull(classDef)
+                }
             }
             if (matchesByClass.size > 1) {
                 throw PatchException(
@@ -2058,11 +2086,12 @@ open class Fingerprint private constructor(
             val classDef = value.classDef
             if (!classMatches(classDef)) return
 
-            methods.forEach { method ->
+            for (method in methods) {
                 val match = matchMethodOrNull(method, classDef)
                 if (match != null) {
                     matches += match
                     clearMatch()
+                    if (firstPerClass) return
                 }
             }
         }
@@ -2482,6 +2511,45 @@ open class Fingerprint private constructor(
         }
 
         return matches
+    }
+
+    /**
+     * The mutable classes of all methods in the target app that match, or null if no method matches.
+     * Each class is included once, even if more than one of its methods match.
+     *
+     * Each class becomes a mutable copy that replaces the original class in the app.
+     * Use [matchAllOrNull] and [Match.originalClassDef] if mutable access is not required.
+     */
+    fun matchAllClassesOrNull(): List<MutableClass>? =
+        matchAllOrNull(firstPerClass = true)?.map { it.classDef }
+
+    /**
+     * The mutable classes of all methods in the target app that match.
+     * Each class is included once, even if more than one of its methods match.
+     *
+     * Each class becomes a mutable copy that replaces the original class in the app.
+     * Use [matchAll] and [Match.originalClassDef] if mutable access is not required.
+     *
+     * @return The classes of all methods that match.
+     * @throws PatchException If the fingerprint failed to match any methods.
+     */
+    fun matchAllClasses() = matchAllClassesOrNull() ?: throw patchException()
+
+    /**
+     * The mutable classes of all methods in the target app that match, requiring the number of classes
+     * to be in the specified range. A range including zero is allowed and returns an empty list if no
+     * method matches. Each class is included once, even if more than one of its methods match.
+     *
+     * Each class becomes a mutable copy that replaces the original class in the app.
+     * Use [matchAll] and [Match.originalClassDef] if mutable access is not required.
+     *
+     * @return The classes of all methods that match.
+     * @throws PatchException If the number of classes is outside the range of [range].
+     */
+    fun matchAllClasses(range: IntRange): List<MutableClass> {
+        val matches = matchAllOrNull(firstPerClass = true)
+
+        return checkMatchesRange(matches, range).map { it.classDef }
     }
 
 

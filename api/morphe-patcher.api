@@ -115,6 +115,9 @@ public class app/morphe/patcher/Fingerprint {
 	public final fun matchAll (Lcom/android/tools/smali/dexlib2/iface/ClassDef;)Ljava/util/List;
 	public final fun matchAll (Lcom/android/tools/smali/dexlib2/iface/ClassDef;Lkotlin/ranges/IntRange;)Ljava/util/List;
 	public final fun matchAll (Lkotlin/ranges/IntRange;)Ljava/util/List;
+	public final fun matchAllClasses ()Ljava/util/List;
+	public final fun matchAllClasses (Lkotlin/ranges/IntRange;)Ljava/util/List;
+	public final fun matchAllClassesOrNull ()Ljava/util/List;
 	public final fun matchAllOrNull ()Ljava/util/List;
 	public final synthetic fun matchAllOrNull (Lapp/morphe/patcher/patch/BytecodePatchContext;)Ljava/util/List;
 	public final synthetic fun matchAllOrNull (Lapp/morphe/patcher/patch/BytecodePatchContext;Lcom/android/tools/smali/dexlib2/iface/ClassDef;)Ljava/util/List;
