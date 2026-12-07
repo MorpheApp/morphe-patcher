@@ -150,7 +150,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -216,7 +216,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -267,7 +267,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -309,7 +309,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -348,7 +348,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -389,7 +389,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -429,7 +429,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -471,7 +471,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -510,7 +510,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: () -> CharSequence,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -551,7 +551,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: () -> CharSequence,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: ((method: Method, classDef: ClassDef) -> Boolean)? = null
@@ -1164,7 +1164,7 @@ open class Fingerprint private constructor(
         private fun constantOrNull(value: String?): (() -> CharSequence)? =
             value?.let(::ConstantValue)
 
-        private fun constantOrNull(value: List<String>?): (() -> List<CharSequence>)? =
+        private fun constantOrNull(value: List<CharSequence>?): (() -> List<CharSequence>)? =
             value?.let(::ConstantValue)
 
         fun clearFingerprints() {
