@@ -1,3 +1,10 @@
+# [2.9.0-dev.8](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.7...v2.9.0-dev.8) (2026-12-08)
+
+
+### Bug Fixes
+
+* Allow any `CharSequence` for Fingerprint `parameters` ([834e28e](https://github.com/MorpheApp/morphe-patcher/commit/834e28ea1d68576736bba4a7c970ddb94b3ea95f))
+
 # [2.9.0-dev.7](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.6...v2.9.0-dev.7) (2026-12-06)
 
 
