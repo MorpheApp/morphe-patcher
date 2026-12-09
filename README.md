@@ -43,15 +43,28 @@ Some of the features the Morphe Patcher provides are:
 
 To use Morphe Patcher in your project, follow these steps:
 
-1. [Add the repository](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-gradle-registry#using-a-published-package)
-   to your project
+1. Add the repositories to your project. Morphe Patcher is published to Maven Central,
+   and some of its dependencies are on JitPack:
+
+   ```kt
+    repositories {
+        mavenCentral()
+        google()
+        maven("https://jitpack.io")
+    }
+   ```
+
 2. Add the dependency to your project:
 
    ```kt
     dependencies {
-        implementation("app.morphe:morphe-patcher:$version")
+        implementation("io.github.morpheapp:morphe-patcher:$version")
     }
    ```
+
+> [!NOTE]
+> Versions before the move to Maven Central are only published to GitHub Packages as `app.morphe:morphe-patcher`,
+> which needs a GitHub token even for public packages.
 
 ## 📚 Everything else
 
