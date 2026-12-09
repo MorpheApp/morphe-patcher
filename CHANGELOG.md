@@ -1,3 +1,10 @@
+# [2.9.0-dev.9](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.8...v2.9.0-dev.9) (2026-12-09)
+
+
+### Features
+
+* Publish to Maven Central as io.github.morpheapp:morphe-patcher ([1e0dee7](https://github.com/MorpheApp/morphe-patcher/commit/1e0dee7ee197dc937f51651c67f76593aa20b366))
+
 # [2.9.0-dev.8](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.7...v2.9.0-dev.8) (2026-12-08)
 
 
