@@ -154,20 +154,29 @@ internal object TemporaryRegisters {
         try {
             val firstParameterRegister = method.implementation!!.registerCount - method.numberOfParameterRegisters
             val parsed = Snippet.parse(smali, tokens)
-            val copies = Copies.add(parsed, firstParameterRegister, canAddInstructions)
-            val snippet = copies?.let { Snippet.parse(it.code, temporaryRegisterTokens(it.code)) } ?: parsed
-            if (!hasTemporaryRegisters && copies == null && snippet.explicitRegistersFit(firstParameterRegister)) {
-                return null
-            }
+            var uncopiedCalls = emptySet<Int>()
+            while (true) {
+                val copies = Copies.add(parsed, firstParameterRegister, canAddInstructions, uncopiedCalls)
+                val snippet = copies?.let { Snippet.parse(it.code, temporaryRegisterTokens(it.code)) } ?: parsed
+                if (!hasTemporaryRegisters && copies == null && snippet.explicitRegistersFit(firstParameterRegister)) {
+                    return null
+                }
 
-            return Allocation(
-                method,
-                index,
-                snippet,
-                externalLabelIndices,
-                canAddRegisters = hasTemporaryRegisters,
-                copyDescriptions = copies?.descriptions.orEmpty()
-            ).prepare()
+                val allocation = Allocation(
+                    method,
+                    index,
+                    snippet,
+                    externalLabelIndices,
+                    canAddRegisters = hasTemporaryRegisters,
+                    copies = copies
+                )
+
+                // A method call whose argument copies did not get registers below v16 copies its arguments
+                // to consecutive registers for a range call, so it does not need the copies.
+                val calls = allocation.callsWithCopiesForRangeCall()
+                if (calls.isEmpty()) return allocation.prepare()
+                uncopiedCalls = uncopiedCalls + calls
+            }
         } catch (e: PatchException) {
             throw PatchException("${e.message}\nMethod: $method index: $index\n${smali.trimIndent()}", e)
         }
@@ -504,8 +513,20 @@ internal object TemporaryRegisters {
      * Code with v and p registers copied to temporary registers, because their instructions cannot use them.
      *
      * @param descriptions What each temporary register added for copies is for, by its name.
+     * @param firstCopyNumber The number of the first temporary register added for copies.
+     * @param copiedCalls The indices of the method calls in the code before copies whose arguments are copied.
      */
-    private class Copies(val code: String, val descriptions: Map<String, List<String>>) {
+    private class Copies(
+        val code: String,
+        val descriptions: Map<String, List<String>>,
+        val firstCopyNumber: Int,
+        val copiedCalls: List<Int>
+    ) {
+        /**
+         * @return If [operand] is a copy of a method call argument.
+         */
+        fun isCallCopy(operand: Operand) = operand.isTemporary && operand.number >= firstCopyNumber
+
         /**
          * How an instruction uses one of its registers.
          *
@@ -519,10 +540,16 @@ internal object TemporaryRegisters {
              * Copies the v and p registers of [snippet] that do not fit their instructions, and that no larger
              * format of their instructions fits, to new temporary registers.
              *
+             * @param uncopiedCalls The indices of method calls of [snippet] whose arguments are not copied.
              * @return The code with the copies, or null if no register needs to be copied.
              * @throws PatchException If a register needs to be copied but cannot be.
              */
-            fun add(snippet: Snippet, firstParameterRegister: Int, canAddInstructions: Boolean): Copies? {
+            fun add(
+                snippet: Snippet,
+                firstParameterRegister: Int,
+                canAddInstructions: Boolean,
+                uncopiedCalls: Set<Int>
+            ): Copies? {
                 fun Operand.register() = methodRegister(firstParameterRegister)
 
                 val firstCopyNumber = snippet.statements
@@ -532,8 +559,9 @@ internal object TemporaryRegisters {
 
                 val edits = mutableListOf<Triple<Int, Int, String>>()
                 val descriptions = mutableMapOf<String, MutableList<String>>()
+                val copiedCalls = mutableListOf<Int>()
 
-                snippet.statements.forEach { statement ->
+                snippet.statements.forEachIndexed { statementIndex, statement ->
                     val opcode = statement.opcode.name
 
                     // A copy is only used by the moves around its instruction, so the copies of
@@ -593,7 +621,7 @@ internal object TemporaryRegisters {
                     statement.list?.let { list ->
                         // Without the types of the arguments, the call is changed to a range call if possible.
                         val moves = statement.moveOpcodes ?: return@let
-                        if (list.any { !it.hasLargerFormat }) return@let
+                        if (list.any { !it.hasLargerFormat } || statementIndex in uncopiedCalls) return@let
 
                         val registers = list.map { if (it.isTemporary) null else it.register() }
                         if (registers.none { it != null && it >= 16 }) return@let
@@ -601,6 +629,7 @@ internal object TemporaryRegisters {
                         if (registers.zipWithNext().all { (first, second) -> first != null && second == first + 1 }) {
                             return@let
                         }
+                        copiedCalls += statementIndex
 
                         list.forEachIndexed { position, operand ->
                             val move = moves[position] ?: return@forEachIndexed
@@ -628,7 +657,7 @@ internal object TemporaryRegisters {
                 val code = StringBuilder(snippet.code)
                 edits.sortedWith(compareByDescending<Triple<Int, Int, String>> { it.first }.thenByDescending { it.second })
                     .forEach { (start, end, text) -> code.replace(start, end, text) }
-                return Copies(code.toString(), descriptions)
+                return Copies(code.toString(), descriptions, firstCopyNumber, copiedCalls)
             }
 
             /**
@@ -698,7 +727,7 @@ internal object TemporaryRegisters {
 
     /**
      * @param canAddRegisters If registers can be added to the method when not enough registers are free.
-     * @param copyDescriptions What each temporary register that copies v or p registers is for, by its name.
+     * @param copies The copies of v and p registers added to the code, if any.
      */
     private class Allocation(
         private val method: MutableMethod,
@@ -706,10 +735,18 @@ internal object TemporaryRegisters {
         private val snippet: Snippet,
         private val externalLabelIndices: List<Int>,
         private val canAddRegisters: Boolean,
-        private val copyDescriptions: Map<String, List<String>>
+        private val copies: Copies?
     ) {
         private val registerCount = method.implementation!!.registerCount
         private val firstParameterRegister = registerCount - method.numberOfParameterRegisters
+        private val copyDescriptions = copies?.descriptions.orEmpty()
+
+        private val blocks = temporaryRegisterBlocks()
+
+        /**
+         * The registers for the temporary registers, without registers to copy method call arguments to.
+         */
+        private val firstPlan by lazy { plan(blocks) }
 
         /**
          * The register of a v or p register, before any registers are added.
@@ -724,14 +761,25 @@ internal object TemporaryRegisters {
             return if (register >= firstParameterRegister) register + added else register
         }
 
-        fun prepare(): Prepared {
-            val blocks = temporaryRegisterBlocks()
+        /**
+         * @return The indices of the method calls in the code before copies, whose argument copies did not get
+         *         registers below v16, so the calls must also copy their arguments to consecutive registers.
+         */
+        fun callsWithCopiesForRangeCall(): Set<Int> {
+            val copies = copies ?: return emptySet()
+            // The calls with copied arguments, in the same order as their indices.
+            val calls = snippet.statements.filter { statement -> statement.list.orEmpty().any { copies.isCallCopy(it) } }
+            return calls.zip(copies.copiedCalls)
+                .filter { (statement, _) -> needsCopy(statement, firstPlan) }
+                .mapTo(mutableSetOf()) { (_, callIndex) -> callIndex }
+        }
 
+        fun prepare(): Prepared {
             // Method calls with registers above v15 that are not consecutive need registers to copy the
             // arguments to. The registers chosen can change which calls need them, so this is repeated.
             var copyBlock: Block? = null
             repeat(4) {
-                val plan = plan(blocks + listOfNotNull(copyBlock))
+                val plan = copyBlock?.let { plan(blocks + it) } ?: firstPlan
                 val copySize = snippet.statements.filter { needsCopy(it, plan) }.maxOfOrNull { it.list!!.size } ?: 0
                 if (copySize <= (copyBlock?.size ?: 0)) return apply(plan)
                 copyBlock = Block(List(copySize) { null }, 65535)

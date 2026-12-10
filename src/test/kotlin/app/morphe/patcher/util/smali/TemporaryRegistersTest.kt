@@ -804,6 +804,87 @@ class TemporaryRegistersTest {
     }
 
     @Test
+    fun `method call arguments are copied to consecutive registers if no register below v16 is free`() {
+        // v16 and v17 are free, and p0 is v18.
+        val method = method(
+            19,
+            """
+                invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
+                return-void
+            """,
+            "Ljava/lang/Object;"
+        )
+
+        method.addInstructions(0, "invoke-static { v3, p0 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V")
+
+        assertEquals(
+            listOf(Opcode.MOVE_OBJECT_16, Opcode.MOVE_OBJECT_16, Opcode.INVOKE_STATIC_RANGE),
+            method.opcodes().take(3)
+        )
+        assertEquals(listOf(16, 3), method.registersAt(0))
+        assertEquals(listOf(17, 18), method.registersAt(1))
+        assertEquals(listOf(16, 17), method.registersAt(2))
+        assertEquals(19, method.implementation!!.registerCount)
+    }
+
+    @Test
+    fun `temporary register code copies method call arguments to consecutive registers if no register below v16 is free`() {
+        // v16, v17 and v18 are free, and p0 is v19.
+        val method = method(
+            20,
+            """
+                invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
+                return-void
+            """,
+            "Ljava/lang/Object;"
+        )
+
+        method.addInstructions(
+            0,
+            """
+                const/4 t0, 0x0
+                invoke-static { v3, p0 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V
+            """
+        )
+
+        assertEquals(20, method.implementation!!.registerCount)
+        assertEquals(
+            listOf(Opcode.CONST_16, Opcode.MOVE_OBJECT_16, Opcode.MOVE_OBJECT_16, Opcode.INVOKE_STATIC_RANGE),
+            method.opcodes().take(4)
+        )
+        assertEquals(3, method.registersAt(1).last())
+        assertEquals(19, method.registersAt(2).last())
+    }
+
+    @Test
+    fun `copies above v15 are kept if they make the arguments consecutive`() {
+        // v16, v17 and v18 are free, and p0 is v19.
+        val method = method(
+            20,
+            """
+                invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
+                return-void
+            """,
+            "Ljava/lang/Object;"
+        )
+
+        method.addInstructions(
+            0,
+            """
+                const/4 t0, 0x0
+                invoke-static { t0, p0 }, LFoo;->a(ILjava/lang/Object;)V
+            """
+        )
+
+        assertEquals(
+            listOf(Opcode.CONST_16, Opcode.MOVE_OBJECT_FROM16, Opcode.INVOKE_STATIC_RANGE),
+            method.opcodes().take(3)
+        )
+        assertEquals(listOf(16, 17), method.registersAt(2))
+        assertEquals(20, method.implementation!!.registerCount)
+    }
+
+    @Test
     fun `wide method call arguments are copied with wide moves`() {
         val method = methodWithHighParameters()
 
