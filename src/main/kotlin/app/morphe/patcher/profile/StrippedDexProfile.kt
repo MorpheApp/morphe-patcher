@@ -5,7 +5,6 @@
 
 package app.morphe.patcher.profile
 
-import java.io.File
 import java.nio.Buffer
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
@@ -16,15 +15,15 @@ import java.util.zip.CRC32
  *
  * Stripping a class from an original DEX file keeps every id of that file, so the profile keeps its
  * indices there, while class definitions and the checksum change. Repacked originals have their
- * indices translated by descriptor before the original mappings are released. Modified classes are written to new
+ * indices translated by descriptor in [repacked], while the original DEX files are still readable. Modified classes are written to new
  * DEX files and their profile entries follow them by descriptor. Explicitly deleted classes and their
  * methods are left out of the profile.
  *
- * [prepare] reads the original DEX files before they are stripped, and [finish] the DEX files of the
- * patched APK.
+ * [prepare] reads the original DEX files before they are stripped or repacked, and [finish] the DEX
+ * files of the patched APK.
  */
 internal class StrippedDexProfile private constructor(
-    private val kept: Map<String, DexProfile>,
+    private val kept: MutableMap<String, DexProfile>,
     private val movedClasses: Set<String>,
     private val movedMethods: Map<String, Int>,
     /** The classes that declare [movedMethods], whose methods an added DEX file is searched for. */
@@ -41,11 +40,23 @@ internal class StrippedDexProfile private constructor(
         /** An original DEX file without the classes patches changed. */
         class Stripped(name: String, val originalName: String, val contents: () -> ByteBuffer) : OutputDex(name)
 
-        /** An original DEX file rebuilt with new indices, already translated in [prepare]. */
+        /** An original DEX file rebuilt with new indices, already translated in [repacked]. */
         class Repacked(name: String, val originalName: String) : OutputDex(name)
 
         /** A DEX file with the classes patches changed or added. */
         class Added(name: String, val contents: () -> ByteBuffer) : OutputDex(name)
+    }
+
+    /**
+     * Translates the part of the profile kept for the original DEX file [name] to the indices of
+     * its repacked [contents].
+     *
+     * @param original The original DEX file, as the input APK holds it.
+     */
+    fun repacked(name: String, original: ByteBuffer, contents: ByteBuffer) {
+        val profile = kept[name] ?: return
+        val translated = remapRepacked(profile, DexIds(original), contents)
+        if (translated == null) kept.remove(name) else kept[name] = translated
     }
 
     /**
@@ -104,15 +115,13 @@ internal class StrippedDexProfile private constructor(
          * @param originalChecksums The CRC-32 of each original DEX entry of the input APK.
          * @param changedClasses The descriptors of original classes moved to new DEX files.
          * @param deletedClasses The descriptors of original classes removed without replacement.
-         * @param repackedDex Rebuilt originals whose indices need translating before their original mappings close.
          */
         fun prepare(
             profile: BaselineProfile,
             originalDex: Map<String, ByteBuffer>,
             originalChecksums: Map<String, Int>,
             changedClasses: Set<String>,
-            deletedClasses: Set<String>,
-            repackedDex: Map<String, File> = emptyMap()
+            deletedClasses: Set<String>
         ): StrippedDexProfile {
             val kept = HashMap<String, DexProfile>()
             val movedClasses = HashSet<String>()
@@ -164,16 +173,10 @@ internal class StrippedDexProfile private constructor(
                 }
 
                 val (classes, classDefs) = definedClasses(stayingClasses.toIntArray(), definitionTypes, ids.typeCount)
-                val staying = DexProfile(
+                kept[dexProfile.name] = DexProfile(
                     dexProfile.name, dexProfile.checksum, ids.typeCount, ids.methodCount, classes, classDefs,
                     methods.toIntArray(), flags.toByteArray()
                 )
-                val repacked = repackedDex[dexProfile.name]
-                if (repacked == null) {
-                    kept[dexProfile.name] = staying
-                } else {
-                    remapRepacked(staying, ids, ByteBuffer.wrap(repacked.readBytes()))?.let { kept[dexProfile.name] = it }
-                }
             }
 
             return StrippedDexProfile(kept, movedClasses, movedMethods, movedMethodOwners)

@@ -521,13 +521,11 @@ class BytecodePatchContext internal constructor(
      *
      * @param changedClasses The descriptors of original classes moved to new DEX files.
      * @param deletedClasses The descriptors of original classes removed without replacement.
-     * @param repackedDex The rebuilt original DEX files, by their original entry names.
      * @return The profile, or null if the input has none, or if it cannot be carried over.
      */
     private fun prepareStrippedDexProfile(
         changedClasses: Set<String>,
-        deletedClasses: Set<String>,
-        repackedDex: Map<String, File>
+        deletedClasses: Set<String>
     ): StrippedDexProfile? = try {
         val apkProfile = ApkProfile.read(config.apkFile)
         if (apkProfile.profile == null) {
@@ -540,10 +538,26 @@ class BytecodePatchContext internal constructor(
                 originalDexMappings.entries.associate { (file, mappedFile) -> file.name to mappedFile.buffer },
                 apkProfile.dexChecksums,
                 changedClasses,
-                deletedClasses,
-                repackedDex
+                deletedClasses
             )
         }
+    } catch (exception: Exception) {
+        leaveOutProfile("which cannot be carried over: $exception")
+        null
+    }
+
+    /**
+     * Translates [profile] for the original DEX file [name], which was repacked into [contents].
+     *
+     * @return The profile, or null if it cannot be carried over.
+     */
+    private fun repackStrippedDexProfile(
+        profile: StrippedDexProfile,
+        name: String,
+        original: ByteBuffer,
+        contents: ByteBuffer
+    ): StrippedDexProfile? = try {
+        profile.apply { repacked(name, original, contents) }
     } catch (exception: Exception) {
         leaveOutProfile("which cannot be carried over: $exception")
         null
@@ -599,13 +613,18 @@ class BytecodePatchContext internal constructor(
             dexFile.safelyMoveTo(dexOutputDir.resolve(getDexName(nextDexIndex++)))
         }
 
-        // 3. Repack only originals with classes that were actually deleted, keeping the original
-        // mappings intact for baseline profile index translation. Process one DEX at a time
-        // to bound the memory used by DexPool. An original that cannot be repacked is stripped
-        // in place in step 4, as every original was before repacking.
+        val deletedDescriptors = deletedOriginalDescriptors.toHashSet()
+        var profile = prepareStrippedDexProfile(
+            modifiedOriginalDescriptors + readdedOriginalDescriptors,
+            deletedDescriptors
+        )
+
+        // 3. Repack only originals with classes that were actually deleted, while the original
+        // mappings are intact for baseline profile index translation. Process one DEX at a time
+        // to bound the memory used by DexPool and the repacked contents. An original that cannot
+        // be repacked is stripped in place in step 4, as every original was before repacking.
         val originalDexNames = originalDexMappings.keys.mapTo(HashSet()) { it.name }
         val descriptorsToStrip = modifiedOriginalDescriptors + removedOriginalClassTypes
-        val deletedDescriptors = deletedOriginalDescriptors.toHashSet()
         val repackedCounts = LinkedHashMap<String, Int>()
         if (deletedDescriptors.isNotEmpty()) {
             originalDexMappings.forEach { (originalDex, mappedFile) ->
@@ -617,16 +636,13 @@ class BytecodePatchContext internal constructor(
                 } catch (ex: Exception) {
                     logger.log(Level.WARNING, "Cannot repack ${originalDex.name}, stripping it in place instead", ex)
                     null
-                }
-                repacked?.let { count -> repackedCounts[originalDex.name] = count }
+                } ?: return@forEach
+                repackedCounts[originalDex.name] = repacked.strippedCount
+                val contents = repacked.contents ?: return@forEach
+                profile = profile?.let { repackStrippedDexProfile(it, originalDex.name, mappedFile.buffer, contents) }
             }
         }
         val repackedDexNames = repackedCounts.keys
-        val profile = prepareStrippedDexProfile(
-            modifiedOriginalDescriptors + readdedOriginalDescriptors,
-            deletedDescriptors,
-            repackedDexNames.associateWith { dexOutputDir.resolve(it) }.filterValues { it.isFile }
-        )
 
         // 4. Strip the remaining originals in-place, in parallel as before.
         val strippedCounts = originalDexMappings.entries.filter { it.key.name !in repackedDexNames }
