@@ -352,10 +352,11 @@ changed. Other instructions are changed so their registers fit:
 
 - An instruction with a larger format is changed to it, such as `const/4` to `const/16`, `move` to `move/16`
   and `add-int/2addr` to `add-int`.
-- A method call with consecutive registers is changed to a range call.
+- A method call or `filled-new-array` with consecutive registers is changed to a range call, which needs
+  no copies and no free registers.
 - Otherwise, the register is copied to a free register below `v16`, with a move before the instruction if
-  it reads the register and after it if it writes the register. A method call copies only its registers
-  above `v15`. If no register below `v16` is free, a method call copies its arguments to consecutive
+  it reads the register and after it if it writes the register. A method call or `filled-new-array` copies
+  only its registers above `v15`. If no register below `v16` is free, a method call copies its arguments to consecutive
   registers and is changed to a range call.
 
 ```kt
@@ -383,11 +384,8 @@ is thrown if not enough registers are free. Code with temporary registers can ad
 Registers are copied for `iget`, `iput`, `instance-of`, `new-array`, `array-length`, type conversions such as
 `int-to-long`, `neg-` and `not-` instructions, `if-lt`, `if-ge`, `if-gt`, `if-le` and `/lit16` math. The move
 opcode of a copy comes from the instruction, such as `move-object` for the object of an `iget`.
-The registers of these instructions must be copied by the patch, such as with `move-object/from16 t0, p1`:
-
-- `if-eq` and `if-ne`, which compare numbers or objects, so the move opcode is not known.
-- `iget-volatile` and `iput-volatile`.
-- `invoke-custom` and `invoke-polymorphic`, which cannot be changed to a range call.
+The registers of `if-eq` and `if-ne` must be copied by the patch, such as with `move-object/from16 t0, p1`,
+since they compare numbers or objects, so the move opcode is not known.
 
 `addInstruction(String)` and `replaceInstruction(String)` change an instruction to a larger format or
 a range call, but fail if a register must be copied, since that adds instructions.
