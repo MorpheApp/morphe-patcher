@@ -84,47 +84,12 @@ internal class StrippedDexProfile private constructor(
         if (movedClasses.isEmpty() && movedMethods.isEmpty()) return null
         val contents = dex.contents()
         val ids = DexIds(contents)
-        val definitionTypes = ids.classDefTypes()
-
-        val classes = IntList()
-        val classDefs = IntList()
         // The classes defined here that declare a moved method, whose methods are looked up.
         val owners = BooleanArray(ids.typeCount)
-        var hasOwners = false
-        definitionTypes.forEachIndexed { definition, type ->
-            val descriptor = ids.typeDescriptor(type)
-            if (descriptor in movedClasses) {
-                classes.add(type)
-                classDefs.add(definition)
-            }
-            if (descriptor in movedMethodOwners) {
-                owners[type] = true
-                hasOwners = true
-            }
+        ids.classDefTypes().forEach { type ->
+            if (ids.typeDescriptor(type) in movedMethodOwners) owners[type] = true
         }
-
-        val methods = IntList()
-        val flags = IntList()
-        if (hasOwners) {
-            for (method in 0 until ids.methodCount) {
-                if (!owners[ids.methodClass(method)]) continue
-                val methodFlags = movedMethods[ids.methodSignature(method)] ?: continue
-                methods.add(method)
-                flags.add(methodFlags)
-            }
-        }
-        if (classes.size == 0 && methods.size == 0) return null
-
-        return DexProfile(
-            name = dex.name,
-            checksum = crc32(contents),
-            typeCount = ids.typeCount,
-            methodCount = ids.methodCount,
-            classes = classes.toIntArray().apply { sort() },
-            classDefs = classDefs.toIntArray().apply { sort() },
-            methods = methods.toIntArray(),
-            methodFlags = flags.toByteArray()
-        )
+        return translated(dex.name, contents, ids, movedClasses, movedMethods, owners)
     }
 
     companion object {
@@ -203,42 +168,81 @@ internal class StrippedDexProfile private constructor(
                     dexProfile.name, dexProfile.checksum, ids.typeCount, ids.methodCount, classes, classDefs,
                     methods.toIntArray(), flags.toByteArray()
                 )
-                kept[dexProfile.name] = repackedDex[dexProfile.name]?.let { file ->
-                    remapRepacked(staying, ids, ByteBuffer.wrap(file.readBytes()))
-                } ?: staying
+                val repacked = repackedDex[dexProfile.name]
+                if (repacked == null) {
+                    kept[dexProfile.name] = staying
+                } else {
+                    remapRepacked(staying, ids, ByteBuffer.wrap(repacked.readBytes()))?.let { kept[dexProfile.name] = it }
+                }
             }
 
             return StrippedDexProfile(kept, movedClasses, movedMethods, movedMethodOwners)
         }
 
-        /** Translate surviving profile entries from the old indices to the rebuilt DEX indices. */
-        private fun remapRepacked(profile: DexProfile, original: DexIds, contents: ByteBuffer): DexProfile {
+        /**
+         * [profile] translated from the indices of the [original] DEX file to those of the repacked
+         * [contents], or null if no part of it is left.
+         */
+        private fun remapRepacked(profile: DexProfile, original: DexIds, contents: ByteBuffer): DexProfile? {
             val classTypes = profile.classes.mapTo(HashSet(), original::typeDescriptor)
-            val methodFlags = profile.methods.indices.associate { index ->
-                original.methodSignature(profile.methods[index]) to profile.methodFlags[index].toInt()
+            val methodFlags = HashMap<String, Int>(profile.methods.size)
+            val ownerTypes = HashSet<String>()
+            profile.methods.forEachIndexed { index, method ->
+                methodFlags[original.methodSignature(method)] = profile.methodFlags[index].toInt()
+                ownerTypes += original.typeDescriptor(original.methodClass(method))
             }
             val ids = DexIds(contents)
+            // A kept method can belong to a class defined in another DEX file, so every type is checked.
+            val owners = BooleanArray(ids.typeCount) { type -> ids.typeDescriptor(type) in ownerTypes }
+            return translated(profile.name, contents, ids, classTypes, methodFlags, owners)
+        }
+
+        /**
+         * A profile of the DEX file [contents] with the classes of [classTypes] that it defines, and the
+         * methods of [methodFlags] whose class is marked in [owners], all in its indices.
+         *
+         * @return The profile, or null if it has no classes and no methods.
+         */
+        private fun translated(
+            name: String,
+            contents: ByteBuffer,
+            ids: DexIds,
+            classTypes: Set<String>,
+            methodFlags: Map<String, Int>,
+            owners: BooleanArray
+        ): DexProfile? {
             val classes = IntList()
             val classDefs = IntList()
-            ids.classDefTypes().forEachIndexed { definition, type ->
-                if (ids.typeDescriptor(type) in classTypes) {
-                    classes.add(type)
-                    classDefs.add(definition)
+            if (classTypes.isNotEmpty()) {
+                ids.classDefTypes().forEachIndexed { definition, type ->
+                    if (ids.typeDescriptor(type) in classTypes) {
+                        classes.add(type)
+                        classDefs.add(definition)
+                    }
                 }
             }
+
             val methods = IntList()
             val flags = IntList()
-            if (methodFlags.isNotEmpty()) {
+            if (methodFlags.isNotEmpty() && owners.any { it }) {
                 for (method in 0 until ids.methodCount) {
+                    if (!owners[ids.methodClass(method)]) continue
                     val flag = methodFlags[ids.methodSignature(method)] ?: continue
                     methods.add(method)
                     flags.add(flag)
                 }
             }
+            if (classes.size == 0 && methods.size == 0) return null
+
             return DexProfile(
-                profile.name, crc32(contents), ids.typeCount, ids.methodCount,
-                classes.toIntArray().apply { sort() }, classDefs.toIntArray(),
-                methods.toIntArray(), flags.toByteArray()
+                name = name,
+                checksum = crc32(contents),
+                typeCount = ids.typeCount,
+                methodCount = ids.methodCount,
+                classes = classes.toIntArray().apply { sort() },
+                classDefs = classDefs.toIntArray().apply { sort() },
+                methods = methods.toIntArray(),
+                methodFlags = flags.toByteArray()
             )
         }
 
