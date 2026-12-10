@@ -503,9 +503,9 @@ internal object TemporaryRegisters {
     /**
      * Code with v and p registers copied to temporary registers, because their instructions cannot use them.
      *
-     * @param descriptions What each temporary register added for a copy is for, by its name.
+     * @param descriptions What each temporary register added for copies is for, by its name.
      */
-    private class Copies(val code: String, val descriptions: Map<String, String>) {
+    private class Copies(val code: String, val descriptions: Map<String, List<String>>) {
         /**
          * How an instruction uses one of its registers.
          *
@@ -525,16 +525,25 @@ internal object TemporaryRegisters {
             fun add(snippet: Snippet, firstParameterRegister: Int, canAddInstructions: Boolean): Copies? {
                 fun Operand.register() = methodRegister(firstParameterRegister)
 
-                var nextNumber = snippet.statements
+                val firstCopyNumber = snippet.statements
                     .flatMap { it.registers + it.list.orEmpty() + it.range.orEmpty() }
                     .filter { it.isTemporary }
                     .maxOfOrNull { it.number + if (it.wide) 2 else 1 } ?: 0
 
                 val edits = mutableListOf<Triple<Int, Int, String>>()
-                val descriptions = mutableMapOf<String, String>()
+                val descriptions = mutableMapOf<String, MutableList<String>>()
 
                 snippet.statements.forEach { statement ->
                     val opcode = statement.opcode.name
+
+                    // A copy is only used by the moves around its instruction, so the copies of
+                    // each instruction can use the same temporary registers as other instructions.
+                    var nextNumber = firstCopyNumber
+
+                    fun describe(name: String, description: String) {
+                        val list = descriptions.getOrPut(name) { mutableListOf() }
+                        if (description !in list) list += description
+                    }
 
                     fun doesNotFit(operand: Operand) =
                         (if (operand.prefix == 'p') "${operand.name} is register v${operand.register()}, which"
@@ -558,8 +567,8 @@ internal object TemporaryRegisters {
                         val temporary = temporaries.getOrPut(operand.name to type) {
                             val name = "t$nextNumber"
                             val description = "to copy ${operand.name} for $opcode"
-                            descriptions[name] = description
-                            if (type == "-wide") descriptions["t${nextNumber + 1}"] = description
+                            describe(name, description)
+                            if (type == "-wide") describe("t${nextNumber + 1}", description)
                             nextNumber += if (type == "-wide") 2 else 1
                             name
                         }
@@ -689,7 +698,7 @@ internal object TemporaryRegisters {
 
     /**
      * @param canAddRegisters If registers can be added to the method when not enough registers are free.
-     * @param copyDescriptions What each temporary register that copies a v or p register is for, by its name.
+     * @param copyDescriptions What each temporary register that copies v or p registers is for, by its name.
      */
     private class Allocation(
         private val method: MutableMethod,
@@ -697,7 +706,7 @@ internal object TemporaryRegisters {
         private val snippet: Snippet,
         private val externalLabelIndices: List<Int>,
         private val canAddRegisters: Boolean,
-        private val copyDescriptions: Map<String, String>
+        private val copyDescriptions: Map<String, List<String>>
     ) {
         private val registerCount = method.implementation!!.registerCount
         private val firstParameterRegister = registerCount - method.numberOfParameterRegisters
@@ -873,7 +882,7 @@ internal object TemporaryRegisters {
             val temporary = names.filterNotNull().filter { it !in copyDescriptions }
             val parts = listOfNotNull(
                 temporary.takeIf { it.isNotEmpty() }?.let { "for the temporary registers ${it.joinToString()}" }
-            ) + names.mapNotNull { copyDescriptions[it] }.distinct() +
+            ) + names.flatMap { copyDescriptions[it].orEmpty() }.distinct() +
                     listOfNotNull("to copy the arguments of a method call to consecutive registers".takeIf { null in names })
             return parts.joinToString(", ")
         }

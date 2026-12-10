@@ -885,6 +885,45 @@ class TemporaryRegistersTest {
     }
 
     @Test
+    fun `copies of different instructions share registers`() {
+        // Only v15 is free below v16.
+        val method = methodWithHighParameters(
+            """
+                invoke-static/range { v0 .. v14 }, LFoo;->read(IIIIIIIIIIIIIII)V
+                return-void
+            """
+        )
+
+        method.addInstructions(
+            0,
+            """
+                iget-object v3, p0, LFoo;->x:Ljava/lang/Object;
+                iget-object v4, p0, LFoo;->y:Ljava/lang/Object;
+                iput-object v3, p1, LFoo;->z:Ljava/lang/Object;
+            """
+        )
+
+        assertEquals(
+            listOf(
+                Opcode.MOVE_OBJECT_FROM16,
+                Opcode.IGET_OBJECT,
+                Opcode.MOVE_OBJECT_FROM16,
+                Opcode.IGET_OBJECT,
+                Opcode.MOVE_OBJECT_FROM16,
+                Opcode.IPUT_OBJECT
+            ),
+            method.opcodes().take(6)
+        )
+        assertEquals(listOf(15, 23), method.registersAt(0))
+        assertEquals(listOf(3, 15), method.registersAt(1))
+        assertEquals(listOf(15, 23), method.registersAt(2))
+        assertEquals(listOf(4, 15), method.registersAt(3))
+        assertEquals(listOf(15, 24), method.registersAt(4))
+        assertEquals(listOf(3, 15), method.registersAt(5))
+        assertEquals(25, method.implementation!!.registerCount)
+    }
+
+    @Test
     fun `a register an instruction reads and writes is copied to one register`() {
         val method = methodWithHighParameters()
 
