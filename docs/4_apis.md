@@ -14,7 +14,7 @@ a fingerprint is declared.
 4. 📃 Read and write DOM files using `document(String)` and  `document(InputStream)`, or edit XML files without decoding them with `resourceXml(String)` and `readXml(InputStream)`
 5. 📜 List the entries of the APK being patched with `listApkEntries(String)`
 6. 🗂️ Decode resources when they are needed with `decode(String...)` and `listDecodableFiles(String)`
-7. 🧮 Use temporary registers `t0`, `t1`, ... in injected code, or find free registers with `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
+7. 🧮 Use temporary registers `t0`, `t1`, ... in injected code, use any register in any instruction, or find free registers with `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
 8. 🔬 Get the registers of an instruction with `registersUsed`
 9. ↩️ Override the return value of a method with `returnEarly()` and `returnLate()`
 10. ➕ Add a method with smali code to a class with `addMethod()`
@@ -333,14 +333,62 @@ code are updated for this, but a parameter register number read before the call 
 `p0Register`) must be read again. A `PatchException` is thrown if an existing instruction cannot use a
 moved parameter register, such as an `iget` of `p0` when `p0` moves above `v15`.
 
-The added code may change to fit the chosen registers, such as `const/4` to `const/16` or a method call
-to a range call, so do not rely on its number of instructions.
+The added code may change to fit the chosen registers, such as `const/4` to `const/16`, a method call
+to a range call, or a register copied before an instruction, so do not rely on its number of instructions.
 
 `replaceInstructions(String)` replaces as many instructions as the smali code has, and the registers that
 only those instructions read are free. Instructions added to fit the chosen registers do not replace more
 instructions.
 
 `addInstruction(String)` and `replaceInstruction(String)` do not accept temporary registers.
+
+#### 🧮 Registers that do not fit their instructions
+
+Many instructions can only use registers `v0` to `v15`, and a method call can only list registers below
+`v16`. Smali code added with `addInstructions()` and `replaceInstructions()` can still use any register in
+any instruction, with or without temporary registers. Instructions with 8-bit register fields, such as
+`move-result`, `return`, `const-string`, `sget` and `aget`, accept registers up to `v255` and are not
+changed. Other instructions are changed so their registers fit:
+
+- An instruction with a larger format is changed to it, such as `const/4` to `const/16`, `move` to `move/16`
+  and `add-int/2addr` to `add-int`.
+- A method call or `filled-new-array` with consecutive registers is changed to a range call, which needs
+  no copies and no free registers.
+- Otherwise, the register is copied to a free register below `v16`, with a move before the instruction if
+  it reads the register and after it if it writes the register. A method call or `filled-new-array` copies
+  only its registers above `v15`. If no register below `v16` is free, a method call copies its arguments to consecutive
+  registers and is changed to a range call.
+
+```kt
+// p0 and p1 can be above v15.
+method.addInstructions(
+    index,
+    """
+        iget-object v$register, p0, $field
+        invoke-static { v$register, p1 }, $extensionMethod
+    """
+)
+
+// Is added as, with v2 free and v$register below v16.
+//   move-object/from16 v2, p0
+//   iget-object v$register, v2, $field
+//   move-object/from16 v2, p1
+//   invoke-static { v$register, v2 }, $extensionMethod
+```
+
+The copies use free registers, chosen the same way as temporary registers. A copy is only used around its
+instruction, so the copies of different instructions share registers. Code without temporary registers never
+adds registers to the method, so the register numbers of the parameters stay the same, and a `PatchException`
+is thrown if not enough registers are free. Code with temporary registers can add registers.
+
+Registers are copied for `iget`, `iput`, `instance-of`, `new-array`, `array-length`, type conversions such as
+`int-to-long`, `neg-` and `not-` instructions, `if-lt`, `if-ge`, `if-gt`, `if-le` and `/lit16` math. The move
+opcode of a copy comes from the instruction, such as `move-object` for the object of an `iget`.
+The registers of `if-eq` and `if-ne` must be copied by the patch, such as with `move-object/from16 t0, p1`,
+since they compare numbers or objects, so the move opcode is not known.
+
+`addInstruction(String)` and `replaceInstruction(String)` change an instruction to a larger format or
+a range call, but fail if a register must be copied, since that adds instructions.
 
 #### 🧮 `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
 
