@@ -210,6 +210,24 @@ internal object TemporaryRegisters {
     }
 
     /**
+     * An edit of smali code: the start and end of the replaced code, and its replacement.
+     * An insertion has the same start and end.
+     */
+    private typealias Edit = Triple<Int, Int, String>
+
+    /**
+     * @return [code] with [edits] applied. The edits are applied from the end of the code,
+     *         so each edit uses the offsets of [code]. Of two edits at the same start,
+     *         a replacement is applied before an insertion, so the insertion comes before it.
+     */
+    private fun applyEdits(code: String, edits: List<Edit>): String {
+        val builder = StringBuilder(code)
+        edits.sortedWith(compareByDescending<Edit> { it.first }.thenByDescending { it.second })
+            .forEach { (start, end, text) -> builder.replace(start, end, text) }
+        return builder.toString()
+    }
+
+    /**
      * A register in smali code.
      *
      * @param start The index of its first character in the code.
@@ -557,7 +575,7 @@ internal object TemporaryRegisters {
                     .filter { it.isTemporary }
                     .maxOfOrNull { it.number + if (it.wide) 2 else 1 } ?: 0
 
-                val edits = mutableListOf<Triple<Int, Int, String>>()
+                val edits = mutableListOf<Edit>()
                 val descriptions = mutableMapOf<String, MutableList<String>>()
                 val copiedCalls = mutableListOf<Int>()
 
@@ -615,7 +633,7 @@ internal object TemporaryRegisters {
                             "${doesNotFit(operand)}. Copy it to a temporary register with the move opcode " +
                                     "of its type, such as move-object/from16 t0, ${operand.name}"
                         )
-                        edits += Triple(operand.start, operand.end, copy(operand, use.type, use.written))
+                        edits += Edit(operand.start, operand.end, copy(operand, use.type, use.written))
                     }
 
                     statement.list?.let { list ->
@@ -641,23 +659,20 @@ internal object TemporaryRegisters {
                             if (operand.register() < 16 && last.register() < 16) return@forEachIndexed
 
                             val temporary = copy(operand, move.removePrefix("move").removeSuffix("/16"), false)
-                            edits += Triple(operand.start, operand.end, temporary)
-                            if (wide) edits += Triple(last.start, last.end, "t${temporary.drop(1).toInt() + 1}")
+                            edits += Edit(operand.start, operand.end, temporary)
+                            if (wide) edits += Edit(last.start, last.end, "t${temporary.drop(1).toInt() + 1}")
                         }
                     }
 
                     if (before.isNotEmpty()) {
-                        edits += Triple(statement.mnemonicStart, statement.mnemonicStart, before.toString())
+                        edits += Edit(statement.mnemonicStart, statement.mnemonicStart, before.toString())
                     }
-                    if (after.isNotEmpty()) edits += Triple(statement.end, statement.end, after.toString())
+                    if (after.isNotEmpty()) edits += Edit(statement.end, statement.end, after.toString())
                 }
 
                 if (edits.isEmpty()) return null
 
-                val code = StringBuilder(snippet.code)
-                edits.sortedWith(compareByDescending<Triple<Int, Int, String>> { it.first }.thenByDescending { it.second })
-                    .forEach { (start, end, text) -> code.replace(start, end, text) }
-                return Copies(code.toString(), descriptions, firstCopyNumber, copiedCalls)
+                return Copies(applyEdits(snippet.code, edits), descriptions, firstCopyNumber, copiedCalls)
             }
 
             /**
@@ -1034,8 +1049,7 @@ internal object TemporaryRegisters {
             val copyStart = plan.blocks.indexOfFirst { it.names.first() == null }
                 .takeIf { it >= 0 }?.let { plan.starts[it] }
 
-            // Edits of the code, as the start and end of the replaced code and its replacement.
-            val edits = mutableListOf<Triple<Int, Int, String>>()
+            val edits = mutableListOf<Edit>()
 
             fun registerText(operand: Operand) = when (operand.prefix) {
                 // p registers are compiled with the register count after adding registers.
@@ -1044,7 +1058,7 @@ internal object TemporaryRegisters {
             }
 
             fun replaceRegister(operand: Operand, text: String = registerText(operand)) {
-                if (text != operand.name) edits += Triple(operand.start, operand.end, text)
+                if (text != operand.name) edits += Edit(operand.start, operand.end, text)
             }
 
             snippet.statements.forEach { statement ->
@@ -1054,7 +1068,7 @@ internal object TemporaryRegisters {
                     register >= (1 shl operand.bits)
                 }
 
-                fun replaceMnemonic(text: String) = edits.add(Triple(statement.mnemonicStart, statement.mnemonicEnd, text))
+                fun replaceMnemonic(text: String) = edits.add(Edit(statement.mnemonicStart, statement.mnemonicEnd, text))
 
                 when {
                     usesLargeRegister && opcode == Opcode.CONST_4 -> replaceMnemonic("const/16")
@@ -1090,15 +1104,13 @@ internal object TemporaryRegisters {
                     val moves = list.mapIndexedNotNull { position, operand ->
                         statement.moveOpcodes!![position]?.let { move -> "$move v${start + position}, ${registerText(operand)}\n" }
                     }
-                    edits += Triple(statement.mnemonicStart, statement.mnemonicStart, moves.joinToString(""))
+                    edits += Edit(statement.mnemonicStart, statement.mnemonicStart, moves.joinToString(""))
                     "v$start .. v${start + list.size - 1}"
                 }
-                edits += Triple(list.first().start, list.last().end, listCode)
+                edits += Edit(list.first().start, list.last().end, listCode)
             }
 
-            val code = StringBuilder(snippet.code)
-            edits.sortedWith(compareByDescending<Triple<Int, Int, String>> { it.first }.thenByDescending { it.second })
-                .forEach { (start, end, text) -> code.replace(start, end, text) }
+            val code = applyEdits(snippet.code, edits)
 
             val names = mutableMapOf<Int, String>()
             plan.blocks.forEachIndexed { blockIndex, block ->
@@ -1106,7 +1118,7 @@ internal object TemporaryRegisters {
                     if (name != null) names[plan.starts[blockIndex] + position] = name
                 }
             }
-            return Prepared(code.toString(), method, plan.addedRegisters, names)
+            return Prepared(code, method, plan.addedRegisters, names)
         }
     }
 }
