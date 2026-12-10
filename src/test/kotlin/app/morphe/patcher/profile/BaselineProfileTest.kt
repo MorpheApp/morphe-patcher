@@ -128,6 +128,36 @@ internal class BaselineProfileTest {
     }
 
     @Test
+    fun `repacked and moved classes keep their profile entries after renumbering`() {
+        val input = inputApk()
+        val patches = {
+            setOf<Patch>(bytecodePatch("Delete and change classes") {
+                execute {
+                    removeClasses("La;")
+                    mutableClassDefBy("Lc;")
+                }
+            })
+        }
+        val written = tempDir.resolve("repacked-written.apk")
+        patcher(input, "repack-write", patches()).use { it.writeApk(written) }
+        val applied = tempDir.resolve("repacked-applied.apk")
+        val result = patcher(input, "repack-apply", patches()).use { it.get() }
+        if (result.resources.resourcesApk == null) input.copyTo(applied, overwrite = true)
+        result.applyTo(applied)
+        for (apk in listOf(written, applied)) {
+            assertEquals(
+                mapOf(
+                    "classes.dex" to Described(setOf("Lb;"), mapOf("Lb;->c()V" to POST_STARTUP)),
+                    "classes2.dex" to Described(setOf("Lc;"), mapOf("Lc;->d()V" to HOT))
+                ),
+                described(apk)
+            )
+            assertMetadataMatches(apk)
+            assertEmbeddedProfileMatches(apk)
+        }
+    }
+
+    @Test
     fun `a profile that no longer matches the input is left out`() {
         val input = inputApk(checksumOffset = 1)
         val patches = { setOf<Patch>(bytecodePatch("Change a class") { execute { mutableClassDefBy("La;") } }) }

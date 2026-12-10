@@ -14,15 +14,16 @@ import java.util.zip.CRC32
  * compiling writes.
  *
  * Stripping a class from an original DEX file keeps every id of that file, so the profile keeps its
- * indices there, while class definitions and the checksum change. Modified classes are written to new
+ * indices there, while class definitions and the checksum change. Repacked originals have their
+ * indices translated by descriptor in [repacked], while the original DEX files are still readable. Modified classes are written to new
  * DEX files and their profile entries follow them by descriptor. Explicitly deleted classes and their
  * methods are left out of the profile.
  *
- * [prepare] reads the original DEX files before they are stripped, and [finish] the DEX files of the
- * patched APK.
+ * [prepare] reads the original DEX files before they are stripped or repacked, and [finish] the DEX
+ * files of the patched APK.
  */
 internal class StrippedDexProfile private constructor(
-    private val kept: Map<String, DexProfile>,
+    private val kept: MutableMap<String, DexProfile>,
     private val movedClasses: Set<String>,
     private val movedMethods: Map<String, Int>,
     /** The classes that declare [movedMethods], whose methods an added DEX file is searched for. */
@@ -39,8 +40,23 @@ internal class StrippedDexProfile private constructor(
         /** An original DEX file without the classes patches changed. */
         class Stripped(name: String, val originalName: String, val contents: () -> ByteBuffer) : OutputDex(name)
 
+        /** An original DEX file rebuilt with new indices, already translated in [repacked]. */
+        class Repacked(name: String, val originalName: String) : OutputDex(name)
+
         /** A DEX file with the classes patches changed or added. */
         class Added(name: String, val contents: () -> ByteBuffer) : OutputDex(name)
+    }
+
+    /**
+     * Translates the part of the profile kept for the original DEX file [name] to the indices of
+     * its repacked [contents].
+     *
+     * @param original The original DEX file, as the input APK holds it.
+     */
+    fun repacked(name: String, original: ByteBuffer, contents: ByteBuffer) {
+        val profile = kept[name] ?: return
+        val translated = remapRepacked(profile, DexIds(original), contents)
+        if (translated == null) kept.remove(name) else kept[name] = translated
     }
 
     /**
@@ -53,6 +69,7 @@ internal class StrippedDexProfile private constructor(
             when (dex) {
                 is OutputDex.Unchanged -> kept[dex.originalName]?.renamed(dex.name)
                 is OutputDex.Stripped -> kept[dex.originalName]?.let { stripped(it, dex) }
+                is OutputDex.Repacked -> kept[dex.originalName]?.renamed(dex.name)
                 is OutputDex.Added -> added(dex)
             }
         }.filterNot(DexProfile::isEmpty).sortedBy { dexIndex(it.name) }
@@ -78,47 +95,12 @@ internal class StrippedDexProfile private constructor(
         if (movedClasses.isEmpty() && movedMethods.isEmpty()) return null
         val contents = dex.contents()
         val ids = DexIds(contents)
-        val definitionTypes = ids.classDefTypes()
-
-        val classes = IntList()
-        val classDefs = IntList()
         // The classes defined here that declare a moved method, whose methods are looked up.
         val owners = BooleanArray(ids.typeCount)
-        var hasOwners = false
-        definitionTypes.forEachIndexed { definition, type ->
-            val descriptor = ids.typeDescriptor(type)
-            if (descriptor in movedClasses) {
-                classes.add(type)
-                classDefs.add(definition)
-            }
-            if (descriptor in movedMethodOwners) {
-                owners[type] = true
-                hasOwners = true
-            }
+        ids.classDefTypes().forEach { type ->
+            if (ids.typeDescriptor(type) in movedMethodOwners) owners[type] = true
         }
-
-        val methods = IntList()
-        val flags = IntList()
-        if (hasOwners) {
-            for (method in 0 until ids.methodCount) {
-                if (!owners[ids.methodClass(method)]) continue
-                val methodFlags = movedMethods[ids.methodSignature(method)] ?: continue
-                methods.add(method)
-                flags.add(methodFlags)
-            }
-        }
-        if (classes.size == 0 && methods.size == 0) return null
-
-        return DexProfile(
-            name = dex.name,
-            checksum = crc32(contents),
-            typeCount = ids.typeCount,
-            methodCount = ids.methodCount,
-            classes = classes.toIntArray().apply { sort() },
-            classDefs = classDefs.toIntArray().apply { sort() },
-            methods = methods.toIntArray(),
-            methodFlags = flags.toByteArray()
-        )
+        return translated(dex.name, contents, ids, movedClasses, movedMethods, owners)
     }
 
     companion object {
@@ -198,6 +180,73 @@ internal class StrippedDexProfile private constructor(
             }
 
             return StrippedDexProfile(kept, movedClasses, movedMethods, movedMethodOwners)
+        }
+
+        /**
+         * [profile] translated from the indices of the [original] DEX file to those of the repacked
+         * [contents], or null if no part of it is left.
+         */
+        private fun remapRepacked(profile: DexProfile, original: DexIds, contents: ByteBuffer): DexProfile? {
+            val classTypes = profile.classes.mapTo(HashSet(), original::typeDescriptor)
+            val methodFlags = HashMap<String, Int>(profile.methods.size)
+            val ownerTypes = HashSet<String>()
+            profile.methods.forEachIndexed { index, method ->
+                methodFlags[original.methodSignature(method)] = profile.methodFlags[index].toInt()
+                ownerTypes += original.typeDescriptor(original.methodClass(method))
+            }
+            val ids = DexIds(contents)
+            // A kept method can belong to a class defined in another DEX file, so every type is checked.
+            val owners = BooleanArray(ids.typeCount) { type -> ids.typeDescriptor(type) in ownerTypes }
+            return translated(profile.name, contents, ids, classTypes, methodFlags, owners)
+        }
+
+        /**
+         * A profile of the DEX file [contents] with the classes of [classTypes] that it defines, and the
+         * methods of [methodFlags] whose class is marked in [owners], all in its indices.
+         *
+         * @return The profile, or null if it has no classes and no methods.
+         */
+        private fun translated(
+            name: String,
+            contents: ByteBuffer,
+            ids: DexIds,
+            classTypes: Set<String>,
+            methodFlags: Map<String, Int>,
+            owners: BooleanArray
+        ): DexProfile? {
+            val classes = IntList()
+            val classDefs = IntList()
+            if (classTypes.isNotEmpty()) {
+                ids.classDefTypes().forEachIndexed { definition, type ->
+                    if (ids.typeDescriptor(type) in classTypes) {
+                        classes.add(type)
+                        classDefs.add(definition)
+                    }
+                }
+            }
+
+            val methods = IntList()
+            val flags = IntList()
+            if (methodFlags.isNotEmpty() && owners.any { it }) {
+                for (method in 0 until ids.methodCount) {
+                    if (!owners[ids.methodClass(method)]) continue
+                    val flag = methodFlags[ids.methodSignature(method)] ?: continue
+                    methods.add(method)
+                    flags.add(flag)
+                }
+            }
+            if (classes.size == 0 && methods.size == 0) return null
+
+            return DexProfile(
+                name = name,
+                checksum = crc32(contents),
+                typeCount = ids.typeCount,
+                methodCount = ids.methodCount,
+                classes = classes.toIntArray().apply { sort() },
+                classDefs = classDefs.toIntArray().apply { sort() },
+                methods = methods.toIntArray(),
+                methodFlags = flags.toByteArray()
+            )
         }
 
         /**
