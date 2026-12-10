@@ -897,6 +897,70 @@ class TemporaryRegistersTest {
     }
 
     @Test
+    fun `consecutive arguments above v15 need no copies or free registers`() {
+        val method = methodWithoutAnyFreeRegister()
+
+        method.addInstructions(
+            0,
+            """
+                invoke-static { v15, v16, v17 }, LFoo;->a(JI)V
+                invoke-virtual { v18, v19 }, LFoo;->b(I)V
+                filled-new-array { v16, v17 }, [I
+            """
+        )
+
+        assertEquals(
+            listOf(Opcode.INVOKE_STATIC_RANGE, Opcode.INVOKE_VIRTUAL_RANGE, Opcode.FILLED_NEW_ARRAY_RANGE),
+            method.opcodes().take(3)
+        )
+        assertEquals(listOf(15, 16, 17), method.registersAt(0))
+        assertEquals(listOf(18, 19), method.registersAt(1))
+        assertEquals(listOf(16, 17), method.registersAt(2))
+        assertEquals(20, method.implementation!!.registerCount)
+    }
+
+    @Test
+    fun `the receiver of an instance method call is copied as an object`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(0, "invoke-virtual { p1, v3, v20 }, LFoo;->a(II)V")
+
+        assertEquals(
+            listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.MOVE_FROM16, Opcode.INVOKE_VIRTUAL),
+            method.opcodes().take(3)
+        )
+        val receiverCopy = method.registersAt(0).first()
+        val argumentCopy = method.registersAt(1).first()
+        assertEquals(listOf(receiverCopy, 24), method.registersAt(0))
+        assertEquals(listOf(argumentCopy, 20), method.registersAt(1))
+        assertEquals(listOf(receiverCopy, 3, argumentCopy), method.registersAt(2))
+    }
+
+    @Test
+    fun `filled-new-array elements are copied with the move opcode of the element type`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(
+            0,
+            """
+                filled-new-array { v20, v3 }, [I
+                filled-new-array { p0, v3 }, [Ljava/lang/Object;
+            """
+        )
+
+        assertEquals(
+            listOf(Opcode.MOVE_FROM16, Opcode.FILLED_NEW_ARRAY, Opcode.MOVE_OBJECT_FROM16, Opcode.FILLED_NEW_ARRAY),
+            method.opcodes().take(4)
+        )
+        val intCopy = method.registersAt(0).first()
+        val objectCopy = method.registersAt(2).first()
+        assertEquals(listOf(intCopy, 20), method.registersAt(0))
+        assertEquals(listOf(intCopy, 3), method.registersAt(1))
+        assertEquals(listOf(objectCopy, 23), method.registersAt(2))
+        assertEquals(listOf(objectCopy, 3), method.registersAt(3))
+    }
+
+    @Test
     fun `temporary register code copies only the method call arguments above v15`() {
         val method = methodWithHighParameters()
 
