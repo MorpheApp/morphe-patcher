@@ -383,6 +383,33 @@ internal class StripFastTest {
         }
     }
 
+    @OptIn(InternalApi::class)
+    @Test
+    fun `an original that cannot be repacked is stripped in place`() {
+        val original = dexOf("La;", "Lb;")
+        val apk = temporaryDirectory.resolve("unrepackable.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("classes.dex"))
+            zip.write(original)
+            zip.closeEntry()
+        }
+        val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp")).apply {
+            bytecodeEnabled = true
+            initializeTemporaryFilesDirectories()
+        }
+        val dexFiles = BytecodePatchContext(config, mockk(relaxed = true)).use { context ->
+            context.decodeDexFiles()
+            // A directory where the repacked DEX file would be written makes repacking fail.
+            assertTrue(config.patchedFiles.resolve("dex/classes.dex").mkdirs())
+            assertEquals(1, context.removeClasses(listOf("La;")))
+            context.get().associate { it.name to it.stream.use { stream -> stream.readBytes() } }
+        }
+        assertEquals(setOf("classes.dex"), dexFiles.keys)
+        assertEquals(setOf("Lb;"), typesIn(dexFiles.getValue("classes.dex")))
+        // Stripping in place keeps the size of the original.
+        assertEquals(original.size, dexFiles.getValue("classes.dex").size)
+    }
+
     private fun dexOf(vararg types: String, opcodes: Opcodes = Opcodes.getDefault()): ByteArray {
         val file = temporaryDirectory.resolve("${types.first().trim('L', ';').replace('/', '_')}.dex")
         DexPool(opcodes).apply {

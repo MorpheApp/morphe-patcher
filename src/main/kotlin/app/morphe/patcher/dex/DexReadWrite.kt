@@ -267,8 +267,9 @@ internal object DexReadWrite {
     /**
      * Rebuilds an original DEX only if it contains an explicitly deleted class.
      * Modified classes are still written to new DEX files by the caller.
-     * Returns null if no deleted class belongs to this DEX, or the number of omitted
-     * class definitions. An entirely emptied DEX is not written.
+     * Returns null if no deleted class belongs to this DEX or it is an entry of a DEX container,
+     * or the number of omitted class definitions. An entirely emptied DEX is not written.
+     * If repacking fails, any partial [outputFile] is deleted before the exception is rethrown.
      */
     internal fun repackOriginalDex(
         mappedFile: MappedFile,
@@ -280,19 +281,29 @@ internal object DexReadWrite {
         val dex = CachingDexBackedDexFile(null, mappedFile.buffer)
         val classes = dex.classes
         if (classes.none { it.type in deletedClasses }) return null
-        // A single DexBackedDexFile view cannot rebuild the other entries of a DEX container.
-        check(dex.isDexContainerLastEntry) { "Cannot repack a multi-entry DEX container: ${mappedFile.originalFile.name}" }
+        // A single DexBackedDexFile view cannot rebuild the other entries of a DEX container,
+        // so the caller strips it in place instead.
+        if (!dex.isDexContainerLastEntry) return null
 
         val keptClasses = classes.filter { it.type !in descriptorsToStrip }
         if (keptClasses.isNotEmpty()) {
             val pool = DexPool(dex.opcodes)
             progress.expand(keptClasses.size.toLong())
-            keptClasses.forEach { classDef ->
-                pool.internClass(classDef)
-                progress.advance()
+            var interned = 0
+            try {
+                keptClasses.forEach { classDef ->
+                    pool.internClass(classDef)
+                    interned++
+                    progress.advance()
+                }
+                check(!pool.hasOverflowed()) { "Repacking ${mappedFile.originalFile.name} exceeded DEX index limits" }
+                pool.writeTo(FileDataStore(outputFile))
+            } catch (ex: Exception) {
+                // The caller strips this DEX in place instead, so count the classes not interned as done.
+                progress.advance((keptClasses.size - interned).toLong())
+                outputFile.delete()
+                throw ex
             }
-            check(!pool.hasOverflowed()) { "Repacking ${mappedFile.originalFile.name} exceeded DEX index limits" }
-            pool.writeTo(FileDataStore(outputFile))
         }
         return classes.size - keptClasses.size
     }

@@ -44,6 +44,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.logging.Level
 import java.util.logging.Logger
 
 /**
@@ -600,17 +601,24 @@ class BytecodePatchContext internal constructor(
 
         // 3. Repack only originals with classes that were actually deleted, keeping the original
         // mappings intact for baseline profile index translation. Process one DEX at a time
-        // to bound the memory used by DexPool.
+        // to bound the memory used by DexPool. An original that cannot be repacked is stripped
+        // in place in step 4, as every original was before repacking.
         val originalDexNames = originalDexMappings.keys.mapTo(HashSet()) { it.name }
         val descriptorsToStrip = modifiedOriginalDescriptors + removedOriginalClassTypes
         val deletedDescriptors = deletedOriginalDescriptors.toHashSet()
         val repackedCounts = LinkedHashMap<String, Int>()
         if (deletedDescriptors.isNotEmpty()) {
             originalDexMappings.forEach { (originalDex, mappedFile) ->
-                DexReadWrite.repackOriginalDex(
-                    mappedFile, deletedDescriptors, descriptorsToStrip,
-                    dexOutputDir.resolve(originalDex.name), task
-                )?.let { count -> repackedCounts[originalDex.name] = count }
+                val repacked = try {
+                    DexReadWrite.repackOriginalDex(
+                        mappedFile, deletedDescriptors, descriptorsToStrip,
+                        dexOutputDir.resolve(originalDex.name), task
+                    )
+                } catch (ex: Exception) {
+                    logger.log(Level.WARNING, "Cannot repack ${originalDex.name}, stripping it in place instead", ex)
+                    null
+                }
+                repacked?.let { count -> repackedCounts[originalDex.name] = count }
             }
         }
         val repackedDexNames = repackedCounts.keys
