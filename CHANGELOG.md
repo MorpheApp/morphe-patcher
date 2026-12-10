@@ -1,3 +1,10 @@
+# [2.9.0-dev.10](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.9...v2.9.0-dev.10) (2026-12-10)
+
+
+### Features
+
+* Allow using any register with `addInstructions()` ([#322](https://github.com/MorpheApp/morphe-patcher/issues/322)) ([56bc5ad](https://github.com/MorpheApp/morphe-patcher/commit/56bc5ad846c6c1c0637e209d74e28240e1b291ec))
+
 # [2.9.0-dev.9](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.8...v2.9.0-dev.9) (2026-12-09)
 
 
