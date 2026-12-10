@@ -1,3 +1,10 @@
+# [2.9.0-dev.11](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.10...v2.9.0-dev.11) (2026-12-10)
+
+
+### Features
+
+* Repack original DEX files containing deleted classes ([#321](https://github.com/MorpheApp/morphe-patcher/issues/321)) ([4799b14](https://github.com/MorpheApp/morphe-patcher/commit/4799b14a1715fa9fc43bed7c0ac005a84157a2d2))
+
 # [2.9.0-dev.10](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.9...v2.9.0-dev.10) (2026-12-10)
 
 
