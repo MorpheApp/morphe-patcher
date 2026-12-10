@@ -265,6 +265,39 @@ internal object DexReadWrite {
     }
 
     /**
+     * Rebuilds an original DEX only if it contains an explicitly deleted class.
+     * Modified classes are still written to new DEX files by the caller.
+     * Returns null if no deleted class belongs to this DEX, or the number of omitted
+     * class definitions. An entirely emptied DEX is not written.
+     */
+    internal fun repackOriginalDex(
+        mappedFile: MappedFile,
+        deletedClasses: Set<String>,
+        descriptorsToStrip: Set<String>,
+        outputFile: File,
+        progress: TaskProgress
+    ): Int? {
+        val dex = CachingDexBackedDexFile(null, mappedFile.buffer)
+        val classes = dex.classes
+        if (classes.none { it.type in deletedClasses }) return null
+        // A single DexBackedDexFile view cannot rebuild the other entries of a DEX container.
+        check(dex.isDexContainerLastEntry) { "Cannot repack a multi-entry DEX container: ${mappedFile.originalFile.name}" }
+
+        val keptClasses = classes.filter { it.type !in descriptorsToStrip }
+        if (keptClasses.isNotEmpty()) {
+            val pool = DexPool(dex.opcodes)
+            progress.expand(keptClasses.size.toLong())
+            keptClasses.forEach { classDef ->
+                pool.internClass(classDef)
+                progress.advance()
+            }
+            check(!pool.hasOverflowed()) { "Repacking ${mappedFile.originalFile.name} exceeded DEX index limits" }
+            pool.writeTo(FileDataStore(outputFile))
+        }
+        return classes.size - keptClasses.size
+    }
+
+    /**
      * Writes a copy of a DEX file that has only some of its classes, instead of writing
      * the classes with a [DexPool].
      *

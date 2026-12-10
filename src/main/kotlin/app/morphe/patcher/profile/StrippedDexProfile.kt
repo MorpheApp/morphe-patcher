@@ -5,6 +5,7 @@
 
 package app.morphe.patcher.profile
 
+import java.io.File
 import java.nio.Buffer
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
@@ -14,7 +15,8 @@ import java.util.zip.CRC32
  * compiling writes.
  *
  * Stripping a class from an original DEX file keeps every id of that file, so the profile keeps its
- * indices there, while class definitions and the checksum change. Modified classes are written to new
+ * indices there, while class definitions and the checksum change. Repacked originals have their
+ * indices translated by descriptor before the original mappings are released. Modified classes are written to new
  * DEX files and their profile entries follow them by descriptor. Explicitly deleted classes and their
  * methods are left out of the profile.
  *
@@ -39,6 +41,9 @@ internal class StrippedDexProfile private constructor(
         /** An original DEX file without the classes patches changed. */
         class Stripped(name: String, val originalName: String, val contents: () -> ByteBuffer) : OutputDex(name)
 
+        /** An original DEX file rebuilt with new indices, already translated in [prepare]. */
+        class Repacked(name: String, val originalName: String) : OutputDex(name)
+
         /** A DEX file with the classes patches changed or added. */
         class Added(name: String, val contents: () -> ByteBuffer) : OutputDex(name)
     }
@@ -53,6 +58,7 @@ internal class StrippedDexProfile private constructor(
             when (dex) {
                 is OutputDex.Unchanged -> kept[dex.originalName]?.renamed(dex.name)
                 is OutputDex.Stripped -> kept[dex.originalName]?.let { stripped(it, dex) }
+                is OutputDex.Repacked -> kept[dex.originalName]?.renamed(dex.name)
                 is OutputDex.Added -> added(dex)
             }
         }.filterNot(DexProfile::isEmpty).sortedBy { dexIndex(it.name) }
@@ -133,13 +139,15 @@ internal class StrippedDexProfile private constructor(
          * @param originalChecksums The CRC-32 of each original DEX entry of the input APK.
          * @param changedClasses The descriptors of original classes moved to new DEX files.
          * @param deletedClasses The descriptors of original classes removed without replacement.
+         * @param repackedDex Rebuilt originals whose indices need translating before their original mappings close.
          */
         fun prepare(
             profile: BaselineProfile,
             originalDex: Map<String, ByteBuffer>,
             originalChecksums: Map<String, Int>,
             changedClasses: Set<String>,
-            deletedClasses: Set<String>
+            deletedClasses: Set<String>,
+            repackedDex: Map<String, File> = emptyMap()
         ): StrippedDexProfile {
             val kept = HashMap<String, DexProfile>()
             val movedClasses = HashSet<String>()
@@ -191,13 +199,47 @@ internal class StrippedDexProfile private constructor(
                 }
 
                 val (classes, classDefs) = definedClasses(stayingClasses.toIntArray(), definitionTypes, ids.typeCount)
-                kept[dexProfile.name] = DexProfile(
+                val staying = DexProfile(
                     dexProfile.name, dexProfile.checksum, ids.typeCount, ids.methodCount, classes, classDefs,
                     methods.toIntArray(), flags.toByteArray()
                 )
+                kept[dexProfile.name] = repackedDex[dexProfile.name]?.let { file ->
+                    remapRepacked(staying, ids, ByteBuffer.wrap(file.readBytes()))
+                } ?: staying
             }
 
             return StrippedDexProfile(kept, movedClasses, movedMethods, movedMethodOwners)
+        }
+
+        /** Translate surviving profile entries from the old indices to the rebuilt DEX indices. */
+        private fun remapRepacked(profile: DexProfile, original: DexIds, contents: ByteBuffer): DexProfile {
+            val classTypes = profile.classes.mapTo(HashSet(), original::typeDescriptor)
+            val methodFlags = profile.methods.indices.associate { index ->
+                original.methodSignature(profile.methods[index]) to profile.methodFlags[index].toInt()
+            }
+            val ids = DexIds(contents)
+            val classes = IntList()
+            val classDefs = IntList()
+            ids.classDefTypes().forEachIndexed { definition, type ->
+                if (ids.typeDescriptor(type) in classTypes) {
+                    classes.add(type)
+                    classDefs.add(definition)
+                }
+            }
+            val methods = IntList()
+            val flags = IntList()
+            if (methodFlags.isNotEmpty()) {
+                for (method in 0 until ids.methodCount) {
+                    val flag = methodFlags[ids.methodSignature(method)] ?: continue
+                    methods.add(method)
+                    flags.add(flag)
+                }
+            }
+            return DexProfile(
+                profile.name, crc32(contents), ids.typeCount, ids.methodCount,
+                classes.toIntArray().apply { sort() }, classDefs.toIntArray(),
+                methods.toIntArray(), flags.toByteArray()
+            )
         }
 
         /**

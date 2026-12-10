@@ -7,6 +7,8 @@ package app.morphe.patcher.patch
 
 import app.morphe.patcher.InternalApi
 import app.morphe.patcher.PatcherConfig
+import app.morphe.patcher.dex.DexVerifier
+import app.morphe.patcher.dex.NoOpDexVerifier
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
@@ -21,6 +23,7 @@ import java.util.function.Supplier
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -271,6 +274,7 @@ internal class StripFastTest {
 
         assertEquals(setOf("classes.dex", "classes2.dex"), dexFiles.keys)
         assertEquals(setOf("Lb;"), typesIn(dexFiles.getValue("classes.dex")))
+        assertEquals(dexOf("La;", "Lb;").size, dexFiles.getValue("classes.dex").size)
         assertEquals(setOf("La;"), typesIn(dexFiles.getValue("classes2.dex")))
     }
 
@@ -334,6 +338,49 @@ internal class StripFastTest {
             HeaderItem.getVersion(dexFiles.getValue("classes3.dex"), 0),
             "The copy has the dex version of the written classes"
         )
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `only originals with deleted classes are repacked`() {
+        val deleted = dexOf("La;", "Lb;", "Lc;")
+        val modified = dexOf("Ld;", "Le;")
+        val untouched = dexOf("Lf;")
+        val apk = temporaryDirectory.resolve("repack.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            listOf(deleted, modified, untouched).forEachIndexed { index, bytes ->
+                zip.putNextEntry(ZipEntry(if (index == 0) "classes.dex" else "classes${index + 1}.dex"))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        // A custom verifier also exercises the file-based output path.
+        val verifier = object : DexVerifier by NoOpDexVerifier {
+            override fun verifyDexDirectory(dexDir: File) {
+                assertContentEquals(untouched, dexDir.resolve("classes3.dex").readBytes())
+                assertEquals(setOf("Lc;"), typesIn(dexDir.resolve("classes.dex").readBytes()))
+            }
+        }
+        listOf(NoOpDexVerifier, verifier).forEachIndexed { index, outputVerifier ->
+            val config = PatcherConfig(apk, temporaryDirectory.resolve("tmp$index"), verifier = outputVerifier).apply {
+                bytecodeEnabled = true
+                initializeTemporaryFilesDirectories()
+            }
+            val (dexFiles, complete) = BytecodePatchContext(config, mockk(relaxed = true)).use { context ->
+                context.decodeDexFiles()
+                context.mutableClassDefBy("Lb;")
+                context.mutableClassDefBy("Ld;")
+                assertEquals(1, context.removeClasses(listOf("La;")))
+                context.get().associate { it.name to it.stream.use { stream -> stream.readBytes() } } to context.dexFilesComplete
+            }
+            assertFalse(complete)
+            assertEquals(setOf("classes.dex", "classes2.dex", "classes4.dex"), dexFiles.keys)
+            assertContentEquals(dexOf("Lc;"), dexFiles.getValue("classes.dex"))
+            assertTrue(dexFiles.getValue("classes.dex").size < deleted.size)
+            assertEquals(modified.size, dexFiles.getValue("classes2.dex").size)
+            assertEquals(setOf("Le;"), typesIn(dexFiles.getValue("classes2.dex")))
+            assertEquals(setOf("Lb;", "Ld;"), typesIn(dexFiles.getValue("classes4.dex")))
+        }
     }
 
     private fun dexOf(vararg types: String, opcodes: Opcodes = Opcodes.getDefault()): ByteArray {
