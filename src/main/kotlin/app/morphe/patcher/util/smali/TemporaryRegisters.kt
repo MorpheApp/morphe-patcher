@@ -39,9 +39,14 @@ import java.util.logging.Logger
  * and a register list or range keeps its registers in order. They hold no value when the code
  * starts, and do not keep their value after it.
  *
- * The code can change: registers above v15 in a 4-bit register field are moved to a larger
- * format, such as `const/4` to `const/16`, and a method call is changed to a range call,
- * with the arguments copied to consecutive registers if needed.
+ * The code can change so its registers fit their instructions: an instruction with a register
+ * above v15 in a 4-bit register field is changed to a larger format, such as `const/4` to `const/16`,
+ * or the register is copied to a free register below v16 if the instruction has no larger format,
+ * such as for `iget-object`. A method call with registers above v15 copies them to registers below v16,
+ * or is changed to a range call if its registers are consecutive or no registers below v16 are free.
+ *
+ * Code without temporary registers is changed the same way, if its registers do not fit its instructions.
+ * Registers are only added to the method for code with temporary registers.
  */
 internal object TemporaryRegisters {
     /**
@@ -75,6 +80,9 @@ internal object TemporaryRegisters {
          */
         fun compile(smali: String): List<BuilderInstruction> {
             val compiled = InlineSmaliCompiler.compileMethod(smali, method, addedRegisters)
+            if (temporaryRegisterNames.isEmpty()) {
+                return compiled.implementation!!.instructions.map { it as BuilderInstruction }
+            }
             val live = RegisterLiveness(compiled).liveBefore(0)
             val readFirst = temporaryRegisterNames.filterKeys { live.get(it) }.values
             if (readFirst.isNotEmpty()) {
@@ -113,25 +121,53 @@ internal object TemporaryRegisters {
         }
 
     /**
-     * Replaces the temporary registers of [smali] with registers that are free at [index].
+     * Replaces the temporary registers of [smali] with registers that are free at [index],
+     * and changes the code so its v and p registers fit their instructions.
      * The method is not changed, and the registers to add, if any, are added with [Prepared.addRegisters].
      *
+     * A v or p register that does not fit its instruction, and no larger format of it, is copied
+     * to a temporary register, before the instruction if it reads the register and after it if it
+     * writes the register. In a method call, the arguments above v15 are copied, unless all arguments
+     * are consecutive registers, which a range call can use without copies.
+     *
      * @param externalLabelIndices The indices of instructions [smali] can jump to.
-     * @return The prepared code, or null if [smali] has no temporary registers.
-     * @throws PatchException If the temporary registers cannot be replaced.
+     * @param fitRegisters If code without temporary registers is changed, which is done only if its
+     *                     registers do not fit its instructions. Registers are not added to the method
+     *                     for such code, so the register numbers of its parameters stay the same.
+     * @param canAddInstructions If registers can be copied with instructions added to the code.
+     * @return The prepared code, or null if [smali] has no temporary registers and either [fitRegisters]
+     *         is false or all of its registers fit its instructions.
+     * @throws PatchException If the temporary registers cannot be replaced or the registers cannot be fit.
      */
     fun prepare(
         method: MutableMethod,
         index: Int,
         smali: String,
-        externalLabelIndices: List<Int> = emptyList()
+        externalLabelIndices: List<Int> = emptyList(),
+        fitRegisters: Boolean = false,
+        canAddInstructions: Boolean = true
     ): Prepared? {
         val tokens = temporaryRegisterTokens(smali)
-        if (tokens.isEmpty()) return null
+        val hasTemporaryRegisters = tokens.isNotEmpty()
+        if (!hasTemporaryRegisters && !fitRegisters) return null
 
         try {
-            val snippet = Snippet.parse(smali, tokens)
-            return Allocation(method, index, snippet, externalLabelIndices).prepare()
+            val firstParameterRegister = method.implementation!!.registerCount - method.numberOfParameterRegisters
+            val parsed = Snippet.parse(smali, tokens)
+            val copies = Copies.add(parsed, firstParameterRegister, canAddInstructions)
+            val snippet = copies?.let { Snippet.parse(it.code, temporaryRegisterTokens(it.code)) } ?: parsed
+            if (!hasTemporaryRegisters && copies == null && snippet.explicitRegistersFit(firstParameterRegister)) {
+                return null
+            }
+
+            return Allocation(
+                method,
+                index,
+                snippet,
+                externalLabelIndices,
+                canAddRegisters = hasTemporaryRegisters,
+                copyDescriptions = copies?.descriptions.orEmpty()
+            ).prepare()
         } catch (e: PatchException) {
             throw PatchException("${e.message}\nMethod: $method index: $index\n${smali.trimIndent()}", e)
         }
@@ -189,6 +225,11 @@ internal object TemporaryRegisters {
         val name get() = "$prefix$number"
 
         /**
+         * The register of a v or p register.
+         */
+        fun methodRegister(firstParameterRegister: Int) = if (prefix == 'p') firstParameterRegister + number else number
+
+        /**
          * The largest register this operand can use, if its instruction is changed to a larger format.
          */
         val maxRegister get() = if (hasLargerFormat) largerFormatMaxRegister else (1 shl bits) - 1
@@ -197,6 +238,7 @@ internal object TemporaryRegisters {
     /**
      * An instruction in smali code.
      *
+     * @param end The index after the last character of the instruction in the code.
      * @param moveOpcodes For a register list, the move opcode to copy each argument with,
      *                    or null for the second register of a wide argument. Null if unknown.
      */
@@ -204,6 +246,7 @@ internal object TemporaryRegisters {
         val opcode: Opcode,
         val mnemonicStart: Int,
         val mnemonicEnd: Int,
+        val end: Int,
         val registers: List<Operand>,
         val list: List<Operand>?,
         val range: List<Operand>?,
@@ -217,6 +260,14 @@ internal object TemporaryRegisters {
         val instructionCount: Int,
         val fallsThrough: Boolean
     ) {
+        /**
+         * @return If every v and p register of the code fits the register field of its instruction.
+         */
+        fun explicitRegistersFit(firstParameterRegister: Int) = statements.all { statement ->
+            statement.registers.all { it.isTemporary || it.methodRegister(firstParameterRegister) < (1 shl it.bits) } &&
+                    statement.list.orEmpty().all { it.isTemporary || it.methodRegister(firstParameterRegister) < 16 }
+        }
+
         companion object {
             private const val PREFIX = ".class LTemporaryRegisters;\n.super Ljava/lang/Object;\n" +
                     ".method static parse()V\n.registers 1\n"
@@ -346,6 +397,7 @@ internal object TemporaryRegisters {
                     opcode,
                     mnemonic.startIndex - PREFIX.length,
                     mnemonic.stopIndex + 1 - PREFIX.length,
+                    end.coerceAtMost(code.length),
                     direct,
                     list,
                     range,
@@ -449,12 +501,181 @@ internal object TemporaryRegisters {
     }
 
     /**
+     * Code with v and p registers copied to temporary registers, because their instructions cannot use them.
+     *
+     * @param descriptions What each temporary register added for a copy is for, by its name.
+     */
+    private class Copies(val code: String, val descriptions: Map<String, String>) {
+        /**
+         * How an instruction uses one of its registers.
+         *
+         * @param type The type suffix of the move opcodes for the register: "", "-wide" or "-object".
+         * @param written If the instruction writes the register, or else reads it.
+         */
+        private class Use(val type: String, val written: Boolean)
+
+        companion object {
+            /**
+             * Copies the v and p registers of [snippet] that do not fit their instructions, and that no larger
+             * format of their instructions fits, to new temporary registers.
+             *
+             * @return The code with the copies, or null if no register needs to be copied.
+             * @throws PatchException If a register needs to be copied but cannot be.
+             */
+            fun add(snippet: Snippet, firstParameterRegister: Int, canAddInstructions: Boolean): Copies? {
+                fun Operand.register() = methodRegister(firstParameterRegister)
+
+                var nextNumber = snippet.statements
+                    .flatMap { it.registers + it.list.orEmpty() + it.range.orEmpty() }
+                    .filter { it.isTemporary }
+                    .maxOfOrNull { it.number + if (it.wide) 2 else 1 } ?: 0
+
+                val edits = mutableListOf<Triple<Int, Int, String>>()
+                val descriptions = mutableMapOf<String, String>()
+
+                snippet.statements.forEach { statement ->
+                    val opcode = statement.opcode.name
+
+                    fun doesNotFit(operand: Operand) =
+                        (if (operand.prefix == 'p') "${operand.name} is register v${operand.register()}, which"
+                        else operand.name) + " is above v${operand.maxRegister}, the largest register $opcode can use"
+
+                    // The temporary register of each copied register, by the name and type of the register.
+                    val temporaries = mutableMapOf<Pair<String, String>, String>()
+                    val read = mutableSetOf<String>()
+                    val written = mutableSetOf<String>()
+                    val before = StringBuilder()
+                    val after = StringBuilder()
+
+                    fun copy(operand: Operand, type: String, isWritten: Boolean): String {
+                        if (!canAddInstructions) {
+                            throw PatchException(
+                                "${doesNotFit(operand)}. It must be copied to another register, which adds " +
+                                        "instructions, so use addInstructions() or replaceInstructions()"
+                            )
+                        }
+
+                        val temporary = temporaries.getOrPut(operand.name to type) {
+                            val name = "t$nextNumber"
+                            val description = "to copy ${operand.name} for $opcode"
+                            descriptions[name] = description
+                            if (type == "-wide") descriptions["t${nextNumber + 1}"] = description
+                            nextNumber += if (type == "-wide") 2 else 1
+                            name
+                        }
+                        if (isWritten) {
+                            if (written.add(temporary)) after.append("\nmove$type/16 ${operand.name}, $temporary")
+                        } else {
+                            if (read.add(temporary)) before.append("move$type/from16 $temporary, ${operand.name}\n")
+                        }
+                        return temporary
+                    }
+
+                    statement.registers.forEachIndexed { position, operand ->
+                        if (operand.isTemporary || operand.register() <= operand.maxRegister) return@forEachIndexed
+
+                        val use = use(statement.opcode, position) ?: throw PatchException(
+                            "${doesNotFit(operand)}. Copy it to a temporary register with the move opcode " +
+                                    "of its type, such as move-object/from16 t0, ${operand.name}"
+                        )
+                        edits += Triple(operand.start, operand.end, copy(operand, use.type, use.written))
+                    }
+
+                    statement.list?.let { list ->
+                        // Without the types of the arguments, the call is changed to a range call if possible.
+                        val moves = statement.moveOpcodes ?: return@let
+                        if (list.any { !it.hasLargerFormat }) return@let
+
+                        val registers = list.map { if (it.isTemporary) null else it.register() }
+                        if (registers.none { it != null && it >= 16 }) return@let
+                        // A range call can use consecutive registers without copies.
+                        if (registers.zipWithNext().all { (first, second) -> first != null && second == first + 1 }) {
+                            return@let
+                        }
+
+                        list.forEachIndexed { position, operand ->
+                            val move = moves[position] ?: return@forEachIndexed
+                            if (operand.isTemporary) return@forEachIndexed
+
+                            val wide = move.startsWith("move-wide")
+                            val last = if (wide) list[position + 1] else operand
+                            if (last.isTemporary) return@forEachIndexed
+                            if (operand.register() < 16 && last.register() < 16) return@forEachIndexed
+
+                            val temporary = copy(operand, move.removePrefix("move").removeSuffix("/16"), false)
+                            edits += Triple(operand.start, operand.end, temporary)
+                            if (wide) edits += Triple(last.start, last.end, "t${temporary.drop(1).toInt() + 1}")
+                        }
+                    }
+
+                    if (before.isNotEmpty()) {
+                        edits += Triple(statement.mnemonicStart, statement.mnemonicStart, before.toString())
+                    }
+                    if (after.isNotEmpty()) edits += Triple(statement.end, statement.end, after.toString())
+                }
+
+                if (edits.isEmpty()) return null
+
+                val code = StringBuilder(snippet.code)
+                edits.sortedWith(compareByDescending<Triple<Int, Int, String>> { it.first }.thenByDescending { it.second })
+                    .forEach { (start, end, text) -> code.replace(start, end, text) }
+                return Copies(code.toString(), descriptions)
+            }
+
+            /**
+             * @return How an instruction uses the register at [position], for instructions with
+             *         4-bit register fields and no larger format, or null if not known.
+             */
+            private fun use(opcode: Opcode, position: Int): Use? {
+                val name = opcode.name
+
+                fun type(javaType: String) = if (javaType == "long" || javaType == "double") "-wide" else ""
+
+                return when (opcode.format) {
+                    Format.Format22c -> when {
+                        name.endsWith("-volatile") -> null
+                        name.startsWith("iget") || name.startsWith("iput") -> when {
+                            position == 1 -> Use("-object", false)
+                            name.endsWith("-wide") -> Use("-wide", name.startsWith("iget"))
+                            name.endsWith("-object") -> Use("-object", name.startsWith("iget"))
+                            else -> Use("", name.startsWith("iget"))
+                        }
+                        opcode == Opcode.INSTANCE_OF -> if (position == 0) Use("", true) else Use("-object", false)
+                        opcode == Opcode.NEW_ARRAY -> if (position == 0) Use("-object", true) else Use("", false)
+                        else -> null
+                    }
+
+                    Format.Format12x -> when {
+                        opcode == Opcode.ARRAY_LENGTH -> if (position == 0) Use("", true) else Use("-object", false)
+                        "-to-" in name -> if (position == 0) {
+                            Use(type(name.substringAfter("-to-")), true)
+                        } else {
+                            Use(type(name.substringBefore("-to-")), false)
+                        }
+                        name.startsWith("neg-") || name.startsWith("not-") -> Use(type(name.substringAfter('-')), position == 0)
+                        else -> null
+                    }
+
+                    // if-eq and if-ne compare numbers or objects, so the move opcode is not known.
+                    Format.Format22t -> if (opcode == Opcode.IF_EQ || opcode == Opcode.IF_NE) null else Use("", false)
+
+                    Format.Format22s -> Use("", position == 0)
+
+                    else -> null
+                }
+            }
+        }
+    }
+
+    /**
      * Temporary registers that must be consecutive registers, in order.
      *
      * @param names The names of the registers, or null for registers that only copy
      *              the arguments of a method call.
+     * @param prefersLowRegisters If a register is used in a 4-bit register field or a register list,
+     *                            which needs a larger format or a range call for registers above v15.
      */
-    private class Block(val names: List<String?>, val maxRegister: Int) {
+    private class Block(val names: List<String?>, val maxRegister: Int, val prefersLowRegisters: Boolean = false) {
         val size get() = names.size
     }
 
@@ -466,11 +687,17 @@ internal object TemporaryRegisters {
      */
     private class Plan(val addedRegisters: Int, val blocks: List<Block>, val starts: IntArray)
 
+    /**
+     * @param canAddRegisters If registers can be added to the method when not enough registers are free.
+     * @param copyDescriptions What each temporary register that copies a v or p register is for, by its name.
+     */
     private class Allocation(
         private val method: MutableMethod,
         private val index: Int,
         private val snippet: Snippet,
-        private val externalLabelIndices: List<Int>
+        private val externalLabelIndices: List<Int>,
+        private val canAddRegisters: Boolean,
+        private val copyDescriptions: Map<String, String>
     ) {
         private val registerCount = method.implementation!!.registerCount
         private val firstParameterRegister = registerCount - method.numberOfParameterRegisters
@@ -478,7 +705,7 @@ internal object TemporaryRegisters {
         /**
          * The register of a v or p register, before any registers are added.
          */
-        private fun Operand.register() = if (prefix == 'p') firstParameterRegister + number else number
+        private fun Operand.register() = methodRegister(firstParameterRegister)
 
         /**
          * The register of a v or p register after [added] registers are added before the parameter registers.
@@ -510,6 +737,7 @@ internal object TemporaryRegisters {
             // A temporary register and the register after it that must be the next register.
             val next = mutableMapOf<Int, Int>()
             val maxRegister = mutableMapOf<Int, Int>()
+            val prefersLowRegisters = mutableSetOf<Int>()
 
             fun use(number: Int, max: Int) {
                 maxRegister[number] = minOf(maxRegister[number] ?: 65535, max)
@@ -524,10 +752,14 @@ internal object TemporaryRegisters {
                 statement.registers.filter { it.isTemporary }.forEach { operand ->
                     use(operand.number, operand.maxRegister)
                     if (operand.wide) link(operand.number, operand.number + 1)
+                    if (operand.bits < 8) prefersLowRegisters += operand.number
                 }
 
                 statement.list?.let { list ->
-                    list.filter { it.isTemporary }.forEach { use(it.number, it.maxRegister) }
+                    list.filter { it.isTemporary }.forEach {
+                        use(it.number, it.maxRegister)
+                        prefersLowRegisters += it.number
+                    }
                     statement.wideListPositions.forEach { position ->
                         val low = list[position]
                         val high = list[position + 1]
@@ -562,7 +794,11 @@ internal object TemporaryRegisters {
             val linked = next.values.toSet()
             return maxRegister.keys.sorted().filter { it !in linked }.map { first ->
                 val numbers = generateSequence(first) { next[it] }.toList()
-                Block(numbers.map { "t$it" }, numbers.minOf { maxRegister[it]!! })
+                Block(
+                    numbers.map { "t$it" },
+                    numbers.minOf { maxRegister[it]!! },
+                    numbers.any { it in prefersLowRegisters }
+                )
             }
         }
 
@@ -570,6 +806,9 @@ internal object TemporaryRegisters {
          * Chooses registers for [blocks], adding as few registers to the method as possible.
          */
         private fun plan(blocks: List<Block>): Plan {
+            // Code that only needs larger formats or consecutive range calls needs no free registers.
+            if (blocks.isEmpty()) return Plan(0, blocks, IntArray(0))
+
             val excluded = mutableSetOf<Int>()
             snippet.statements.forEach { statement ->
                 statement.registers.filter { !it.isTemporary }.forEach { operand ->
@@ -596,6 +835,13 @@ internal object TemporaryRegisters {
 
             allocate(blocks, freeRegisters)?.let { starts -> return Plan(0, blocks, starts) }
 
+            if (!canAddRegisters) {
+                throw PatchException(
+                    "Not enough free registers ${describe(blocks)}. Registers are only added to the method " +
+                            "for code with temporary registers (t0, t1, ...)"
+                )
+            }
+
             var reason: String? = null
             val maxAdded = blocks.sumOf { it.size }
             for (added in 1..maxAdded) {
@@ -613,16 +859,28 @@ internal object TemporaryRegisters {
             }
 
             throw PatchException(
-                "Not enough free registers for the temporary registers " +
-                        blocks.flatMap { it.names.filterNotNull() }.joinToString() +
+                "Not enough free registers ${describe(blocks)}" +
                         (reason?.let { ". $it" } ?: ". The registers used in 4-bit register fields " +
                                 "must be below v16, so use instructions with larger register fields")
             )
         }
 
         /**
-         * Chooses the first registers of [candidates] for each block, in the order of the blocks.
-         * If that fails, blocks with a register limit are chosen first.
+         * @return What the registers of [blocks] are for.
+         */
+        private fun describe(blocks: List<Block>): String {
+            val names = blocks.flatMap { it.names }
+            val temporary = names.filterNotNull().filter { it !in copyDescriptions }
+            val parts = listOfNotNull(
+                temporary.takeIf { it.isNotEmpty() }?.let { "for the temporary registers ${it.joinToString()}" }
+            ) + names.mapNotNull { copyDescriptions[it] }.distinct() +
+                    listOfNotNull("to copy the arguments of a method call to consecutive registers".takeIf { null in names })
+            return parts.joinToString(", ")
+        }
+
+        /**
+         * Chooses the first registers of [candidates] for each block, in the order of the blocks, but with
+         * the blocks that prefer low registers first. If that fails, blocks with a register limit are chosen first.
          *
          * @return The first register of each block, or null if not all blocks fit.
          */
@@ -644,7 +902,7 @@ internal object TemporaryRegisters {
                 return starts
             }
 
-            return allocate(blocks.indices.toList())
+            return allocate(blocks.indices.sortedBy { !blocks[it].prefersLowRegisters })
                 ?: allocate(blocks.indices.sortedBy { blocks[it].maxRegister })
         }
 

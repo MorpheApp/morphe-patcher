@@ -33,6 +33,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 class TemporaryRegistersTest {
 
@@ -720,5 +721,320 @@ class TemporaryRegistersTest {
 
         assertFailsWith<IllegalStateException> { method.addInstruction(0, "const/4 t0, 0x1") }
         assertFailsWith<IllegalStateException> { method.replaceInstruction(0, "const/4 t0, 0x1") }
+    }
+
+    /**
+     * A static method with two object parameters: p0 is v23 and p1 is v24. Every register is free.
+     */
+    private fun methodWithHighParameters(body: String = "return-void") =
+        method(25, body, "Ljava/lang/Object;Ljava/lang/Object;")
+
+    /**
+     * Every register is read after index 0, so no register is free.
+     */
+    private fun methodWithoutAnyFreeRegister() = method(
+        20,
+        """
+            invoke-static/range { v0 .. v19 }, LFoo;->read(IIIIIIIIIIIIIIIIIIII)V
+            return-void
+        """
+    )
+
+    @Test
+    fun `instructions with registers that do not fit fail to compile instead of being left out`() {
+        val method = methodWithHighParameters()
+
+        assertFailsWith<IllegalStateException> {
+            "invoke-static { v20 }, LFoo;->a(Ljava/lang/Object;)V".toInstructions(method)
+        }
+    }
+
+    @Test
+    fun `code without temporary registers changes to larger formats`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(
+            0,
+            """
+                const/4 v20, 0x1
+                move-object v3, v20
+                add-int/2addr v20, v3
+                invoke-static { v20 }, LFoo;->a(I)V
+                invoke-static { p0, p1 }, LFoo;->b(Ljava/lang/Object;Ljava/lang/Object;)V
+            """
+        )
+
+        assertEquals(
+            listOf(
+                Opcode.CONST_16,
+                Opcode.MOVE_OBJECT_16,
+                Opcode.ADD_INT,
+                Opcode.INVOKE_STATIC_RANGE,
+                Opcode.INVOKE_STATIC_RANGE,
+                Opcode.RETURN_VOID
+            ),
+            method.opcodes()
+        )
+        assertEquals(listOf(20, 20, 3), method.registersAt(2))
+        assertEquals(listOf(20), method.registersAt(3))
+        assertEquals(listOf(23, 24), method.registersAt(4))
+        assertEquals(25, method.implementation!!.registerCount)
+    }
+
+    @Test
+    fun `code that fits is compiled without changes`() {
+        val method = methodWithHighParameters()
+
+        assertNull(TemporaryRegisters.prepare(method, 0, "const/16 v20, 0x1", fitRegisters = true))
+    }
+
+    @Test
+    fun `method call arguments above v15 are copied to registers below v16`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(0, "invoke-static { v3, p1 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V")
+
+        assertEquals(listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.INVOKE_STATIC), method.opcodes().take(2))
+        val copy = method.registersAt(0).first()
+        assertTrue(copy < 16 && copy != 3, "copy: v$copy")
+        assertEquals(listOf(copy, 24), method.registersAt(0))
+        assertEquals(listOf(3, copy), method.registersAt(1))
+        assertEquals(25, method.implementation!!.registerCount)
+    }
+
+    @Test
+    fun `wide method call arguments are copied with wide moves`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(0, "invoke-static { v20, v21, v3 }, LFoo;->a(JLjava/lang/Object;)V")
+
+        assertEquals(listOf(Opcode.MOVE_WIDE_FROM16, Opcode.INVOKE_STATIC), method.opcodes().take(2))
+        val copy = method.registersAt(0).first()
+        assertEquals(listOf(copy, 20), method.registersAt(0))
+        assertEquals(listOf(copy, copy + 1, 3), method.registersAt(1))
+    }
+
+    @Test
+    fun `temporary register code copies only the method call arguments above v15`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(
+            0,
+            """
+                const/4 t0, 0x1
+                invoke-static { t0, p1 }, LFoo;->a(ILjava/lang/Object;)V
+            """
+        )
+
+        assertEquals(
+            listOf(Opcode.CONST_4, Opcode.MOVE_OBJECT_FROM16, Opcode.INVOKE_STATIC),
+            method.opcodes().take(3)
+        )
+        val temporary = method.registersAt(0).first()
+        val copy = method.registersAt(1).first()
+        assertEquals(listOf(temporary, copy), method.registersAt(2))
+    }
+
+    @Test
+    fun `copies of method call arguments get the free registers below v16 first`() {
+        // Only v15 is free below v16.
+        val method = methodWithHighParameters(
+            """
+                invoke-static/range { v0 .. v14 }, LFoo;->read(IIIIIIIIIIIIIII)V
+                return-void
+            """
+        )
+
+        method.addInstructions(
+            0,
+            """
+                invoke-static { p0, v1 }, LFoo;->a(Ljava/lang/Object;I)Z
+                move-result t0
+                if-eqz t0, :skip
+                return-void
+                :skip
+                nop
+            """
+        )
+
+        assertEquals(
+            listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.INVOKE_STATIC, Opcode.MOVE_RESULT),
+            method.opcodes().take(3)
+        )
+        assertEquals(listOf(15, 23), method.registersAt(0))
+        assertEquals(listOf(15, 1), method.registersAt(1))
+    }
+
+    @Test
+    fun `registers of instructions without a larger format are copied`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(0, "iget-object v20, p0, LFoo;->x:Ljava/lang/Object;")
+
+        assertEquals(
+            listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.IGET_OBJECT, Opcode.MOVE_OBJECT_16),
+            method.opcodes().take(3)
+        )
+        val objectCopy = method.registersAt(0).first()
+        val valueCopy = method.registersAt(1).first()
+        assertTrue(objectCopy < 16 && valueCopy < 16 && objectCopy != valueCopy)
+        assertEquals(listOf(objectCopy, 23), method.registersAt(0))
+        assertEquals(listOf(valueCopy, objectCopy), method.registersAt(1))
+        assertEquals(listOf(20, valueCopy), method.registersAt(2))
+    }
+
+    @Test
+    fun `a register an instruction reads and writes is copied to one register`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(0, "iget-object v20, v20, LFoo;->x:Ljava/lang/Object;")
+
+        assertEquals(
+            listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.IGET_OBJECT, Opcode.MOVE_OBJECT_16),
+            method.opcodes().take(3)
+        )
+        val copy = method.registersAt(0).first()
+        assertEquals(listOf(copy, 20), method.registersAt(0))
+        assertEquals(listOf(copy, copy), method.registersAt(1))
+        assertEquals(listOf(20, copy), method.registersAt(2))
+    }
+
+    @Test
+    fun `wide registers of instructions without a larger format are copied with wide moves`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(0, "long-to-int v20, v21")
+
+        assertEquals(
+            listOf(Opcode.MOVE_WIDE_FROM16, Opcode.LONG_TO_INT, Opcode.MOVE_16),
+            method.opcodes().take(3)
+        )
+        assertEquals(21, method.registersAt(0).last())
+        assertEquals(listOf(20), method.registersAt(2).take(1))
+    }
+
+    @Test
+    fun `a jump to a changed instruction runs its copies`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(
+            0,
+            """
+                :loop
+                iget-object v3, p0, LFoo;->x:Ljava/lang/Object;
+                if-eqz v3, :loop
+            """
+        )
+
+        assertEquals(
+            listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.IGET_OBJECT, Opcode.IF_EQZ),
+            method.opcodes().take(3)
+        )
+        assertEquals(0, (method.instructions[2] as BuilderOffsetInstruction).target.location.index)
+    }
+
+    @Test
+    fun `comparisons of numbers are copied`() {
+        val method = methodWithHighParameters()
+
+        method.addInstructions(0, "if-lt v3, v20, :skip\nconst/4 v3, 0x0\n:skip")
+
+        assertEquals(listOf(Opcode.MOVE_FROM16, Opcode.IF_LT), method.opcodes().take(2))
+        val copy = method.registersAt(0).first()
+        assertEquals(listOf(3, copy), method.registersAt(1))
+    }
+
+    @Test
+    fun `fails if the move opcode of a register is not known`() {
+        val method = methodWithHighParameters()
+
+        val exception = assertFailsWith<PatchException> {
+            method.addInstructions(0, "if-eq v3, p1, :skip\nconst/4 v3, 0x0\n:skip")
+        }
+        assertTrue("if-eq" in exception.message!!, exception.message)
+        assertEquals(listOf(Opcode.RETURN_VOID), method.opcodes())
+    }
+
+    @Test
+    fun `code without temporary registers does not add registers`() {
+        val method = methodWithoutAnyFreeRegister()
+
+        val exception = assertFailsWith<PatchException> {
+            method.addInstructions(0, "invoke-static { v3, v17 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V")
+        }
+        assertTrue("v17" in exception.message!!, exception.message)
+        assertEquals(20, method.implementation!!.registerCount)
+        assertEquals(2, method.instructions.size)
+
+        // The same code with a temporary register can add registers.
+        method.addInstructions(
+            0,
+            """
+                move-object/from16 t0, v17
+                invoke-static { v3, t0 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V
+            """
+        )
+        assertTrue(method.implementation!!.registerCount > 20)
+    }
+
+    @Test
+    fun `replacing instructions fits registers`() {
+        val method = methodWithHighParameters("nop\nreturn-void")
+
+        method.replaceInstructions(0, "invoke-static { v3, p1 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V")
+
+        assertEquals(
+            listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.INVOKE_STATIC, Opcode.RETURN_VOID),
+            method.opcodes()
+        )
+    }
+
+    @Test
+    fun `fitting works at a control flow label`() {
+        val method = method(
+            25,
+            """
+                if-eqz v3, :skip
+                const/4 v3, 0x0
+                :skip
+                return-void
+            """,
+            "Ljava/lang/Object;Ljava/lang/Object;"
+        )
+
+        method.addInstructionsAtControlFlowLabel(
+            2,
+            "invoke-static { v3, p1 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V"
+        )
+
+        assertEquals(
+            listOf(Opcode.IF_EQZ, Opcode.CONST_4, Opcode.MOVE_OBJECT_FROM16, Opcode.INVOKE_STATIC, Opcode.RETURN_VOID),
+            method.opcodes()
+        )
+        assertEquals(2, (method.instructions[0] as BuilderOffsetInstruction).target.location.index)
+    }
+
+    @Test
+    fun `single instruction functions change instructions to a larger format`() {
+        val method = methodWithHighParameters("nop\nreturn-void")
+
+        method.addInstruction(0, "const/4 v20, 0x1")
+        method.replaceInstruction(1, "invoke-static { v20 }, LFoo;->a(I)V")
+
+        assertEquals(
+            listOf(Opcode.CONST_16, Opcode.INVOKE_STATIC_RANGE, Opcode.RETURN_VOID),
+            method.opcodes()
+        )
+    }
+
+    @Test
+    fun `single instruction functions fail if a register must be copied`() {
+        val method = methodWithHighParameters()
+
+        val exception = assertFailsWith<PatchException> {
+            method.addInstruction(0, "iget-object v3, p0, LFoo;->x:Ljava/lang/Object;")
+        }
+        assertTrue("addInstructions" in exception.message!!, exception.message)
+        assertEquals(listOf(Opcode.RETURN_VOID), method.opcodes())
     }
 }

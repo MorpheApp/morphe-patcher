@@ -13,6 +13,7 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMuta
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patcher.util.smali.TemporaryRegisters
+import app.morphe.patcher.util.smali.UncompilableInstructionsException
 import app.morphe.patcher.util.smali.toInstruction
 import app.morphe.patcher.util.smali.toInstructions
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
@@ -104,20 +105,39 @@ object InstructionExtensions {
     /**
      * Add an instruction to a method at the given index.
      *
+     * If the registers of the instruction do not fit it, it is changed to a larger format if it has one,
+     * such as `const/4` to `const/16`. Registers that must be copied fail, since that adds instructions.
+     *
      * @param index The index to add the instruction at.
      * @param smaliInstructions The instruction to add.
      */
     fun MutableMethod.addInstruction(
         index: Int,
         smaliInstructions: String
-    ) = implementation!!.addInstruction(index, smaliInstructions.toInstruction(this))
+    ) = implementation!!.addInstruction(index, compileInstruction(index, smaliInstructions))
 
     /**
      * Add an instruction to a method.
      *
      * @param smaliInstructions The instruction to add.
      */
-    fun MutableMethod.addInstruction(smaliInstructions: String) = implementation!!.addInstruction(smaliInstructions.toInstruction(this))
+    fun MutableMethod.addInstruction(smaliInstructions: String) =
+        implementation!!.addInstruction(compileInstruction(implementation!!.instructions.size, smaliInstructions))
+
+    /**
+     * Compiles one smali instruction to add at [index]. If its registers do not fit it,
+     * it is changed to a larger format, such as `const/4` to `const/16`, or to a range call.
+     * Registers it can only use if they are copied to other registers fail, since that adds instructions.
+     */
+    private fun MutableMethod.compileInstruction(index: Int, smaliInstruction: String): BuilderInstruction =
+        try {
+            smaliInstruction.toInstruction(this)
+        } catch (e: UncompilableInstructionsException) {
+            val prepared = TemporaryRegisters.prepare(
+                this, index, smaliInstruction, fitRegisters = true, canAddInstructions = false
+            ) ?: throw e
+            prepared.compile(prepared.smali).first()
+        }
 
     /**
      * Add instructions to a method at the given index.
@@ -150,6 +170,11 @@ object InstructionExtensions {
      * registers up, so register numbers of parameter registers read before this call must be
      * read again. See the patcher documentation for details.
      *
+     * Registers that do not fit their instructions, such as `p1` above v15 in `invoke-static { v0, p1 }`,
+     * are fit by changing the instructions: to a larger format such as `const/16` or a range call, or by
+     * copying the registers to free registers below v16. This adds instructions, but never registers
+     * unless the instructions use temporary registers.
+     *
      * @param index The index to add the instructions at.
      * @param smaliInstructions The instructions to add.
      * @param externalLabels Labels for instructions of the method that [smaliInstructions] jumps to.
@@ -162,18 +187,26 @@ object InstructionExtensions {
         // Resolve the external label indices before any instructions are added.
         val externalLabelIndices = externalLabels.map { externalLabelIndex(it) }
 
-        val prepared = TemporaryRegisters.prepare(this, index, smaliInstructions, externalLabelIndices)
+        var prepared = TemporaryRegisters.prepare(this, index, smaliInstructions, externalLabelIndices)
 
         // Add the end instruction and a dummy instruction for each external label.
-        val nopSmali =
-            StringBuilder(prepared?.smali ?: smaliInstructions).append(END_INSTRUCTION_SMALI).also { builder ->
+        fun nopSmali(smali: String) =
+            StringBuilder(smali).append(END_INSTRUCTION_SMALI).also { builder ->
                 externalLabels.forEach { label ->
                     builder.append("\n:${label.name}\nnop")
                 }
             }.toString()
 
         // Compile the instructions with the dummy labels
-        val compiledInstructions = prepared?.compile(nopSmali) ?: nopSmali.toInstructions(this)
+        val compiledInstructions = prepared?.let { it.compile(nopSmali(it.smali)) } ?: try {
+            nopSmali(smaliInstructions).toInstructions(this)
+        } catch (e: UncompilableInstructionsException) {
+            // Registers that do not fit their instructions are changed the same as in code with temporary registers.
+            prepared = TemporaryRegisters.prepare(
+                this, index, smaliInstructions, externalLabelIndices, fitRegisters = true
+            ) ?: throw e
+            prepared.compile(nopSmali(prepared.smali))
+        }
 
         // Nothing can fail after this, so a failure leaves the method unchanged.
         prepared?.addRegisters(this)
@@ -380,7 +413,7 @@ object InstructionExtensions {
     fun MutableMethod.replaceInstruction(
         index: Int,
         smaliInstruction: String
-    ) = implementation!!.replaceInstruction(index, smaliInstruction.toInstruction(this))
+    ) = implementation!!.replaceInstruction(index, compileInstruction(index, smaliInstruction))
 
     /**
      * Replace instructions at the given index.
@@ -399,7 +432,8 @@ object InstructionExtensions {
      * As many instructions are replaced as [smaliInstructions] has. The instructions can declare
      * their own labels and jump to them, and can use temporary registers (t0, t1, t2, ...)
      * the same as [addInstructions]. Registers that only the replaced instructions read are free.
-     * Instructions the patcher adds for temporary registers, such as moves to call a method with
+     * Registers that do not fit their instructions are fit the same as with [addInstructions].
+     * Instructions the patcher adds for registers, such as moves to call a method with
      * a range call, do not replace more instructions, so the instructions after them move by as many.
      *
      * @param index The index to replace the instructions at.
@@ -410,23 +444,46 @@ object InstructionExtensions {
         smaliInstructions: String
     ) {
         if (TemporaryRegisters.contains(smaliInstructions)) {
-            val count = TemporaryRegisters.instructionCount(smaliInstructions)
-
-            // Choose the registers on a copy without the replaced instructions, so the registers
-            // only they read are free, and this method is not changed if anything fails.
-            val withoutReplaced = toMutable().apply { removeInstructions(index, count) }
-            val prepared = TemporaryRegisters.prepare(withoutReplaced, index, smaliInstructions)!!
-            val compiledInstructions = prepared.compile(prepared.smali + END_INSTRUCTION_SMALI)
-
-            removeInstructions(index, count)
-            prepared.addRegisters(this)
-            addCompiledInstructions(index, compiledInstructions, emptyList())
+            replacePreparedInstructions(index, smaliInstructions, fitRegisters = false)
             return
         }
 
-        val compiledInstructions = (smaliInstructions + END_INSTRUCTION_SMALI).toInstructions(this)
+        val compiledInstructions = try {
+            (smaliInstructions + END_INSTRUCTION_SMALI).toInstructions(this)
+        } catch (e: UncompilableInstructionsException) {
+            // Registers that do not fit their instructions are changed the same as in code with temporary registers.
+            if (replacePreparedInstructions(index, smaliInstructions, fitRegisters = true)) return
+            throw e
+        }
         removeInstructions(index, compiledInstructions.size - 1)
         addCompiledInstructions(index, compiledInstructions, emptyList())
+    }
+
+    /**
+     * Replaces instructions with [smaliInstructions] after choosing its temporary registers,
+     * or, with [fitRegisters], changing it so its registers fit their instructions.
+     *
+     * @return False if [TemporaryRegisters.prepare] had nothing to change, and the method was not changed.
+     */
+    private fun MutableMethod.replacePreparedInstructions(
+        index: Int,
+        smaliInstructions: String,
+        fitRegisters: Boolean
+    ): Boolean {
+        val count = TemporaryRegisters.instructionCount(smaliInstructions)
+
+        // Choose the registers on a copy without the replaced instructions, so the registers
+        // only they read are free, and this method is not changed if anything fails.
+        val withoutReplaced = toMutable().apply { removeInstructions(index, count) }
+        val prepared = TemporaryRegisters.prepare(
+            withoutReplaced, index, smaliInstructions, fitRegisters = fitRegisters
+        ) ?: return false
+        val compiledInstructions = prepared.compile(prepared.smali + END_INSTRUCTION_SMALI)
+
+        removeInstructions(index, count)
+        prepared.addRegisters(this)
+        addCompiledInstructions(index, compiledInstructions, emptyList())
+        return true
     }
 
     /**
