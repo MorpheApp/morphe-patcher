@@ -333,8 +333,8 @@ code are updated for this, but a parameter register number read before the call 
 `p0Register`) must be read again. A `PatchException` is thrown if an existing instruction cannot use a
 moved parameter register, such as an `iget` of `p0` when `p0` moves above `v15`.
 
-The added code may change to fit the chosen registers, such as `const/4` to `const/16` or a method call
-to a range call, so do not rely on its number of instructions.
+The added code may change to fit the chosen registers, such as `const/4` to `const/16`, a method call
+to a range call, or a register copied before an instruction, so do not rely on its number of instructions.
 
 `replaceInstructions(String)` replaces as many instructions as the smali code has, and the registers that
 only those instructions read are free. Instructions added to fit the chosen registers do not replace more
@@ -346,7 +346,9 @@ instructions.
 
 Many instructions can only use registers `v0` to `v15`, and a method call can only list registers below
 `v16`. Smali code added with `addInstructions()` and `replaceInstructions()` can still use any register in
-any instruction, with or without temporary registers. The code is changed so its registers fit:
+any instruction, with or without temporary registers. Instructions with 8-bit register fields, such as
+`move-result`, `return`, `const-string`, `sget` and `aget`, accept registers up to `v255` and are not
+changed. Other instructions are changed so their registers fit:
 
 - An instruction with a larger format is changed to it, such as `const/4` to `const/16`, `move` to `move/16`
   and `add-int/2addr` to `add-int`.
@@ -366,21 +368,26 @@ method.addInstructions(
     """
 )
 
-// Is added as, with v2 and v3 free and v$register below v16.
+// Is added as, with v2 free and v$register below v16.
 //   move-object/from16 v2, p0
 //   iget-object v$register, v2, $field
-//   move-object/from16 v3, p1
-//   invoke-static { v$register, v3 }, $extensionMethod
+//   move-object/from16 v2, p1
+//   invoke-static { v$register, v2 }, $extensionMethod
 ```
 
-The copies use free registers, chosen the same way as temporary registers, so code that does not fit its
-instructions needs free registers below `v16`. Code without temporary registers never adds registers
-to the method, so the register numbers of the parameters stay the same, and a `PatchException` is thrown
-if not enough registers are free. Code with temporary registers can add registers.
+The copies use free registers, chosen the same way as temporary registers. A copy is only used around its
+instruction, so the copies of different instructions share registers. Code without temporary registers never
+adds registers to the method, so the register numbers of the parameters stay the same, and a `PatchException`
+is thrown if not enough registers are free. Code with temporary registers can add registers.
 
-The move opcode of a copy comes from the instruction, such as `move-object` for the object of an `iget`.
-`if-eq` and `if-ne` compare numbers or objects, so their registers must be copied by the patch,
-such as with `move-object/from16 t0, p1`.
+Registers are copied for `iget`, `iput`, `instance-of`, `new-array`, `array-length`, type conversions such as
+`int-to-long`, `neg-` and `not-` instructions, `if-lt`, `if-ge`, `if-gt`, `if-le` and `/lit16` math. The move
+opcode of a copy comes from the instruction, such as `move-object` for the object of an `iget`.
+The registers of these instructions must be copied by the patch, such as with `move-object/from16 t0, p1`:
+
+- `if-eq` and `if-ne`, which compare numbers or objects, so the move opcode is not known.
+- `iget-volatile` and `iput-volatile`.
+- `invoke-custom` and `invoke-polymorphic`, which cannot be changed to a range call.
 
 `addInstruction(String)` and `replaceInstruction(String)` change an instruction to a larger format or
 a range call, but fail if a register must be copied, since that adds instructions.
