@@ -5,6 +5,7 @@
 
 package app.morphe.patcher.util.smali
 
+import app.morphe.patcher.extensions.InstructionExtensions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -1036,5 +1037,20 @@ class TemporaryRegistersTest {
         }
         assertTrue("addInstructions" in exception.message!!, exception.message)
         assertEquals(listOf(Opcode.RETURN_VOID), method.opcodes())
+    }
+
+    @Test
+    fun `the hidden append only addInstructions fits registers`() {
+        val method = methodWithHighParameters()
+
+        // Hidden from Kotlin source, but still called by patches compiled against older patcher versions.
+        InstructionExtensions::class.java
+            .getMethod("addInstructions", MutableMethod::class.java, String::class.java)
+            .invoke(InstructionExtensions, method, "iget-object v3, p0, LFoo;->x:Ljava/lang/Object;")
+
+        assertEquals(
+            listOf(Opcode.RETURN_VOID, Opcode.MOVE_OBJECT_FROM16, Opcode.IGET_OBJECT),
+            method.opcodes()
+        )
     }
 }

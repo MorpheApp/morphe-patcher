@@ -316,7 +316,8 @@ object InstructionExtensions {
      * @param smaliInstructions The instructions to add.
      */
     @Deprecated("Use addInstructions(int, String)", level = DeprecationLevel.HIDDEN)
-    fun MutableMethod.addInstructions(smaliInstructions: String) = implementation!!.addInstructions(smaliInstructions.toInstructions(this))
+    fun MutableMethod.addInstructions(smaliInstructions: String) =
+        addInstructions(implementation!!.instructions.size, smaliInstructions, *emptyArray<ExternalLabel>())
 
     /**
      * Add instructions to a method at the given index.
