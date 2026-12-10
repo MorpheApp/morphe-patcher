@@ -338,7 +338,7 @@ internal object TemporaryRegisters {
                             instructionCount++
                             val opcode = opcodes.getOpcodeByName(item.getChild(0).text) ?: return@forEach
 
-                            statements += parseStatement(item as CommonTree, opcode, code, temporaryStarts)
+                            statements += parseStatement(item, opcode, code, temporaryStarts)
                             lastInstructionContinues = opcode.canContinue()
                         }
 
