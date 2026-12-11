@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.w3c.dom.Element
 import java.io.File
 import java.util.concurrent.Executors
@@ -43,9 +45,10 @@ internal class ResourceXmlTest {
     @AfterEach
     fun tearDown() = coders.forEach(ArsclibResourceCoder::close)
 
-    private fun coder(name: String = "working", input: File = apk) =
+    /** @param onRequest Whether resources are decoded on request, or all of them up front. */
+    private fun coder(name: String = "working", input: File = apk, onRequest: Boolean = true) =
         ArsclibResourceCoder(tempDir.resolve(name).apply { mkdirs() }, input).also(coders::add).apply {
-            decodeResources(true)
+            decodeResources(onRequest)
         }
 
     private val ArsclibResourceCoder.packageDirectory get() = packageDirectories.getValue("com.test.app")
@@ -150,6 +153,7 @@ internal class ResourceXmlTest {
             "res/values/colors.xml",
             "res/values/styles.xml",
             "res/values/arrays.xml",
+            "res/values/plurals.xml",
             "res/values/attrs.xml"
         ).forEach { path ->
             // Two resources share a file, which either of them can be decoded for, depending on the order
@@ -162,6 +166,55 @@ internal class ResourceXmlTest {
             assertTrue(textCoder.getFile(path).isFile)
             val fromText = textCoder.xml(path).use { it.describe() }
             assertEquals(fromText, fromTable, path)
+        }
+    }
+
+    @ParameterizedTest(name = "on request: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `strings of arrays and plurals are escaped as strings of strings files are`(onRequest: Boolean) {
+        val coder = coder(onRequest = onRequest)
+        coder.xml("res/values/arrays.xml").use { arrays ->
+            val quotes = arrays.resourceOrNull("quotes")!!
+            assertEquals(listOf("It\\'s \\\"q\\\"", "plain"), quotes.children.map { it.text })
+            quotes.appendChild("item") { text = "Don\\'t" }
+        }
+        coder.xml("res/values/plurals.xml").use { plurals ->
+            val one = plurals.resourceOrNull("count")!!.children.first()
+            assertEquals("It\\'s one", one.text)
+            one.text = "It\\'s just one"
+        }
+
+        // Read escaped again, so the table holds them unescaped: an escape left in would be escaped twice.
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/arrays.xml").use { arrays ->
+            assertEquals(
+                listOf("It\\'s \\\"q\\\"", "plain", "Don\\'t"),
+                arrays.resourceOrNull("quotes")!!.children.map { it.text }
+            )
+        }
+        output.xml("res/values/plurals.xml").use { plurals ->
+            assertEquals(
+                listOf("It\\'s just one", "It\\'s many"),
+                plurals.resourceOrNull("count")!!.children.map { it.text }
+            )
+        }
+    }
+
+    @ParameterizedTest(name = "on request: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `strings a patch writes to a decoded arrays file are unescaped`(onRequest: Boolean) {
+        val coder = coder(onRequest = onRequest)
+        val file = coder.getFile("res/values/arrays.xml")
+        val decoded = file.readText()
+        assertTrue("It\\'s \\\"q\\\"" in decoded, decoded)
+        file.writeText(decoded.replace("<item>plain</item>", "<item>Don\\'t</item>"))
+
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/arrays.xml").use { arrays ->
+            assertEquals(
+                listOf("It\\'s \\\"q\\\"", "Don\\'t"),
+                arrays.resourceOrNull("quotes")!!.children.map { it.text }
+            )
         }
     }
 

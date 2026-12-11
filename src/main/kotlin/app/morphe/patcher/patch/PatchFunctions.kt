@@ -123,6 +123,36 @@ fun retainOriginalV2Signature() {
 //
 
 /**
+ * Removes classes from the APK being patched. A class is removed from the DEX file that defines it,
+ * along with its entries in the baseline profile.
+ *
+ * References to the classes are not changed: the patch must make sure no remaining code uses them.
+ * A class, mutable class or fingerprint match found before the class was removed must not be used.
+ *
+ * @param classTypes The types of the classes, such as `Lcom/example/Foo;`. Types of classes
+ *                   that do not exist are ignored.
+ * @return The number of classes removed.
+ */
+fun removeClasses(vararg classTypes: String): Int = currentBytecode.removeClasses(classTypes.asList())
+
+/**
+ * Removes classes from the APK being patched. See [removeClasses].
+ *
+ * @param classTypes The types of the classes, such as `Lcom/example/Foo;`. Types of classes
+ *                   that do not exist are ignored.
+ * @return The number of classes removed.
+ */
+fun removeClasses(classTypes: Collection<String>): Int = currentBytecode.removeClasses(classTypes)
+
+/**
+ * Removes every class that matches [predicate] from the APK being patched. See [removeClasses].
+ *
+ * @param predicate Tested with every class before any is removed.
+ * @return The number of classes removed.
+ */
+fun removeClasses(predicate: (ClassDef) -> Boolean): Int = currentBytecode.removeClasses(predicate)
+
+/**
  * Find a class by its type.
  *
  * @param classType The full classname.

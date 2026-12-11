@@ -72,7 +72,7 @@ public class app/morphe/patcher/Fingerprint {
 	public final synthetic fun getClassDefOrNull (Lapp/morphe/patcher/patch/BytecodePatchContext;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;
 	public final fun getClassFingerprint ()Lapp/morphe/patcher/Fingerprint;
 	public final fun getCustom ()Lkotlin/jvm/functions/Function2;
-	public final fun getDefiningClass ()Ljava/lang/String;
+	public final synthetic fun getDefiningClass ()Ljava/lang/String;
 	public final fun getFilters ()Ljava/util/List;
 	public final fun getInstructionMatches ()Ljava/util/List;
 	public final synthetic fun getInstructionMatches (Lapp/morphe/patcher/patch/BytecodePatchContext;)Ljava/util/List;
@@ -82,7 +82,7 @@ public class app/morphe/patcher/Fingerprint {
 	public final synthetic fun getMethod (Lapp/morphe/patcher/patch/BytecodePatchContext;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
 	public final fun getMethodOrNull ()Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
 	public final synthetic fun getMethodOrNull (Lapp/morphe/patcher/patch/BytecodePatchContext;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
-	public final fun getName ()Ljava/lang/String;
+	public final synthetic fun getName ()Ljava/lang/String;
 	public final fun getOriginalClassDef ()Lcom/android/tools/smali/dexlib2/iface/ClassDef;
 	public final synthetic fun getOriginalClassDef (Lapp/morphe/patcher/patch/BytecodePatchContext;)Lcom/android/tools/smali/dexlib2/iface/ClassDef;
 	public final fun getOriginalClassDefOrNull ()Lcom/android/tools/smali/dexlib2/iface/ClassDef;
@@ -91,8 +91,8 @@ public class app/morphe/patcher/Fingerprint {
 	public final synthetic fun getOriginalMethod (Lapp/morphe/patcher/patch/BytecodePatchContext;)Lcom/android/tools/smali/dexlib2/iface/Method;
 	public final fun getOriginalMethodOrNull ()Lcom/android/tools/smali/dexlib2/iface/Method;
 	public final synthetic fun getOriginalMethodOrNull (Lapp/morphe/patcher/patch/BytecodePatchContext;)Lcom/android/tools/smali/dexlib2/iface/Method;
-	public final fun getParameters ()Ljava/util/List;
-	public final fun getReturnType ()Ljava/lang/String;
+	public final synthetic fun getParameters ()Ljava/util/List;
+	public final synthetic fun getReturnType ()Ljava/lang/String;
 	public final fun getStringFilters ()Ljava/util/List;
 	public final fun getStringMatches ()Ljava/util/List;
 	public final synthetic fun getStringMatches (Lapp/morphe/patcher/patch/BytecodePatchContext;)Ljava/util/List;
@@ -115,6 +115,9 @@ public class app/morphe/patcher/Fingerprint {
 	public final fun matchAll (Lcom/android/tools/smali/dexlib2/iface/ClassDef;)Ljava/util/List;
 	public final fun matchAll (Lcom/android/tools/smali/dexlib2/iface/ClassDef;Lkotlin/ranges/IntRange;)Ljava/util/List;
 	public final fun matchAll (Lkotlin/ranges/IntRange;)Ljava/util/List;
+	public final fun matchAllClasses ()Ljava/util/List;
+	public final fun matchAllClasses (Lkotlin/ranges/IntRange;)Ljava/util/List;
+	public final fun matchAllClassesOrNull ()Ljava/util/List;
 	public final fun matchAllOrNull ()Ljava/util/List;
 	public final synthetic fun matchAllOrNull (Lapp/morphe/patcher/patch/BytecodePatchContext;)Ljava/util/List;
 	public final synthetic fun matchAllOrNull (Lapp/morphe/patcher/patch/BytecodePatchContext;Lcom/android/tools/smali/dexlib2/iface/ClassDef;)Ljava/util/List;
@@ -1337,6 +1340,9 @@ public final class app/morphe/patcher/patch/PatchFunctionsKt {
 	public static final fun mutableClassDefByOrNull (Ljava/lang/String;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;
 	public static final fun mutableClassDefByOrNull (Lkotlin/jvm/functions/Function1;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;
 	public static final fun readXml (Ljava/io/InputStream;)Lapp/morphe/patcher/xml/ResourceXml;
+	public static final fun removeClasses (Ljava/util/Collection;)I
+	public static final fun removeClasses (Lkotlin/jvm/functions/Function1;)I
+	public static final fun removeClasses ([Ljava/lang/String;)I
 	public static final fun replaceStrings (Ljava/lang/Iterable;)I
 	public static final fun replaceStrings (Ljava/lang/Iterable;Lkotlin/jvm/functions/Function3;)I
 	public static final fun replaceStrings ([Lapp/morphe/patcher/StringFilter;Lkotlin/jvm/functions/Function3;)I
@@ -1906,9 +1912,9 @@ public final class app/morphe/patcher/util/proxy/mutableTypes/MutableMethodParam
 	public fun getAnnotations ()Ljava/util/Set;
 	public fun getLength ()I
 	public fun getName ()Ljava/lang/String;
-	public fun getSignature ()Ljava/lang/String;
 	public fun getType ()Ljava/lang/String;
 	public final fun length ()I
+	public final fun setName (Ljava/lang/String;)V
 }
 
 public final class app/morphe/patcher/util/proxy/mutableTypes/MutableMethodParameter$Companion {

@@ -19,6 +19,8 @@ import app.morphe.patcher.apk.overlapDexCompression
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.patch.Patch
 import app.morphe.patcher.patch.PatchBundleInfo
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.ResourcePatchContext
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.patch
@@ -27,6 +29,7 @@ import app.morphe.patcher.patch.resourcePatch
 import app.morphe.patcher.patch.retainOriginalV1Signature
 import app.morphe.patcher.patch.retainOriginalV2Signature
 import app.morphe.patcher.resource.CpuArchitecture
+import app.morphe.patcher.resource.coder.ArsclibResourceCoder
 import app.morphe.patcher.resource.coder.FULL_RESOURCE_ENCODE_PROPERTY
 import app.morphe.patcher.resource.coder.ResourceTestApk
 import com.android.apksig.KeyConfig
@@ -36,7 +39,12 @@ import com.reandroid.arsc.chunk.TableBlock
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
 import com.android.tools.smali.dexlib2.writer.io.FileDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import kotlinx.coroutines.flow.toList
@@ -44,6 +52,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -368,6 +377,28 @@ internal class WriteApkTest {
     }
 
     @Test
+    fun `a parameter a patch renames keeps its name in a method whose instructions it left alone`() {
+        val input = inputApk { add("classes.dex", dexWithParameterNamed("count")) }
+        assertEquals("count", parameterNameIn(read(input, "classes.dex")), "precondition: the input names it")
+        val patches = {
+            setOf(
+                bytecodePatch("Rename a parameter") {
+                    execute {
+                        // Only the parameter changes, so the code item of the method is copied as it is,
+                        // while the name is in its debug information.
+                        mutableClassDefBy("La;").methods.single().parameters.single().setName("renamed")
+                    }
+                }
+            )
+        }
+
+        val (applied, written) = patchBothWays(input, Config(), patches)
+
+        assertEquals("renamed", parameterNameIn(read(applied, "classes.dex")))
+        assertEquals("renamed", parameterNameIn(read(written, "classes.dex")))
+    }
+
+    @Test
     fun `a dex file the input stores is compressed as applyTo compresses it`() {
         val input = inputApk {
             addStored("classes.dex", dexOf("La;", "Lb;"))
@@ -427,6 +458,127 @@ internal class WriteApkTest {
         assertEquals(setOf("lib/arm64-v8a/libfoo.so"), entries.keys.filter { it.startsWith("lib/") }.toSet())
         assertCopiedAsTheyAre(input, written, "resources.arsc", "AndroidManifest.xml", "classes.dex")
         assertSigns(written)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["on request", "up front", "full rebuild", "raw"])
+    fun `a native library a patch adds is stored when the app maps its libraries from the APK`(decoding: String) {
+        val input = inputApk(extractNativeLibs = false) {
+            addStored("lib/arm64-v8a/libfoo.so", ByteArray(5000) { it.toByte() })
+        }
+
+        val (applied, written) = withFullRebuild(decoding == "full rebuild") {
+            patchBothWays(input, Config(), addingNativeLibrary(decoding))
+        }
+
+        val entries = assertSameApk(applied, written)
+        // Compressible, so only the rule for native libraries stores it.
+        assertEquals(ZipEntry.STORED, entries.getValue(ADDED_LIBRARY).method)
+        assertEquals(ZipEntry.STORED, entries.getValue("lib/arm64-v8a/libfoo.so").method)
+        assertContentEquals(ADDED_LIBRARY_CONTENTS, read(written, ADDED_LIBRARY))
+        assertSigns(written)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["on request", "raw"])
+    fun `a native library a patch adds is compressed when the app extracts its libraries`(decoding: String) {
+        val input = inputApk(extractNativeLibs = true) {
+            addStored("lib/arm64-v8a/libfoo.so", ByteArray(5000) { it.toByte() })
+        }
+
+        val (applied, written) = patchBothWays(input, Config(), addingNativeLibrary(decoding))
+
+        val entries = assertSameApk(applied, written)
+        assertEquals(ZipEntry.DEFLATED, entries.getValue(ADDED_LIBRARY).method)
+    }
+
+    @Test
+    fun `a native library a patch adds is stored when a patch stops the app from extracting its libraries`() {
+        val input = inputApk(extractNativeLibs = true) {
+            add("lib/arm64-v8a/libfoo.so", "existing library ".repeat(300))
+        }
+        val patches = {
+            setOf(
+                resourcePatch("Map libraries from the APK") {
+                    execute {
+                        document("AndroidManifest.xml").use { document ->
+                            val application = document.getElementsByTagName("application").item(0) as Element
+                            application.setAttribute("android:extractNativeLibs", "false")
+                        }
+                        addNativeLibrary()
+                    }
+                }.builtFor(ON_REQUEST)
+            )
+        }
+
+        val (applied, written) = patchBothWays(input, Config(), patches)
+
+        val entries = assertSameApk(applied, written)
+        assertEquals(ZipEntry.STORED, entries.getValue(ADDED_LIBRARY).method)
+        assertEquals(ZipEntry.STORED, entries.getValue("lib/arm64-v8a/libfoo.so").method)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["on request", "up front"])
+    fun `a raw resource patch that changes the manifest fails instead of losing the change`(decoding: String) {
+        val input = inputApk { add("assets/data.txt", "data") }
+        val patches = {
+            val patch = rawResourcePatch("Change the manifest") {
+                execute { get("AndroidManifest.xml").writeText("<manifest package=\"com.test.app\"/>") }
+            }
+            setOf(if (decoding == "up front") patch.builtFor("1.15.1") else patch.builtFor(ON_REQUEST))
+        }
+
+        val failure = assertFailsWith<PatchException> { patcher(input, "a", Config(), patches()).use { it.get() } }
+        assertTrue("A raw resource patch changed AndroidManifest.xml" in failure.message!!, failure.message)
+
+        val written = tempDir.resolve("written.apk")
+        assertFailsWith<PatchException> { patcher(input, "b", Config(), patches()).use { it.writeApk(written) } }
+        assertFalse(written.exists())
+    }
+
+    @Test
+    fun `a file a patch writes beside the res directory reaches the root of the APK with a warning`() {
+        val input = inputApk { add("assets/data.txt", "data") }
+        val patches = {
+            setOf(
+                resourcePatch("Write beside res") {
+                    execute { get("res", false).resolveSibling("beside-res.txt").writeText("beside ".repeat(20)) }
+                }.builtFor(ON_REQUEST)
+            )
+        }
+
+        lateinit var apks: Pair<File, File>
+        val messages = messagesLoggedBy(ArsclibResourceCoder::class.java.name) {
+            apks = patchBothWays(input, Config(), patches)
+        }
+
+        val entries = assertSameApk(apks.first, apks.second)
+        assertTrue("beside-res.txt" in entries)
+        assertContentEquals("beside ".repeat(20).toByteArray(), read(apks.second, "beside-res.txt"))
+        assertTrue(messages.any { "resourceFile(\"beside-res.txt\")" in it }, messages.toString())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["on request", "up front"])
+    fun `no file is said to be written beside the res directory when no patch writes one`(decoding: String) {
+        val input = inputApk { add("assets/data.txt", "data") }
+        val patches = {
+            // Writes a resource and a root file, the files a patch usually writes, but nothing beside res.
+            val patch = resourcePatch("Write resources") {
+                execute {
+                    get("res/values/strings.xml").apply { writeText(readText()) }
+                    get("assets/data.txt").writeText("changed")
+                }
+            }
+            setOf(if (decoding == "up front") patch.builtFor("1.15.1") else patch.builtFor(ON_REQUEST))
+        }
+
+        val messages = messagesLoggedBy(ArsclibResourceCoder::class.java.name) {
+            patchBothWays(input, Config(), patches)
+        }
+
+        assertTrue(messages.none { "was written beside the resources" in it }, messages.toString())
     }
 
     @ParameterizedTest
@@ -634,6 +786,23 @@ internal class WriteApkTest {
         return applied to written
     }
 
+    /** Patches that add [ADDED_LIBRARY], with a raw resource patch if [decoding] is "raw". */
+    private fun addingNativeLibrary(decoding: String): () -> Set<Patch> = {
+        setOf(
+            when (decoding) {
+                "raw" -> rawResourcePatch("Add a native library") { execute { addNativeLibrary() } }
+                "up front" -> resourcePatch("Add a native library") { execute { addNativeLibrary() } }.builtFor("1.15.1")
+                else -> resourcePatch("Add a native library") { execute { addNativeLibrary() } }.builtFor(ON_REQUEST)
+            }
+        )
+    }
+
+    /** Adds [ADDED_LIBRARY] as a patch adds a library: replacing what is there without reading it. */
+    private fun ResourcePatchContext.addNativeLibrary() = get(ADDED_LIBRARY, false).apply {
+        parentFile.mkdirs()
+        writeBytes(ADDED_LIBRARY_CONTENTS)
+    }
+
     // endregion
 
     // region Assertions
@@ -718,8 +887,12 @@ internal class WriteApkTest {
     }
 
     /** [ResourceTestApk] with the entries [build] adds. */
-    private fun inputApk(useEmbeddedDex: Boolean = false, build: InputBuilder.() -> Unit): File {
-        val apk = ResourceTestApk.build(tempDir.resolve("input").apply { mkdirs() }, useEmbeddedDex)
+    private fun inputApk(
+        useEmbeddedDex: Boolean = false,
+        extractNativeLibs: Boolean? = null,
+        build: InputBuilder.() -> Unit
+    ): File {
+        val apk = ResourceTestApk.build(tempDir.resolve("input").apply { mkdirs() }, useEmbeddedDex, extractNativeLibs)
         ZFile.openReadWrite(apk).use { zFile -> InputBuilder(zFile).build() }
         return apk
     }
@@ -839,6 +1012,25 @@ internal class WriteApkTest {
         return file.readBytes()
     }
 
+    /** A DEX file of class La; with a method whose one parameter is named [name] in its debug information. */
+    private fun dexWithParameterNamed(name: String): ByteArray {
+        val file = tempDir.resolve("dex/parameter.dex").apply { parentFile.mkdirs() }
+        val method = ImmutableMethod(
+            "La;", "run", listOf(ImmutableMethodParameter("I", null, name)), "V", AccessFlags.PUBLIC.value,
+            null, null, ImmutableMethodImplementation(2, listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)), null, null)
+        )
+        DexPool(Opcodes.getDefault()).apply {
+            internClass(
+                ImmutableClassDef("La;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;", null, null, null, null, listOf(method))
+            )
+            writeTo(FileDataStore(file))
+        }
+        return file.readBytes()
+    }
+
+    private fun parameterNameIn(dex: ByteArray) = DexBackedDexFile.fromInputStream(null, dex.inputStream().buffered())
+        .classes.single { it.type == "La;" }.methods.single().parameters.single().name
+
     private fun typesIn(dex: ByteArray) =
         DexBackedDexFile.fromInputStream(null, dex.inputStream().buffered()).classes.mapTo(HashSet()) { it.type }
 
@@ -846,6 +1038,8 @@ internal class WriteApkTest {
 
     private companion object {
         const val PLATFORM_VERSION = 30
+        const val ADDED_LIBRARY = "lib/arm64-v8a/libadded.so"
+        val ADDED_LIBRARY_CONTENTS = "added library ".repeat(500).toByteArray()
         val ON_REQUEST = PatcherBehavior.ON_REQUEST_RESOURCE_DECODING.since.toString()
     }
 }

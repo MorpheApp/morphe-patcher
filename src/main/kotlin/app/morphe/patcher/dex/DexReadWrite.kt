@@ -18,6 +18,7 @@ import com.android.tools.smali.dexlib2.dexbacked.raw.HeaderItem
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.DexFile
 import com.android.tools.smali.dexlib2.writer.io.FileDataStore
+import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -196,7 +197,7 @@ internal object DexReadWrite {
     /**
      * The DEX entries of the archive, in its order, each with the file it is extracted to in [outputDir].
      *
-     * @throws SecurityException If an entry would be extracted outside [outputDir].
+     * @throws SecurityException If an entry was extracted outside [outputDir].
      */
     private fun ZipFile.dexEntries(outputDir: File): List<Pair<ZipEntry, File>> =
         entries().asSequence()
@@ -245,6 +246,15 @@ internal object DexReadWrite {
 
     /**
      * Reads a dex file from an [InputStream] and returns a [DexFile] containing all classes from the dex file.
+     *
+     * The file is read onto the heap rather than mapped as [readMultidexFileFromZip] can, because:
+     * - An extension is a resource of the patches, a stream inflated from their archive, and mapping it
+     *   would first take writing it to a file and reading it back.
+     * - The returned file keeps its [CachingDexBackedDexFile.bytes], which [writeDexCopy] copies the
+     *   unchanged classes of an extension from. The classes of a mapped file are written by a [DexPool]
+     *   instead, which takes longer.
+     * - Extensions are small, a few MiB at most, next to the DEX files of an app.
+     *
      * @param inputStream The [InputStream] to read the dex file from.
      *
      * @return A [DexFile] containing all classes from the dex file.
@@ -252,9 +262,64 @@ internal object DexReadWrite {
     internal fun readDexStream(inputStream: InputStream): DexFile {
         // This doesn't handle ODEX/OAT files, but we don't need to handle those for our use case, so it's fine.
         // Normally DexFileFactory would take care of this, but it doesn't support reading from streams, so we have to do it ourselves.
-
-        // TODO: Load extensions in memory mapped fashion?
         return CachingDexBackedDexFile(null, inputStream.readBytes())
+    }
+
+    /**
+     * An original DEX file that [repackOriginalDex] rebuilt.
+     *
+     * @param strippedCount The number of class definitions left out.
+     * @param contents The written DEX file, or null if no class was left and nothing was written.
+     */
+    internal class RepackedDex(val strippedCount: Int, val contents: ByteBuffer?)
+
+    /**
+     * Rebuilds an original DEX only if it contains an explicitly deleted class.
+     * Modified classes are still written to new DEX files by the caller.
+     * Returns null if no deleted class belongs to this DEX or it is an entry of a DEX container.
+     * An entirely emptied DEX is not written.
+     * If repacking fails, any partial [outputFile] is deleted before the exception is rethrown.
+     */
+    internal fun repackOriginalDex(
+        mappedFile: MappedFile,
+        deletedClasses: Set<String>,
+        descriptorsToStrip: Set<String>,
+        outputFile: File,
+        progress: TaskProgress
+    ): RepackedDex? {
+        val dex = CachingDexBackedDexFile(null, mappedFile.buffer)
+        val classes = dex.classes
+        if (classes.none { it.type in deletedClasses }) return null
+        // A single DexBackedDexFile view cannot rebuild the other entries of a DEX container,
+        // so the caller strips it in place instead.
+        if (!dex.isDexContainerLastEntry) return null
+
+        val keptClasses = classes.filter { it.type !in descriptorsToStrip }
+        val strippedCount = classes.size - keptClasses.size
+        if (keptClasses.isEmpty()) return RepackedDex(strippedCount, null)
+
+        val pool = DexPool(dex.opcodes)
+        progress.expand(keptClasses.size.toLong())
+        var interned = 0
+        try {
+            keptClasses.forEach { classDef ->
+                pool.internClass(classDef)
+                interned++
+                progress.advance()
+            }
+            check(!pool.hasOverflowed()) { "Repacking ${mappedFile.originalFile.name} exceeded DEX index limits" }
+            // Written in memory, so the caller can use the contents without reading the file back.
+            // Sized for the original, so the buffer rarely has to grow.
+            val store = MemoryDataStore(mappedFile.buffer.capacity())
+            pool.writeTo(store)
+            outputFile.outputStream().use { it.write(store.buffer, 0, store.size) }
+            return RepackedDex(strippedCount, ByteBuffer.wrap(store.buffer, 0, store.size).slice())
+        } catch (ex: Exception) {
+            // The caller strips this DEX in place instead, so count the classes not interned as done.
+            progress.advance((keptClasses.size - interned).toLong())
+            outputFile.delete()
+            throw ex
+        }
     }
 
     /**

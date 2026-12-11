@@ -87,7 +87,7 @@ internal class PatchClasses internal constructor(
         internal var declaredMethodsSlot = -1
 
         /**
-         * If this class was replaced in the class map by another class of the same type.
+         * If this class was replaced in the class map by another class of the same type, or removed from it.
          */
         internal var replaced = false
 
@@ -1012,6 +1012,39 @@ internal class PatchClasses internal constructor(
         // lookups and candidate scans never see it.
         indexBuilder?.add(wrapper, collectIndexValues(classDef))
         if (indexBuild != null) classesToIndex += wrapper
+    }
+
+    /**
+     * Removes the classes of the types from the class map. Types that are not in the class map are ignored.
+     *
+     * @return The removed classes.
+     */
+    internal fun removeClasses(classTypes: Collection<String>): List<ClassDefWrapper> =
+        classTypes.mapNotNull { type -> classMap.remove(type)?.also(::markRemoved) }
+
+    /**
+     * Removes every class that matches [predicate] from the class map. All classes are tested
+     * before any is removed, so the predicate can look up other classes.
+     *
+     * @return The removed classes.
+     */
+    internal fun removeClasses(predicate: (ClassDef) -> Boolean): List<ClassDefWrapper> {
+        val selected = classMap.values.filter { wrapper -> predicate(wrapper.classDef) }
+        selected.forEach { wrapper ->
+            classMap.remove(wrapper.classDef.type)
+            markRemoved(wrapper)
+        }
+        return selected
+    }
+
+    /**
+     * The indexes keep a removed class, as they do a replaced class, so it is marked as replaced
+     * for indexed lookups to leave it out.
+     */
+    private fun markRemoved(wrapper: ClassDefWrapper) {
+        wrapper.replaced = true
+        hasReplacedClasses = true
+        mutableWrappers.remove(wrapper)
     }
 
     internal fun getClassesByReferenceMap(): Map<String, List<ClassDefWrapper>> {

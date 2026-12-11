@@ -52,12 +52,13 @@ class InlineSmaliCompiler {
         /**
          * Compiles smali code for [method], with its parameters and registers.
          *
+         * @param addedRegisters Registers to compile with in addition to the registers of [method].
          * @return A method with the compiled code.
          */
-        internal fun compileMethod(instructions: String, method: MutableMethod): Method = compileMethod(
+        internal fun compileMethod(instructions: String, method: MutableMethod, addedRegisters: Int = 0): Method = compileMethod(
             instructions,
             method.parameters.joinToString("") { it },
-            method.implementation!!.registerCount,
+            method.implementation!!.registerCount + addedRegisters,
             AccessFlags.STATIC.isSet(method.accessFlags)
         )
 
@@ -98,13 +99,31 @@ class InlineSmaliCompiler {
             }
             val treeStream = CommonTreeNodeStream(result.tree)
             treeStream.tokenStream = tokens
-            val dexGen = smaliTreeWalker(treeStream)
+            // The tree walker skips an instruction it cannot compile, such as one with a register
+            // that does not fit its register field, so its errors must fail the compilation.
+            val errors = mutableListOf<String>()
+            val dexGen = object : smaliTreeWalker(treeStream) {
+                override fun emitErrorMessage(msg: String) {
+                    errors += msg
+                }
+            }
             dexGen.setDexBuilder(DexBuilder(Opcodes.getDefault()))
             val classDef = dexGen.smali_file()
+            if (errors.isNotEmpty()) {
+                throw UncompilableInstructionsException(
+                    "Could not compile the instructions:\n" + errors.joinToString("\n") + "\n" + instructions.trimIndent()
+                )
+            }
             return classDef.methods.first()
         }
     }
 }
+
+/**
+ * Smali code that parses but cannot be compiled, such as an instruction with a register
+ * that does not fit its register field.
+ */
+internal class UncompilableInstructionsException(message: String) : IllegalStateException(message)
 
 /**
  * Compile lines of Smali code to a list of instructions.

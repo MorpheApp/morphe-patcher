@@ -9,6 +9,7 @@ package app.morphe.patcher.util
 
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefByOrNull
+import app.morphe.patcher.patch.currentBytecode
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.AccessFlags
@@ -59,6 +60,7 @@ fun MutableClass.addPatchInterface(
     smali: String,
     parameters: List<String>? = null
 ): MutableMethod = addPatchInterface(::classDefByOrNull, interfaceName, methodName, smali, parameters)
+    .also { recordPatchInterface(interfaceName) }
 
 /**
  * Adds an interface to this class if it does not have it already, and adds a method that implements
@@ -90,6 +92,7 @@ fun MutableClass.addPatchInterface(
     reference: MethodReference,
     parameters: List<String>? = null
 ): MutableMethod = addPatchInterface(::classDefByOrNull, interfaceName, methodName, reference, parameters)
+    .also { recordPatchInterface(interfaceName) }
 
 /**
  * Adds an interface to this class if it does not have it already, and adds a method that implements
@@ -121,6 +124,117 @@ fun MutableClass.addPatchInterface(
     field: FieldReference,
     parameters: List<String>? = null
 ): MutableMethod = addPatchInterface(::classDefByOrNull, interfaceName, methodName, field, parameters)
+    .also { recordPatchInterface(interfaceName) }
+
+/**
+ * Remembers that this class was given an interface, so the interface methods can be checked to all be
+ * implemented once all patches executed. Only done if [app.morphe.patcher.patch.validate] is set.
+ */
+private fun MutableClass.recordPatchInterface(interfaceName: String) {
+    val bytecode = currentBytecode
+    if (!bytecode.validate) return
+
+    bytecode.patchInterfaces.getOrPut(type) { LinkedHashSet() } += interfaceName.toClassType()
+}
+
+/**
+ * Finds the methods of interfaces given to classes with addPatchInterface that the classes do not implement.
+ * A patch can add an interface for one method and overlook other methods of the interface, and then
+ * calling such a method crashes the app with an AbstractMethodError.
+ *
+ * A method counts as implemented if the class or a class it extends has a non abstract method with the
+ * same name, parameters and return type, or if an interface has a default method for it.
+ * Abstract classes and interfaces are not checked, because their subclasses can implement the methods.
+ *
+ * @param patchInterfaces The interface types each class was given, by class type.
+ * @return A message for each class and interface with methods that are not implemented.
+ */
+internal fun findUnimplementedPatchInterfaceMethods(
+    resolver: ClassResolver,
+    patchInterfaces: Map<String, Set<String>>
+): List<String> {
+    val issues = ArrayList<String>()
+
+    patchInterfaces.forEach { (classType, interfaceTypes) ->
+        // The class may have been removed by a later patch.
+        val classDef = resolver(classType) ?: return@forEach
+        if (AccessFlags.ABSTRACT.isSet(classDef.accessFlags) || AccessFlags.INTERFACE.isSet(classDef.accessFlags)) {
+            return@forEach
+        }
+
+        // The implemented methods of the class and the classes it extends.
+        val implemented = HashSet<String>()
+        // The first class this class extends that is not part of the app or the extensions.
+        var frameworkSuperclass: String? = null
+        var current: ClassDef? = classDef
+        val seen = HashSet<String>()
+        while (current != null && seen.add(current.type)) {
+            current.methods.forEach { method ->
+                if (!AccessFlags.ABSTRACT.isSet(method.accessFlags) && !AccessFlags.STATIC.isSet(method.accessFlags)) {
+                    implemented += method.describe()
+                }
+            }
+            val superclass = current.superclass ?: break
+            current = resolver(superclass)
+            if (current == null) frameworkSuperclass = superclass
+        }
+
+        interfaceTypes.forEach { interfaceType ->
+            val missing = unimplementedMethods(resolver, interfaceType, implemented)
+            if (missing.isNotEmpty()) {
+                issues += "Class $classType does not implement methods of interface $interfaceType: " +
+                    missing.joinToString() +
+                    if (frameworkSuperclass == null || frameworkSuperclass == OBJECT_TYPE) "" else
+                        " (unless the framework class $frameworkSuperclass it extends has them)"
+            }
+        }
+    }
+
+    return issues
+}
+
+/**
+ * @return The abstract methods of [interfaceType] and the interfaces it extends that are not in
+ *         [implemented] and have no default method. Interfaces that cannot be found are skipped.
+ */
+private fun unimplementedMethods(
+    resolver: ClassResolver,
+    interfaceType: String,
+    implemented: Set<String>
+): List<String> {
+    val required = LinkedHashSet<String>()
+    val defaults = HashSet<String>()
+    val seen = HashSet<String>()
+    val pending = ArrayDeque<String>()
+    pending += interfaceType
+    while (pending.isNotEmpty()) {
+        val type = pending.removeFirst()
+        if (!seen.add(type)) continue
+        val interfaceClass = resolver(type) ?: continue
+        interfaceClass.methods.forEach { method ->
+            if (AccessFlags.STATIC.isSet(method.accessFlags)) return@forEach
+            if (AccessFlags.ABSTRACT.isSet(method.accessFlags)) {
+                required += method.describe()
+            } else {
+                defaults += method.describe()
+            }
+        }
+        pending += interfaceClass.interfaces
+    }
+
+    return required.filter { signature ->
+        signature !in implemented && signature !in defaults && signature !in OBJECT_METHODS
+    }
+}
+
+/**
+ * The public methods of java.lang.Object, which every class implements.
+ */
+private val OBJECT_METHODS = setOf(
+    "equals(Ljava/lang/Object;)Z",
+    "hashCode()I",
+    "toString()Ljava/lang/String;",
+)
 
 internal fun MutableClass.addPatchInterface(
     resolver: ClassResolver,

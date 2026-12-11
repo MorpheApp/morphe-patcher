@@ -32,10 +32,7 @@ If you encounter a bug while using Morphe Patcher, open an issue using the
 
 ## 🛠️ Building and testing
 
-Dependencies are downloaded from GitHub Packages, which requires authentication even for public packages.
-Set `gpr.user` and `gpr.key` in `~/.gradle/gradle.properties`, or the `GITHUB_ACTOR` and `GITHUB_TOKEN`
-environment variables, to a GitHub account name and a token with the `read:packages` scope.
-See [Setting up a development environment](docs/2_1_setup.md) for details.
+Dependencies are downloaded from Maven Central, Google and JitPack, so building does not need a GitHub token.
 
 - Build: `./gradlew build`
 - Run the tests: `./gradlew test`

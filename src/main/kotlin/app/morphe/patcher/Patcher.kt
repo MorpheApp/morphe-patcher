@@ -30,6 +30,7 @@ import app.morphe.patcher.patch.decodesOnFirstUse
 import app.morphe.patcher.profile.BaselineProfile
 import app.morphe.patcher.profile.ProfileEntries
 import app.morphe.patcher.resource.ResourceMode
+import app.morphe.patcher.util.findUnimplementedPatchInterfaceMethods
 import kotlinx.coroutines.flow.flow
 import java.io.Closeable
 import java.io.File
@@ -208,8 +209,26 @@ class Patcher(private val config: PatcherConfig) : Closeable {
             }
         }
 
-        // After the patches, which decide whether the original v2 signature is kept.
-        if (config.validate) checkAppTargetMinSdk()
+        if (config.validate) {
+            // After the patches, which decide whether the original v2 signature is kept.
+            checkAppTargetMinSdk()
+            checkPatchInterfaces()
+        }
+    }
+
+    /**
+     * Fails if a class given an interface with addPatchInterface does not implement all of its methods,
+     * since calling such a method crashes the app with an AbstractMethodError.
+     */
+    private fun checkPatchInterfaces() {
+        val bytecodeContext = context.bytecodeContext
+        val issues = findUnimplementedPatchInterfaceMethods(
+            bytecodeContext::classDefByOrNull,
+            bytecodeContext.patchInterfaces
+        )
+        if (issues.isEmpty()) return
+
+        throw PatchException("Patch interfaces are not fully implemented:\n" + issues.joinToString("\n"))
     }
 
     /**

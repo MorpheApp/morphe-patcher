@@ -34,6 +34,42 @@ internal class StringsXmlProcessorTest {
     @MethodSource("documents")
     fun `unescaping gives the strings of an XML parser`(xml: String) = assertSameStrings(unescaper, xml)
 
+    @ParameterizedTest
+    @MethodSource("itemDocuments")
+    fun `escaping the items of arrays and plurals gives the strings of an XML parser`(xml: String) =
+        assertSameStrings(escaper, xml, "item")
+
+    @ParameterizedTest
+    @MethodSource("itemDocuments")
+    fun `unescaping the items of arrays and plurals gives the strings of an XML parser`(xml: String) =
+        assertSameStrings(unescaper, xml, "item")
+
+    @ParameterizedTest
+    @MethodSource("itemDocuments")
+    fun `the items of arrays and plurals are unescaped to what they were escaped from`(xml: String) {
+        val escaped = escaper.processXml(xml, "item")!!
+        val restored = tempDir.resolve("restored.xml").apply { writeText(unescaper.processXml(escaped, "item")!!) }
+        val original = tempDir.resolve("original.xml").apply { writeText(xml) }
+
+        assertEquals(strings(original, "item"), strings(restored, "item"), "Escaped: $escaped")
+    }
+
+    @Test
+    fun `the string element of each values file`() {
+        assertEquals("string", stringElementOf("strings.xml"))
+        assertEquals("item", stringElementOf("arrays.xml"))
+        assertEquals("item", stringElementOf("plurals.xml"))
+        assertNull(stringElementOf("colors.xml"))
+        assertNull(stringElementOf("styles.xml"))
+    }
+
+    @Test
+    fun `only the items of an arrays file are escaped`() {
+        val xml = "<resources>\n  <string-array name=\"a\">\n    <item>it's</item>\n  </string-array>\n" +
+            "  <integer-array name=\"b\"><item>1</item></integer-array>\n</resources>"
+        assertEquals(xml.replace(">it's<", ">it\\'s<"), escaper.processXml(xml, "item"))
+    }
+
     @Test
     fun `a document without changes is returned as it is`() {
         val xml = """<resources><string name="a">Plain &amp; simple</string><string name="b"/></resources>"""
@@ -57,24 +93,24 @@ internal class StringsXmlProcessorTest {
         assertNull(escaper.processXml("""<resources><string name="a">it's</b></resources>"""))
     }
 
-    private fun assertSameStrings(processor: StringsXmlProcessor, xml: String) {
+    private fun assertSameStrings(processor: StringsXmlProcessor, xml: String, element: String = "string") {
         val parsed = tempDir.resolve("parsed.xml").apply { writeText(xml) }
-        processor.processFileWithParser(parsed)
+        processor.processFileWithParser(parsed, element)
 
-        val scanned = tempDir.resolve("scanned.xml").apply { writeText(processor.processXml(xml)!!) }
+        val scanned = tempDir.resolve("scanned.xml").apply { writeText(processor.processXml(xml, element)!!) }
 
-        assertEquals(strings(parsed), strings(scanned), "Processed: ${scanned.readText()}")
+        assertEquals(strings(parsed, element), strings(scanned, element), "Processed: ${scanned.readText()}")
     }
 
-    /** The text of every string element, as an XML parser reads it. */
-    private fun strings(file: File) = buildList {
+    /** The text of every [element], as an XML parser reads it. */
+    private fun strings(file: File, element: String = "string") = buildList {
         file.parseXml { parser ->
             var text: StringBuilder? = null
             var depth = 0
             while (parser.next() != XmlPullParser.END_DOCUMENT) {
                 when (parser.eventType) {
                     XmlPullParser.START_TAG -> {
-                        if (parser.name == "string" && text == null) {
+                        if (parser.name == element && text == null) {
                             text = StringBuilder()
                             depth = parser.depth
                         } else {
@@ -96,6 +132,16 @@ internal class StringsXmlProcessorTest {
     }
 
     private companion object {
+        @JvmStatic
+        fun itemDocuments() = listOf(
+            """<resources><string-array name="a"><item>it's "quoted" a\b</item><item>plain</item></string-array></resources>""",
+            """<resources><string-array name="a"><item>it\'s \"q\" \n</item></string-array></resources>""",
+            """<resources><array name="a"><item>@string/x</item><item>"whole"</item><item>12</item></array></resources>""",
+            """<resources><plurals name="p"><item quantity="one">it's <b>one</b>'s</item><item quantity="other">%d "x"</item></plurals></resources>""",
+            """<resources><string name="s">it's</string><string-array name="a"><item>it's</item></string-array></resources>""",
+            "<resources><string-array name=\"a\"><item>line 1\nline 2\ttab ${Char(1)} 😀</item></string-array></resources>"
+        )
+
         @JvmStatic
         fun documents() = listOf(
             """<resources><string name="a">it's "quoted" a\b</string></resources>""",

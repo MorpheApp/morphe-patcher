@@ -729,6 +729,19 @@ execute {
   such as `matchAll(1..2)`. A range that includes zero returns an empty list if no method matches.
 - `matchAll(classDef)` and `matchAll(classDef, range)` match only the methods of a single class.
 
+To get the classes of the matched methods instead, use `matchAllClasses()`. It returns the mutable class of
+each matched method, and each class only once even if more than one of its methods match.
+`matchAllClassesOrNull()` and `matchAllClasses(range)` work the same as the `matchAll()` variants,
+but the range is the number of classes.
+
+```kt
+execute {
+    Fingerprint(name = "<init>", interfaces = listOf(sessionType)).matchAllClasses().forEach { classDef ->
+        classDef.setAccessFlags(classDef.accessFlags and AccessFlags.FINAL.value.inv())
+    }
+}
+```
+
 To change every matching instruction instead of only the first of each method, such as changing all
 const-string instructions to a different string literal, use `matchAllMethodIndicesForEach()`:
 

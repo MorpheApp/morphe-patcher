@@ -30,8 +30,11 @@ Throughout the documentation, [Morphe Patches](https://github.com/MorpheApp/morp
    ```
 
 > [!NOTE]
-> If the build fails due to authentication, you need to authenticate with GitHub Packages, which is required even for public packages.
-> Create a PAT with the scope `read:packages` [here](https://github.com/settings/tokens/new?scopes=read:packages&description=Morphe) and add your token to ~/.gradle/gradle.properties
+> A new project made from the [Morphe Patches template](https://github.com/MorpheApp/morphe-patches-template)
+> does not need a GitHub token, because its dependencies come from the Gradle Plugin Portal and Maven Central.
+>
+> Morphe Patches still downloads some dependencies from GitHub Packages, which needs authentication even for public packages.
+> If the build fails due to authentication, create a PAT with the scope `read:packages` [here](https://github.com/settings/tokens/new?scopes=read:packages&description=Morphe) and add your token to ~/.gradle/gradle.properties
 >
 > Example `gradle.properties` file in your user folder (usually found in `~/.gradle/gradle.properties`)
 > ```properties

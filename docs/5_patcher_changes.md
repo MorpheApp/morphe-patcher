@@ -3,6 +3,33 @@
 Patches built for an older Morphe Patcher keep the old behavior, decided by the `Patcher-Version`
 attribute of the patch bundle manifest. A warning is logged when an older bundle gets a newer behavior.
 
+## 2.9.0
+
+### 🧮 Any register in any instruction
+
+Smali code added with `addInstructions()` and `replaceInstructions()` can use registers above `v15` in
+instructions that only have 4-bit register fields, and in method calls. The code is changed to fit:
+a larger format such as `const/16`, a range call, or a copy to a free register below `v16`.
+
+Before, such an instruction was left out without an error. This also changes patches built for older
+versions: their instructions are fit the same way, or fail with a `PatchException` if they cannot be.
+
+```kt
+// Before.
+addInstructions(
+    index,
+    """
+        move-object/from16 t0, p1
+        invoke-static { v$register, t0 }, $extensionMethod
+    """
+)
+
+// After.
+addInstructions(index, "invoke-static { v$register, p1 }, $extensionMethod")
+```
+
+See [Advanced APIs](4_apis.md) for details.
+
 ## 2.8.0
 
 ### 🏷️ External labels with `addInstructions()`

@@ -261,6 +261,40 @@ internal object PatchClassesTest {
         assertEquals(AccessFlags.PRIVATE.value, result.accessFlags)
     }
 
+    @Test
+    fun `removeClasses removes exact types and keeps indexes valid`() {
+        val classes = patchClasses
+        classes.getClassesByReferenceMap()
+
+        val removed = classes.removeClasses(listOf("Lcom/test/Class1;", "Lcom/test/Class2;", "Lcom/test/Missing;"))
+
+        assertEquals(listOf("Lcom/test/Class1;", "Lcom/test/Class2;"), removed.map { it.classDef.type })
+        assertNull(classes.classByOrNull("Lcom/test/Class1;"))
+        assertNull(classes.classByOrNull("Lcom/test/Class2;"))
+        assertNotNull(classes.classByOrNull("Lcom/test/Class3;"))
+        assertEquals(
+            setOf("Lcom/test/Class3;", "Lcom/test/EmptyClass;"),
+            buildSet { classes.forEach { add(it.type) } }
+        )
+    }
+
+    @Test
+    fun `removeClasses supports predicates and is safe while indexes are built`() {
+        val classes = patchClasses
+        classes.startBuildingIndexes()
+
+        val removed = classes.removeClasses { it.type.startsWith("Lcom/test/Class") }
+        classes.getClassesByReferenceMap()
+
+        assertEquals(
+            setOf("Lcom/test/Class1;", "Lcom/test/Class2;", "Lcom/test/Class3;"),
+            removed.mapTo(HashSet()) { it.classDef.type }
+        )
+        assertNull(classes.classByOrNull("Lcom/test/Class1;"))
+        assertNotNull(classes.classByOrNull("Lcom/test/EmptyClass;"))
+        assertNull(classes.getClassesFromOpcodeStringLiteral("hello"))
+    }
+
     // ==================== String map tests ====================
 
     @Test

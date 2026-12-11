@@ -1122,6 +1122,62 @@ internal class ArsclibResourceCoderTest {
             "With empty path map, files should keep their on-disk paths")
     }
 
+    // ==================== Added native library compression ====================
+
+    /**
+     * Stages a native library a patch added, in an app whose manifest declares [extractNativeLibs],
+     * and returns the files [ResourceMode.RAW_ONLY] stores uncompressed.
+     */
+    private fun uncompressedAfterAddingLibrary(tempDir: File, extractNativeLibs: Boolean?): Set<String> {
+        val apk = tempDir.resolve("native.apk")
+        ApkModule().use { module ->
+            val manifest = com.reandroid.arsc.chunk.xml.AndroidManifestBlock()
+            manifest.packageName = "com.test.app"
+            manifest.versionCode = 1
+            manifest.versionName = "1.0"
+            manifest.setExtractNativeLibs(extractNativeLibs)
+            module.setManifest(manifest)
+            module.writeApk(apk)
+        }
+        val testWorkingDir = tempDir.resolve("native-working").also { it.mkdirs() }
+        assertEquals(extractNativeLibs, ApkModule.loadApkFile(apk).use { it.androidManifest.isExtractNativeLibs })
+        // Closed so that it lets go of the APK, which Windows does not delete while it is open.
+        return ArsclibResourceCoder(testWorkingDir, apk).use { testCoder ->
+            // Patching reads the package metadata before any patch runs.
+            testCoder.getPackageMetadata()
+
+            val libDir = testWorkingDir.resolve("root/lib/arm64-v8a").also { it.mkdirs() }
+            libDir.resolve("libadded.so").writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
+            testCoder.fileSnapshotCache = mutableMapOf()
+            testCoder.pathMap = PathMap.EMPTY
+
+            val outputDir = tempDir.resolve("native-output").also { it.mkdirs() }
+            val other = testCoder.getOtherResourceFiles(outputDir, ResourceMode.RAW_ONLY)!!
+            assertTrue(other.resolve("lib/arm64-v8a/libadded.so").isFile, "precondition: the library is an other file")
+
+            testCoder.getUncompressedFiles(ResourceMode.RAW_ONLY)
+        }
+    }
+
+    @Test
+    fun `added native library is stored when the app does not extract native libraries`(@TempDir tempDir: File) {
+        val uncompressed = uncompressedAfterAddingLibrary(tempDir, extractNativeLibs = false)
+
+        assertTrue("lib/arm64-v8a/libadded.so" in uncompressed, "Uncompressed: $uncompressed")
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = [true])
+    @org.junit.jupiter.params.provider.NullSource
+    fun `added native library is compressed when the app extracts native libraries`(
+        extractNativeLibs: Boolean?,
+        @TempDir tempDir: File
+    ) {
+        val uncompressed = uncompressedAfterAddingLibrary(tempDir, extractNativeLibs)
+
+        assertFalse("lib/arm64-v8a/libadded.so" in uncompressed, "Uncompressed: $uncompressed")
+    }
+
     // ==================== Native library removal tests ====================
 
     /**

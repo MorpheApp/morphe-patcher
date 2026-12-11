@@ -80,10 +80,10 @@ internal class TablePublicIdsTest {
         val expected = manager.getDefinedIds().filterKeys { it !in before }
         // In order, as the encoder declares them in order.
         assertEquals(expected.toList(), table.idsToDeclare().toList())
-        // The test APK has types 0x01 to 0x08, so a type new to it is 0x09.
-        assertEquals(0x7f090000, table.idsToDeclare().getValue("dimen" to "first"), "a new type gets the next type id")
-        assertEquals(0x7f090001, table.idsToDeclare().getValue("dimen" to "second"))
-        assertEquals(0x7f0a0000, table.idsToDeclare().getValue("bool" to "flag"), "new types get consecutive type ids")
+        // The test APK has types 0x01 to 0x09, so a type new to it is 0x0a.
+        assertEquals(0x7f0a0000, table.idsToDeclare().getValue("dimen" to "first"), "a new type gets the next type id")
+        assertEquals(0x7f0a0001, table.idsToDeclare().getValue("dimen" to "second"))
+        assertEquals(0x7f0b0000, table.idsToDeclare().getValue("bool" to "flag"), "new types get consecutive type ids")
         manager.getHighestResourceIds().forEach { (type, highest) -> assertEquals(highest, table.highestId(type)) }
     }
 

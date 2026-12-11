@@ -21,6 +21,7 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableField
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
+import com.android.tools.smali.dexlib2.immutable.value.ImmutableArrayEncodedValue
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableStringEncodedValue
 import com.android.tools.smali.dexlib2.AnnotationVisibility
 import org.junit.jupiter.api.Test
@@ -28,6 +29,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+/**
+ * Checks that a collection of a mutable type is its own copy of [original], the collection of what it was
+ * created from, which holds one item: clearing it empties what [copy] returns and leaves [original] as it is.
+ */
+private fun assertChangesStayInTheCopy(original: Iterable<*>, copy: () -> MutableCollection<*>) {
+    val collection = copy()
+    assertEquals(1, collection.size)
+    collection.clear()
+    assertTrue(copy().isEmpty(), "a change is kept")
+    assertEquals(1, original.count(), "what it was created from is unchanged")
+}
 
 internal object MutableClassTest {
 
@@ -116,13 +129,7 @@ internal object MutableClassTest {
         )
 
         val mutableClass = MutableClass(classDef)
-        val interfaces = mutableClass.interfaces
-
-        assertEquals(1, interfaces.size)
-        assertTrue(interfaces is MutableList)
-
-        interfaces.add("Ljava/lang/Cloneable;")
-        assertEquals(2, mutableClass.interfaces.size)
+        assertChangesStayInTheCopy(classDef.interfaces) { mutableClass.interfaces }
     }
 
     @Test
@@ -140,10 +147,7 @@ internal object MutableClassTest {
         )
 
         val mutableClass = MutableClass(classDef)
-        val annotations = mutableClass.annotations
-
-        assertEquals(1, annotations.size)
-        assertTrue(annotations is MutableSet)
+        assertChangesStayInTheCopy(classDef.annotations) { mutableClass.annotations }
     }
 
     @Test
@@ -191,10 +195,7 @@ internal object MutableClassTest {
         )
 
         val mutableClass = MutableClass(classDef)
-        val methods = mutableClass.methods
-
-        assertEquals(1, methods.size)
-        assertTrue(methods is MutableSet)
+        assertChangesStayInTheCopy(classDef.methods) { mutableClass.methods }
     }
 
     @Test
@@ -214,10 +215,7 @@ internal object MutableClassTest {
         )
 
         val mutableClass = MutableClass(classDef)
-        val fields = mutableClass.fields
-
-        assertEquals(1, fields.size)
-        assertTrue(fields is MutableSet)
+        assertChangesStayInTheCopy(classDef.fields) { mutableClass.fields }
     }
 
     @Test
@@ -369,10 +367,7 @@ internal object MutableMethodTest {
         )
 
         val mutableMethod = MutableMethod(method)
-        val parameters = mutableMethod.parameters
-
-        assertEquals(1, parameters.size)
-        assertTrue(parameters is MutableList)
+        assertChangesStayInTheCopy(method.parameters) { mutableMethod.parameters }
     }
 
     @Test
@@ -385,10 +380,7 @@ internal object MutableMethodTest {
         )
 
         val mutableMethod = MutableMethod(method)
-        val parameterTypes = mutableMethod.parameterTypes
-
-        assertEquals(1, parameterTypes.size)
-        assertTrue(parameterTypes is MutableList)
+        assertChangesStayInTheCopy(method.parameterTypes) { mutableMethod.parameterTypes }
     }
 
     @Test
@@ -435,10 +427,7 @@ internal object MutableMethodTest {
         )
 
         val mutableMethod = MutableMethod(method)
-        val annotations = mutableMethod.annotations
-
-        assertEquals(1, annotations.size)
-        assertTrue(annotations is MutableSet)
+        assertChangesStayInTheCopy(method.annotations) { mutableMethod.annotations }
     }
 }
 
@@ -535,14 +524,51 @@ internal object MutableFieldTest {
         )
 
         val mutableField = MutableField(field)
-        val annotations = mutableField.annotations
-
-        assertEquals(1, annotations.size)
-        assertTrue(annotations is MutableSet)
+        assertChangesStayInTheCopy(field.annotations) { mutableField.annotations }
     }
 }
 
 internal object MutableMethodParameterTest {
+
+    @Test
+    fun `MutableMethodParameter setName changes and removes the name`() {
+        val mutableParameter = ImmutableMethodParameter("I", null, "oldName").toMutable()
+
+        mutableParameter.setName("newName")
+        assertEquals("newName", mutableParameter.name)
+
+        mutableParameter.setName(null)
+        assertNull(mutableParameter.name)
+    }
+
+    // A generic signature is split into parts such as Ljava/util/List<, which are no words to spell check.
+    @Suppress("SpellCheckingInspection")
+    @Test
+    fun `MutableMethodParameter signature follows its Signature annotation`() {
+        val signatureAnnotation = ImmutableAnnotation(
+            AnnotationVisibility.SYSTEM,
+            "Ldalvik/annotation/Signature;",
+            setOf(
+                ImmutableAnnotationElement(
+                    "value",
+                    ImmutableArrayEncodedValue(
+                        listOf(
+                            ImmutableStringEncodedValue("Ljava/util/List<"),
+                            ImmutableStringEncodedValue("Ljava/lang/String;>;")
+                        )
+                    )
+                )
+            )
+        )
+        val parameter = ImmutableMethodParameter("Ljava/util/List;", setOf(signatureAnnotation), "list")
+
+        val mutableParameter = parameter.toMutable()
+        assertEquals("Ljava/util/List<Ljava/lang/String;>;", mutableParameter.signature)
+
+        // A patch that removes the annotation removes the signature.
+        mutableParameter.annotations.clear()
+        assertNull(mutableParameter.signature)
+    }
 
     @Test
     fun `MutableMethodParameter is created from MethodParameter`() {
@@ -609,10 +635,7 @@ internal object MutableMethodParameterTest {
         )
 
         val mutableParameter = MutableMethodParameter(parameter)
-        val annotations = mutableParameter.annotations
-
-        assertEquals(1, annotations.size)
-        assertTrue(annotations is MutableSet)
+        assertChangesStayInTheCopy(parameter.annotations) { mutableParameter.annotations }
     }
 }
 
@@ -644,10 +667,7 @@ internal object MutableAnnotationTest {
         )
 
         val mutableAnnotation = MutableAnnotation(annotation)
-        val elements = mutableAnnotation.elements
-
-        assertEquals(1, elements.size)
-        assertTrue(elements is MutableSet)
+        assertChangesStayInTheCopy(annotation.elements) { mutableAnnotation.elements }
     }
 
     @Test
@@ -699,4 +719,3 @@ internal object MutableAnnotationElementTest {
         assertEquals("newName", mutableElement.name)
     }
 }
-

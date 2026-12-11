@@ -368,6 +368,14 @@ internal object FingerprintTest {
     }
 
     @Test
+    fun `Fingerprint parameters can be any CharSequence`() {
+        val classDef = ImmutableClassDef("Lcom/test/A;", 0, null, null, null, null, null, null)
+        val parameters: List<CharSequence> = listOf(classDef, StringBuilder("I"))
+
+        assertEquals(listOf("Lcom/test/A;", "I"), Fingerprint(parameters = parameters).parameters)
+    }
+
+    @Test
     fun `Fingerprint lambda values are checked when evaluated`() {
         val fingerprint = Fingerprint(name = "testMethod", interfaces = { emptyList() })
 
