@@ -1,3 +1,26 @@
+# [2.9.0](https://github.com/MorpheApp/morphe-patcher/compare/v2.8.2...v2.9.0) (2026-12-11)
+
+
+### Bug Fixes
+
+* Allow any `CharSequence` for Fingerprint `parameters` ([834e28e](https://github.com/MorpheApp/morphe-patcher/commit/834e28ea1d68576736bba4a7c970ddb94b3ea95f))
+* Escape array and plural strings, and fail raw resource patches that change the manifest ([#318](https://github.com/MorpheApp/morphe-patcher/issues/318)) ([49ca0a8](https://github.com/MorpheApp/morphe-patcher/commit/49ca0a8e9317d125983b250e802d93644140a423))
+* Fail if added registers split explicit registers of code with temporary registers ([7981168](https://github.com/MorpheApp/morphe-patcher/commit/7981168cb82e01a427c80d5874672c6f4da1e2e0))
+* Keep payloads when adding registers changes the size of instructions ([04d2c9c](https://github.com/MorpheApp/morphe-patcher/commit/04d2c9c55f53b9addd11fab2720fa4d96baf8d25))
+* Leave the method unchanged if adding or replacing instructions with temporary registers fails ([c134054](https://github.com/MorpheApp/morphe-patcher/commit/c1340543e563cd939c85d6f0b6f11f6883bad2a6))
+* Store native libraries a patch adds uncompressed when the app does not extract them ([da32e9a](https://github.com/MorpheApp/morphe-patcher/commit/da32e9a0acbf8f5078210583467ecaa1375c34b8))
+
+
+### Features
+
+* Add `Fingerprint.matchAllClasses()` to get the classes of all matched methods ([96a6897](https://github.com/MorpheApp/morphe-patcher/commit/96a6897b4af523571b6867c690d54e35caba1d56))
+* Add `removeClasses()` functionality ([#313](https://github.com/MorpheApp/morphe-patcher/issues/313)) ([0959572](https://github.com/MorpheApp/morphe-patcher/commit/09595723a1f2da8a6ecdb9f0328708897aac6a60))
+* Allow using any register with `addInstructions()` ([#322](https://github.com/MorpheApp/morphe-patcher/issues/322)) ([56bc5ad](https://github.com/MorpheApp/morphe-patcher/commit/56bc5ad846c6c1c0637e209d74e28240e1b291ec))
+* Fail validation if a class does not implement every method of an interface added with `addPatchInterface()` ([cfb7085](https://github.com/MorpheApp/morphe-patcher/commit/cfb7085955d2d46649725410e42bec10155b001f))
+* Load only the classes a patch bundle's index names ([2f2847d](https://github.com/MorpheApp/morphe-patcher/commit/2f2847d531fe994be46ff7b6504ba0af34ba00d4))
+* Publish to Maven Central as io.github.morpheapp:morphe-patcher ([1e0dee7](https://github.com/MorpheApp/morphe-patcher/commit/1e0dee7ee197dc937f51651c67f76593aa20b366))
+* Repack original DEX files containing deleted classes ([#321](https://github.com/MorpheApp/morphe-patcher/issues/321)) ([4799b14](https://github.com/MorpheApp/morphe-patcher/commit/4799b14a1715fa9fc43bed7c0ac005a84157a2d2))
+
 # [2.9.0-dev.11](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0-dev.10...v2.9.0-dev.11) (2026-12-10)
 
 
