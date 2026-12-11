@@ -120,9 +120,12 @@ java {
 
 // Publishes io.github.morpheapp:morphe-patcher to Maven Central. The credentials are read from the
 // mavenCentralUsername and mavenCentralPassword Gradle properties (ORG_GRADLE_PROJECT_<name> in CI).
+// Pre-releases only go to GitHub Packages, because Maven Central limits the number of releases per month.
 mavenPublishing {
     configure(KotlinJvm(javadocJar = JavadocJar.Empty(), sourcesJar = SourcesJar.Sources()))
-    publishToMavenCentral(automaticRelease = true)
+    if ("-" !in version.toString()) {
+        publishToMavenCentral(automaticRelease = true)
+    }
     signAllPublications()
 
     // Applies to all publications.
