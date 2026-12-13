@@ -80,6 +80,14 @@ class FreeRegisterProviderTest {
         return walker.smali_file().methods.first().toMutable()
     }
 
+    /**
+     * @return Every free register at [index], in the order they are provided.
+     */
+    private fun MutableMethod.freeRegistersInOrder(index: Int): List<Int> {
+        val provider = getFreeRegisterProvider(index, 1)
+        return buildList { while (provider.hasFreeRegisters()) add(provider.getFreeRegister()) }
+    }
+
     @Test
     fun `does not return a register an exception handler reads`() {
         val method = method(
@@ -459,10 +467,12 @@ class FreeRegisterProviderTest {
 
     @Test
     fun `finds a free register past thousands of conditional branches`() {
+        // Real methods have over a thousand branches in a row. This many would overflow
+        // the thread stack if each branch was searched with a recursive call.
         val method = method(
             registers = 3,
             returnType = "I",
-            body = "const/4 v0, 0x1\n" + "if-eqz v0, :end\n".repeat(3000) + ":end\nreturn v0\n"
+            body = "const/4 v0, 0x1\n" + "if-eqz v0, :end\n".repeat(10_000) + ":end\nreturn v0\n"
         )
 
         assertEquals(1, method.findFreeRegister(1))
@@ -470,7 +480,7 @@ class FreeRegisterProviderTest {
 
     @Test
     fun `finds a free register past thousands of gotos`() {
-        val body = "const/4 v0, 0x1\n" + (1..3000).joinToString("") { "goto :l$it\n:l$it\n" } + "return v0\n"
+        val body = "const/4 v0, 0x1\n" + (1..10_000).joinToString("") { "goto :l$it\n:l$it\n" } + "return v0\n"
         val method = method(
             registers = 3,
             returnType = "I",
@@ -495,9 +505,7 @@ class FreeRegisterProviderTest {
 
         // The wide write at the target is found first, ahead of numeric order.
         assertEquals(1, method.findFreeRegister(0))
-        val provider = method.getFreeRegisterProvider(0, 1)
-        val registers = buildList { while (provider.hasFreeRegisters()) add(provider.getFreeRegister()) }
-        assertEquals(listOf(1, 0, 2, 3), registers)
+        assertEquals(listOf(1, 0, 2, 3), method.freeRegistersInOrder(0))
     }
 
     @Test
@@ -533,8 +541,6 @@ class FreeRegisterProviderTest {
 
         // Every case writes v2, and the first case writes it before v1, so v2 comes first.
         assertEquals(2, method.findFreeRegister(1))
-        val provider = method.getFreeRegisterProvider(1, 1)
-        val registers = buildList { while (provider.hasFreeRegisters()) add(provider.getFreeRegister()) }
-        assertEquals(listOf(2, 1, 3, 4), registers)
+        assertEquals(listOf(2, 1, 3, 4), method.freeRegistersInOrder(1))
     }
 }
