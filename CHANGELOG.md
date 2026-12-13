@@ -1,3 +1,11 @@
+## [2.9.1-dev.7](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.6...v2.9.1-dev.7) (2026-12-13)
+
+
+### Bug Fixes
+
+* Check for superclass cycles with `--validate` ([#337](https://github.com/MorpheApp/morphe-patcher/issues/337)) ([69adbc5](https://github.com/MorpheApp/morphe-patcher/commit/69adbc5f33b5da4b5489bf8c2514fb7e76c8694e))
+* Count binary element index without building the children list ([#340](https://github.com/MorpheApp/morphe-patcher/issues/340)) ([8326d29](https://github.com/MorpheApp/morphe-patcher/commit/8326d29e49254ce015ed6155befcbf63cd5e13f2))
+
 ## [2.9.1-dev.6](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.5...v2.9.1-dev.6) (2026-12-13)
 
 
