@@ -599,4 +599,72 @@ internal class ResourceXmlTest {
         }
         coder.xml("res/layout/main.xml").use { layout -> assertEquals("@string/keep", layout.root.attribute("android:text")) }
     }
+
+    @Test
+    fun `elements keep their index through structural changes`() {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            assertEquals(-1, strings.root.index)
+            val children = strings.root.children // Loads every resource.
+            children.forEachIndexed { expected, element -> assertEquals(expected, element.index) }
+
+            val appended = strings.root.appendChild("string") {
+                setAttribute("name", "added")
+                text = "Added"
+            }
+            assertEquals(children.size, appended.index)
+
+            val first = strings.root.children.first()
+            val inserted = strings.root.insertChild(0, "string") {
+                setAttribute("name", "inserted")
+                text = "Inserted"
+            }
+            assertEquals(0, inserted.index)
+            assertEquals(1, first.index)
+
+            val middle = strings.root.children[2]
+            val after = strings.root.children[3]
+            val afterIndex = after.index
+            middle.remove()
+            assertEquals(-1, middle.index)
+            assertEquals(afterIndex - 1, after.index)
+
+            val all = strings.root.children
+            strings.root.removeChildren()
+            assertTrue(all.all { it.index == -1 } && strings.root.children.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a resource looked up by name has its index in the file`() {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            // Looked up in another order than the file declares them, and read before the file is loaded.
+            val keep = strings.resource("keep")
+            val hello = strings.resource("hello")
+            val added = strings.root.appendChild("string") { setAttribute("name", "added") }
+            val indexes = listOf(keep.index, hello.index, added.index)
+
+            val names = strings.root.children.map { it.attribute("name") }
+            assertEquals(listOf(names.indexOf("keep"), names.indexOf("hello"), names.lastIndex), indexes)
+
+            strings.root.insertChild(indexes[0] + 1, "string") { setAttribute("name", "after_keep") }
+            assertEquals(keep.index + 1, strings.resource("after_keep").index)
+        }
+    }
+
+    @Test
+    fun `parsed elements are indexed among elements only`() {
+        val document = object : TreeDocument() {
+            override val root: TreeElement = createElement("root")
+            override fun onClose() {}
+        }
+        val root = document.parseTree("<r><a/>text<b><!--c--><c/></b></r>".byteInputStream())
+
+        assertEquals(-1, root.index)
+        val (a, b) = root.children
+        assertEquals(0, a.index)
+        assertEquals(1, b.index)
+        assertEquals(0, b.children.single().index)
+    }
 }
