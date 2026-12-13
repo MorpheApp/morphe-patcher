@@ -279,6 +279,55 @@ internal class ApkUtilsTest {
     }
 
     @Test
+    fun `large entries written with data descriptors keep their content`() {
+        val payload = ByteArray(3 * 1024 * 1024) { (it % 251).toByte() }
+        val targetApk = temporaryDirectory.resolve("target.apk").also { apk ->
+            writeZip(
+                apk,
+                mapOf(
+                    "res/raw/first.dat" to payload,
+                    "res/raw/second.dat" to payload,
+                    "assets/second.bin" to "second".toByteArray()
+                )
+            )
+        }
+        assertTrue(generalPurposeFlags(targetApk).getValue("res/raw/first.dat").first and 8 != 0, "precondition")
+
+        val result = PatcherResult(
+            emptySet(),
+            PatcherResult.PatchedResources(null, null, emptySet(), setOf("assets/second.bin"))
+        )
+        result.applyTo(targetApk)
+
+        generalPurposeFlags(targetApk).forEach { (name, flags) ->
+            assertEquals(flags.first and 8, flags.second and 8, "$name: data descriptor bit, local vs central header")
+        }
+        val entries = readZip(targetApk)
+        assertContentEquals(payload, entries["res/raw/first.dat"])
+        assertContentEquals(payload, entries["res/raw/second.dat"])
+    }
+
+    @Test
+    fun `applyTo with no changes leaves a data descriptor entry untouched`() {
+        // The entry name puts its data at a 4-byte aligned offset, so realigning changes nothing either.
+        val payload = ByteArray(300) { it.toByte() }
+        val targetApk = temporaryDirectory.resolve("target.apk").also { apk ->
+            writeZip(apk, mapOf("res/raw/ab.dat" to payload))
+        }
+        assertTrue(generalPurposeFlags(targetApk).getValue("res/raw/ab.dat").first and 8 != 0, "precondition")
+        val before = targetApk.readBytes()
+
+        val result = PatcherResult(
+            emptySet(),
+            PatcherResult.PatchedResources(null, null, emptySet(), emptySet())
+        )
+        result.applyTo(targetApk)
+
+        assertContentEquals(before, targetApk.readBytes())
+        assertContentEquals(payload, readZip(targetApk)["res/raw/ab.dat"])
+    }
+
+    @Test
     fun `a signed APK verifies to the certificate it was signed with`() {
         val signedApk = temporaryDirectory.resolve("signed.apk")
         ApkSigner.newApkSigner("Test", signingKey).signApk(manifestApk(), signedApk)
