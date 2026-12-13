@@ -192,7 +192,7 @@ internal object ClassMerger {
             callback: MutableClass.() -> Unit
         ) {
             // Seen by type, like the hierarchy walks in PatchInterfaces: a cyclic superclass
-            // chain (only from hand-assembled dex) would otherwise recurse forever.
+            // chain (hand-assembled dex, or a patch setting one in memory) would loop forever.
             val seen = HashSet<String>()
             var current: MutableClass? = targetClass
             while (current != null && seen.add(current.type)) {
