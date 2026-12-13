@@ -1,3 +1,10 @@
+## [2.9.1-dev.4](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.3...v2.9.1-dev.4) (2026-12-13)
+
+
+### Bug Fixes
+
+* search free registers iteratively instead of recursing ([#333](https://github.com/MorpheApp/morphe-patcher/issues/333)) ([d9b88d1](https://github.com/MorpheApp/morphe-patcher/commit/d9b88d1b979a02f0307a97ba28154f0c0c665cd0))
+
 ## [2.9.1-dev.3](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.2...v2.9.1-dev.3) (2026-12-13)
 
 
