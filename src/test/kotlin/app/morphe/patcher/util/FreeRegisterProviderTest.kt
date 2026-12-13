@@ -23,6 +23,7 @@
 
 package app.morphe.patcher.util
 
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.Opcode
@@ -356,5 +357,44 @@ class FreeRegisterProviderTest {
 
         assertEquals(1, method.findFreeRegister(1))
         assertEquals(1, method.getFreeRegisterProvider(1, 1).availableCount())
+    }
+
+    @Test
+    fun `findFreeRegister reflects instructions added after an earlier search`() {
+        val method = method(
+            registers = 3,
+            returnType = "I",
+            body = """
+                const/4 v0, 0x1
+                const/4 v1, 0x2
+                return v0
+            """
+        )
+
+        assertEquals(1, method.findFreeRegister(1))
+
+        // Reading v1 before it is written makes it live at index 1, so it is no longer free there.
+        method.addInstructions(1, "move v0, v1")
+
+        assertEquals(0, method.findFreeRegister(1))
+    }
+
+    @Test
+    fun `temporary registers still resolve after an earlier search on the same method`() {
+        val method = method(
+            registers = 3,
+            parameters = "I",
+            returnType = "I",
+            body = """
+                const/4 v0, 0x1
+                return v0
+            """
+        )
+
+        assertEquals(1, method.findFreeRegister(1))
+
+        method.addInstructions(1, "const/4 t0, 0x2\nmove v0, t0")
+
+        assertEquals(1, method.findFreeRegister(1))
     }
 }
