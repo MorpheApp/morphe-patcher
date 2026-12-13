@@ -133,6 +133,26 @@ internal class BinaryXmlDocument(
 
     private val elements = IdentityHashMap<ResXmlElement, BinaryElement>()
 
+    /** Child element indexes by parent element, rebuilt lazily after structural changes. */
+    private val childIndexes = IdentityHashMap<ResXmlElement, IdentityHashMap<ResXmlElement, Int>>()
+
+    internal fun indexOf(element: ResXmlElement): Int {
+        val parent = element.parentElement ?: return -1
+        val indexes = childIndexes.getOrPut(parent) {
+            IdentityHashMap<ResXmlElement, Int>().apply {
+                var index = 0
+                for (node in parent) {
+                    if (node is ResXmlElement) put(node, index++)
+                }
+            }
+        }
+        return indexes[element] ?: -1
+    }
+
+    internal fun invalidateChildIndexes(parent: ResXmlElement) {
+        childIndexes.remove(parent)
+    }
+
     override val root: XmlElement
         get() {
             checkOpen()
@@ -154,6 +174,7 @@ internal class BinaryXmlDocument(
         if (closed) return
         closed = true
         elements.clear()
+        childIndexes.clear()
         onClosed(this)
     }
 }
@@ -192,17 +213,11 @@ internal class BinaryElement(
             return result
         }
 
-    // Counted on the nodes of the parent, as the interface default wraps every child in a new list.
+    // Cached per parent on the document, as the interface default wraps every child in a new list.
     override val index: Int
         get() {
             checkUsable()
-            val parent = element.parentElement ?: return -1
-            var index = 0
-            for (node in parent) {
-                if (node === element) return index
-                if (node is ResXmlElement) index++
-            }
-            return -1
+            return owner.indexOf(element)
         }
 
     override var text: String
@@ -212,6 +227,7 @@ internal class BinaryElement(
         }
         set(value) {
             checkUsable()
+            owner.invalidateChildIndexes(element)
             element.removeIf { true }
             if (value.isNotEmpty()) element.newText().text = value
             owner.changed()
@@ -413,6 +429,7 @@ internal class BinaryElement(
     override fun insertChild(index: Int, tag: String, init: XmlElement.() -> Unit): XmlElement {
         checkUsable()
         val created = element.newElementAt(nodePosition(index), tag)
+        owner.invalidateChildIndexes(element)
         owner.changed()
         return owner.wrap(created).also { it.init() }
     }
@@ -436,7 +453,8 @@ internal class BinaryElement(
 
     override fun remove() {
         checkUsable()
-        if (element.parentElement == null) throw PatchException("The root element cannot be removed")
+        val parent = element.parentElement ?: throw PatchException("The root element cannot be removed")
+        owner.invalidateChildIndexes(parent)
         element.removeSelf()
         owner.changed()
     }
@@ -444,6 +462,7 @@ internal class BinaryElement(
     override fun removeChildren() {
         checkUsable()
         if (element.size() == 0) return
+        owner.invalidateChildIndexes(element)
         element.removeIf { true }
         owner.changed()
     }
