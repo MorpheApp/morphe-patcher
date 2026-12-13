@@ -218,7 +218,9 @@ object ApkUtils {
                 // without bit 3 while local headers keep it, so only then are entries rewritten.
                 if (targetApkZFile.hasPendingChangesWithWait()) {
                     rewriteDataDescriptorEntries(targetApkZFile)
-                    // Entries are compressed in the background and cannot be deleted or moved until done.
+                    // Entries are compressed in the background. Waiting here counts that time in this
+                    // phase rather than in close. Running after realign is fine, because add places
+                    // each entry by the alignment rule.
                     targetApkZFile.finishAllBackgroundTasks()
                 }
             }
@@ -241,6 +243,9 @@ object ApkUtils {
      * zeroed sizes included. The headers then disagree and apksig refuses to sign the APK. Old
      * build tools wrote deflated entries this way, and entries reused from such an input keep it.
      * Adding the entry again makes apkzlib write both headers itself.
+     *
+     * This must run before the archive is first written (update or close): reopening it for
+     * writing clears the data descriptor type of every entry, after which none are found here.
      */
     private fun rewriteDataDescriptorEntries(zFile: ZFile) {
         zFile.entries()
