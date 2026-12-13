@@ -166,7 +166,15 @@ object ApkUtils {
 
         val targetApkZFile = timings.measure("open") { ZFile.openReadWrite(apkFile, zFileOptions) }
         // Closing writes the archive, so it is measured on its own, while it is closed as use closes it.
-        Closeable { timings.measure("close") { targetApkZFile.close() } }.use {
+        Closeable {
+            try {
+                timings.measure("close") { targetApkZFile.close() }
+            } finally {
+                // If writing the archive fails, ZFile.close skips closing its storage and the
+                // spool files leak until the OS cleans the temp directory. Closing is idempotent.
+                runCatching { targetApkZFile.storage.close() }
+            }
+        }.use {
             val replacesAllDexFiles = dexFilesComplete && dexFiles.isNotEmpty()
             timings.measure("deleteSigDex") {
                 targetApkZFile.entries().filter { entry ->
