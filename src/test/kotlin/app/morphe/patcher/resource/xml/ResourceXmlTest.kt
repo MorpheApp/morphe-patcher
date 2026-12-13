@@ -270,6 +270,36 @@ internal class ResourceXmlTest {
     }
 
     @Test
+    fun `resources are found by name after every resource is loaded`() {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            // Listing the children loads every resource of the file.
+            assertTrue(strings.root.children.size > 1, "every resource is loaded")
+            assertEquals("Hello", strings.resourceOrNull("hello")?.text)
+
+            strings.resourceOrNull("hello")!!.setAttribute("name", "greeted")
+            assertNull(strings.resourceOrNull("hello"), "a renamed resource no longer answers to its old name")
+            assertEquals("Hello", strings.resourceOrNull("greeted")?.text)
+
+            strings.root.appendChild("string") {
+                setAttribute("name", "hello")
+                text = "NewHello"
+            }
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+
+            strings.resourceOrNull("keep")!!.remove()
+            assertNull(strings.resourceOrNull("keep"), "a removed resource is not found")
+        }
+
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/strings.xml").use { strings ->
+            assertEquals("Hello", strings.resourceOrNull("greeted")?.text)
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+            assertNull(strings.resourceOrNull("keep"))
+        }
+    }
+
+    @Test
     fun `a values file of a new configuration is added`() {
         val coder = coder()
         coder.xml("res/values-night/colors.xml", copy = false).use { colors ->
