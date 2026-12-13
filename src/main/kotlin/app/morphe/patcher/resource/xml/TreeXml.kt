@@ -171,7 +171,7 @@ internal open class TreeElement(
     }
 
     /**
-     * Inserts an element that is not in any document yet at a position among the child elements.
+     * Inserts an element that is not attached to a parent at a position among the child elements.
      */
     internal fun insertNode(index: Int, element: TreeElement) {
         val list = nodeList()
@@ -289,7 +289,7 @@ internal open class TreeElement(
 
     /**
      * Appends [element] as the last child element without loading anything, for documents
-     * that build their child list by hand.
+     * that build their child list by hand. The element must not be attached to a parent.
      */
     internal fun appendChildNode(element: TreeElement) {
         element.parentElement = this

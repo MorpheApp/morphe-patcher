@@ -639,9 +639,10 @@ internal class ResourceXmlTest {
     fun `decoded resources are indexed among those decoded so far`() {
         val coder = coder()
         coder.xml("res/values/strings.xml").use { strings ->
-            val hello = strings.resourceOrNull("hello")!!
+            // Decoding appends in decode order, and reading index does not load the rest of the file.
             val keep = strings.resourceOrNull("keep")!!
-            assertEquals(hello.index + 1, keep.index)
+            val hello = strings.resourceOrNull("hello")!!
+            assertEquals(keep.index + 1, hello.index)
             assertEquals(-1, strings.root.index)
         }
     }

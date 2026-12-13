@@ -100,6 +100,9 @@ interface XmlElement {
 
     /**
      * The position of this element among the child elements of its parent, or -1 for the root element.
+     *
+     * For a values element this is the position among the resources decoded so far until the file is
+     * fully loaded; reading it does not load the rest of the file.
      */
     val index: Int
         get() = parent?.children?.indexOf(this) ?: -1
