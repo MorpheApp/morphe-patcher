@@ -479,4 +479,62 @@ class FreeRegisterProviderTest {
 
         assertEquals(1, method.findFreeRegister(1))
     }
+
+    @Test
+    fun `search continues at the branch target after a goto`() {
+        val method = method(
+            registers = 4,
+            returnType = "J",
+            body = """
+                goto :a
+                :a
+                const-wide v1, 0x1
+                return-wide v1
+            """
+        )
+
+        // The wide write at the target is found first, ahead of numeric order.
+        assertEquals(1, method.findFreeRegister(0))
+        val provider = method.getFreeRegisterProvider(0, 1)
+        val registers = buildList { while (provider.hasFreeRegisters()) add(provider.getFreeRegister()) }
+        assertEquals(listOf(1, 0, 2, 3), registers)
+    }
+
+    @Test
+    fun `switch cases are searched in target order`() {
+        val method = method(
+            registers = 6,
+            parameters = "I",
+            returnType = "I",
+            body = """
+                const/4 v0, 0x5
+                packed-switch p0, :t
+                return v0
+                :c0
+                const/4 v2, 0x1
+                const/4 v1, 0x2
+                return v2
+                :c1
+                const/4 v1, 0x3
+                const/4 v3, 0x4
+                const/4 v2, 0x5
+                return v1
+                :c2
+                const/4 v2, 0x6
+                return v2
+                :t
+                .packed-switch 0x0
+                    :c0
+                    :c1
+                    :c2
+                .end packed-switch
+            """
+        )
+
+        // Every case writes v2, and the first case writes it before v1, so v2 comes first.
+        assertEquals(2, method.findFreeRegister(1))
+        val provider = method.getFreeRegisterProvider(1, 1)
+        val registers = buildList { while (provider.hasFreeRegisters()) add(provider.getFreeRegister()) }
+        assertEquals(listOf(2, 1, 3, 4), registers)
+    }
 }
