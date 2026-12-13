@@ -269,6 +269,88 @@ internal class ResourceXmlTest {
         }
     }
 
+    /** @param loadAll Whether every resource of the file is loaded before they are looked up. */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `renamed, added and removed resources are found by their current name`(loadAll: Boolean) {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            // Listing the children loads every resource of the file.
+            if (loadAll) assertTrue(strings.root.children.size > 1, "every resource is loaded")
+            assertEquals("Hello", strings.resourceOrNull("hello")?.text)
+
+            strings.resourceOrNull("hello")!!.setAttribute("name", "greeted")
+            assertNull(strings.resourceOrNull("hello"), "a renamed resource no longer answers to its old name")
+            assertEquals("Hello", strings.resourceOrNull("greeted")?.text)
+
+            strings.root.appendChild("string") {
+                setAttribute("name", "hello")
+                text = "NewHello"
+            }
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+
+            strings.resourceOrNull("keep")!!.remove()
+            assertNull(strings.resourceOrNull("keep"), "a removed resource is not found")
+
+            strings.resourceOrNull("styled")!!.remove()
+            strings.root.appendChild("string") {
+                setAttribute("name", "styled")
+                text = "Restyled"
+            }
+            assertEquals("Restyled", strings.resourceOrNull("styled")?.text, "a resource added in place of a removed one is found")
+        }
+
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/strings.xml").use { strings ->
+            assertEquals("Hello", strings.resourceOrNull("greeted")?.text)
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+            assertNull(strings.resourceOrNull("keep"))
+            assertEquals("Restyled", strings.resourceOrNull("styled")?.text)
+        }
+    }
+
+    @Test
+    fun `a resource renamed to the name of one not loaded yet replaces it`() {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            strings.resourceOrNull("hello")!!.setAttribute("name", "app_name")
+            assertEquals("Hello", strings.resourceOrNull("app_name")?.text)
+
+            val names = strings.root.children.map { it.attribute("name") }
+            assertEquals(listOf("app_name", "keep", "styled", "escaped"), names, "the resource it replaces is not loaded")
+            assertEquals("Hello", strings.resourceOrNull("app_name")?.text)
+        }
+
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/strings.xml").use { strings ->
+            assertEquals("Hello", strings.resourceOrNull("app_name")?.text)
+            assertNull(strings.resourceOrNull("hello"))
+        }
+    }
+
+    /** @param loadAll Whether every resource of the file is loaded before they are looked up. */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `a resource added before the one of its name is renamed is kept`(loadAll: Boolean) {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            if (loadAll) assertTrue(strings.root.children.size > 1, "every resource is loaded")
+            val original = strings.resourceOrNull("hello")!!
+            strings.root.appendChild("string") {
+                setAttribute("name", "hello")
+                text = "NewHello"
+            }
+            original.setAttribute("name", "greeted")
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+        }
+
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/strings.xml").use { strings ->
+            assertEquals("Hello", strings.resourceOrNull("greeted")?.text)
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+        }
+    }
+
     @Test
     fun `a values file of a new configuration is added`() {
         val coder = coder()
