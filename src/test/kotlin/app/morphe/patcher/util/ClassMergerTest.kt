@@ -90,6 +90,24 @@ class ClassMergerTest {
     }
 
     @Test
+    fun `merge terminates when a cycle returns to the canonical head class`() {
+        val canonicalA = mutableClass("La;", 0, "Lb;")
+        val b = mutableClass("Lb;", 0, "La;")
+        val existingA = ImmutableClassDef("La;", 0, "Lb;", null, null, null, null, null)
+
+        val merged = existingA.merge(
+            publicVersionOf("La;", "Lb;"),
+            contextFor(mapOf("La;" to canonicalA, "Lb;" to b))
+        )
+
+        // The detached copy made for the immutable head is publicized and returned, and
+        // mergeExtensionStream installs it over the canonical instance the cycle skipped.
+        assertTrue(AccessFlags.PUBLIC.isSet(merged.accessFlags))
+        assertTrue(b.isPublic())
+        assertTrue(!canonicalA.isPublic())
+    }
+
+    @Test
     fun `merge publicizes a class with no superclass`() {
         val a = mutableClass("La;", 0, null)
 
