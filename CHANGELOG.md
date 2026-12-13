@@ -1,3 +1,10 @@
+## [2.9.1-dev.6](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.5...v2.9.1-dev.6) (2026-12-13)
+
+
+### Bug Fixes
+
+* Rewrite data descriptor entries only when the archive changed ([#338](https://github.com/MorpheApp/morphe-patcher/issues/338)) ([a356d22](https://github.com/MorpheApp/morphe-patcher/commit/a356d220ed3846e891209d36d9da0630f6482f70))
+
 ## [2.9.1-dev.5](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.4...v2.9.1-dev.5) (2026-12-13)
 
 
