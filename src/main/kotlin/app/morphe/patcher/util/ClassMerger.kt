@@ -191,11 +191,13 @@ internal object ClassMerger {
             targetClass: MutableClass,
             callback: MutableClass.() -> Unit
         ) {
-            callback(targetClass)
-
-            targetClass.superclass ?: return
-            mutableClassDefByOrNull(targetClass.superclass!!)?.let {
-                traverseClassHierarchy(it, callback)
+            // Seen by type, like the hierarchy walks in PatchInterfaces: a cyclic superclass
+            // chain (only from hand-assembled dex) would otherwise recurse forever.
+            val seen = HashSet<String>()
+            var current: MutableClass? = targetClass
+            while (current != null && seen.add(current.type)) {
+                current.callback()
+                current = current.superclass?.let { mutableClassDefByOrNull(it) }
             }
         }
 
