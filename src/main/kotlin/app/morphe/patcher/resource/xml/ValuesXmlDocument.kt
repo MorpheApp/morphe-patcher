@@ -181,38 +181,43 @@ internal class ValuesXmlDocument(
         fullyLoaded = true
         val nodes = root.rawNodes()
         val current = nodes.toList()
+        // Dropped elements keep their parent for the sweep below, so -1 keeps index reporting
+        // them as absent from the list, as a scan of the list would.
         current.forEach { if (it is TreeElement) it.indexInParent = -1 }
         nodes.clear()
 
         // Resources this document added or renamed, which replace those of the table with their name.
-        val added = current.mapNotNullTo(HashSet()) { node ->
-            (node as? TreeElement)?.attributes?.get("name")?.takeIf { it != loadedNames[node] }
-        }
-
-        if (table != null) {
-            val pending = tableNames.filter {
-                it !in loaded && it !in edits.removed && it !in edits.elements && it !in added
-            }.toSet()
-            val decoded = if (pending.isEmpty()) emptyMap() else {
-                table.decode(if (pending.size == tableNames.size) null else pending)
-                    .map { it.toTreeElement() }.associateBy { it.attribute("name").orEmpty() }
+        try {
+            val added = current.mapNotNullTo(HashSet()) { node ->
+                (node as? TreeElement)?.attributes?.get("name")?.takeIf { it != loadedNames[node] }
             }
-            table.names().forEach { name ->
-                if (name in edits.removed || (name in added && name !in loaded)) return@forEach
-                val element = loaded[name] ?: edits.elements[name]?.copyTo(this) ?: decoded[name] ?: return@forEach
-                if (name !in loaded) load(name, element)
-                if (element.parentElement != null) nodes += element
+
+            if (table != null) {
+                val pending = tableNames.filter {
+                    it !in loaded && it !in edits.removed && it !in edits.elements && it !in added
+                }.toSet()
+                val decoded = if (pending.isEmpty()) emptyMap() else {
+                    table.decode(if (pending.size == tableNames.size) null else pending)
+                        .map { it.toTreeElement() }.associateBy { it.attribute("name").orEmpty() }
+                }
+                table.names().forEach { name ->
+                    if (name in edits.removed || (name in added && name !in loaded)) return@forEach
+                    val element = loaded[name] ?: edits.elements[name]?.copyTo(this) ?: decoded[name] ?: return@forEach
+                    if (name !in loaded) load(name, element)
+                    if (element.parentElement != null) nodes += element
+                }
             }
-        }
 
-        edits.elements.forEach { (name, edited) ->
-            if (name in tableNames || name in loaded || name in added) return@forEach
-            load(name, edited.copyTo(this))
-            nodes += loaded.getValue(name)
-        }
+            edits.elements.forEach { (name, edited) ->
+                if (name in tableNames || name in loaded || name in added) return@forEach
+                load(name, edited.copyTo(this))
+                nodes += loaded.getValue(name)
+            }
 
-        current.forEach { node -> if (node !in nodes && (node !is TreeElement || node.parentElement != null)) nodes += node }
-        root.reindexChildren()
+            current.forEach { node -> if (node !in nodes && (node !is TreeElement || node.parentElement != null)) nodes += node }
+        } finally {
+            root.reindexChildren()
+        }
     }
 
     override fun onChanged(element: TreeElement) {
