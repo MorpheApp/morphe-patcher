@@ -182,20 +182,31 @@ internal object ClassMerger {
 
     private object Utils {
         /**
-         * traverse the class hierarchy starting from the given root class
+         * Traverse the class hierarchy starting from the given root class.
+         *
+         * A superclass cycle is only checked for if [BytecodePatchContext.validate] is set.
+         * Such a class hierarchy is invalid and the app cannot run, so the check is not done
+         * for every merge, and without it a cycle never finishes traversing.
          *
          * @param targetClass the class to start traversing the class hierarchy from
          * @param callback function that is called for every class in the hierarchy
+         * @throws IllegalStateException if [BytecodePatchContext.validate] is set and the
+         *         superclasses form a cycle.
          */
         fun BytecodePatchContext.traverseClassHierarchy(
             targetClass: MutableClass,
             callback: MutableClass.() -> Unit
         ) {
-            callback(targetClass)
-
-            targetClass.superclass ?: return
-            mutableClassDefByOrNull(targetClass.superclass!!)?.let {
-                traverseClassHierarchy(it, callback)
+            val seen = if (validate) LinkedHashSet<String>() else null
+            var current: MutableClass? = targetClass
+            while (current != null) {
+                if (seen != null && !seen.add(current.type)) {
+                    throw IllegalStateException(
+                        "Superclass cycle: ${seen.joinToString(" -> ")} -> ${current.type}"
+                    )
+                }
+                current.callback()
+                current = current.superclass?.let { mutableClassDefByOrNull(it) }
             }
         }
 
