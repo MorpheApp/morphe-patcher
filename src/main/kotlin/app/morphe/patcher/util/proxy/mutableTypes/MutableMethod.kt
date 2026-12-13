@@ -9,6 +9,7 @@
 package app.morphe.patcher.util.proxy.mutableTypes
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.util.RegisterLiveness
 import app.morphe.patcher.util.RegisterShift
 import app.morphe.patcher.util.RegisterShiftException
 import app.morphe.patcher.util.numberOfParameterRegisters
@@ -18,6 +19,7 @@ import com.android.tools.smali.dexlib2.HiddenApiRestriction
 import com.android.tools.smali.dexlib2.base.reference.BaseMethodReference
 import com.android.tools.smali.dexlib2.builder.BuilderDebugItem
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
+import com.android.tools.smali.dexlib2.builder.Label
 import com.android.tools.smali.dexlib2.builder.MethodLocation
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.builder.debug.BuilderEndLocal
@@ -25,6 +27,7 @@ import com.android.tools.smali.dexlib2.builder.debug.BuilderRestartLocal
 import com.android.tools.smali.dexlib2.builder.debug.BuilderStartLocal
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.MethodImplementation
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 class MutableMethod(method: Method) :
     BaseMethodReference(),
@@ -62,6 +65,19 @@ class MutableMethod(method: Method) :
         private set
 
     /**
+     * The value of [registerLiveness], or null if it was not made since the last change
+     * of the instructions or catch blocks.
+     */
+    private var liveness: RegisterLiveness? = null
+
+    /**
+     * The registers that are live before each instruction. It is kept until the instructions
+     * or catch blocks change, so free register searches in between reuse it.
+     */
+    internal val registerLiveness: RegisterLiveness
+        get() = liveness ?: RegisterLiveness(this).also { liveness = it }
+
+    /**
      * The mutable classes this method was added to, which are told when the instructions change.
      * A class this method was removed from is kept, which only makes it check its methods again.
      */
@@ -74,12 +90,22 @@ class MutableMethod(method: Method) :
     private fun instructionsChanged() {
         val stamp = ChangeStamps.next()
         instructionsChangeStamp = stamp
+        liveness = null
         owners.forEach { owner -> owner.methodsChanged(stamp) }
     }
 
     /**
-     * A mutable implementation that tells this method when its instructions change.
-     * All changes of the instructions are done with the methods overridden here.
+     * Catch blocks change which registers are live, but not the instructions,
+     * so the instructions keep their change stamp.
+     */
+    private fun catchBlocksChanged() {
+        liveness = null
+    }
+
+    /**
+     * A mutable implementation that tells this method when its instructions or catch blocks change.
+     * All such changes are done with the methods overridden here. Changing the elements of a payload
+     * instruction is not seen, so a payload is changed by replacing the instruction.
      */
     private inner class Implementation(implementation: MethodImplementation) :
         MutableMethodImplementation(implementation) {
@@ -113,6 +139,31 @@ class MutableMethod(method: Method) :
         override fun swapInstructions(index1: Int, index2: Int) {
             super.swapInstructions(index1, index2)
             instructionsChanged()
+        }
+
+        override fun addCatch(
+            exceptionType: TypeReference?,
+            startLabel: Label,
+            endLabel: Label,
+            handlerLabel: Label
+        ) {
+            super.addCatch(exceptionType, startLabel, endLabel, handlerLabel)
+            catchBlocksChanged()
+        }
+
+        override fun addCatch(
+            exceptionType: String?,
+            startLabel: Label,
+            endLabel: Label,
+            handlerLabel: Label
+        ) {
+            super.addCatch(exceptionType, startLabel, endLabel, handlerLabel)
+            catchBlocksChanged()
+        }
+
+        override fun addCatch(startLabel: Label, endLabel: Label, handlerLabel: Label) {
+            super.addCatch(startLabel, endLabel, handlerLabel)
+            catchBlocksChanged()
         }
     }
 

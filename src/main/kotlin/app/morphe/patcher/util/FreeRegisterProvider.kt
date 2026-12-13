@@ -35,6 +35,7 @@ import app.morphe.patcher.util.FreeRegisterProvider.Companion.wideFirstRegisterR
 import app.morphe.patcher.util.FreeRegisterProvider.Companion.wideSecondRegisterOpcodes
 import app.morphe.patcher.util.FreeRegisterProvider.Companion.wideThirdRegisterOpcodes
 import app.morphe.patcher.util.FreeRegisterProvider.Companion.writeOpcodes
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcode.*
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
@@ -398,7 +399,8 @@ internal fun Method.orderedFreeRegisters(
     alsoLiveAt: Collection<Int> = emptyList(),
 ): List<Int> {
     val implementation = checkNotNull(implementation) { "Method has no implementation: $this" }
-    val liveness = RegisterLiveness(this)
+    // A mutable method keeps its liveness until it changes, so searches in between reuse it.
+    val liveness = if (this is MutableMethod) registerLiveness else RegisterLiveness(this)
     val live = if (includeLiveBefore) {
         liveness.liveForInsertion(index, asOriginalInstruction)
     } else {
@@ -407,14 +409,14 @@ internal fun Method.orderedFreeRegisters(
     alsoLiveAt.forEach { live.or(liveness.liveBefore(it)) }
 
     val excluded = registersToExclude.toSet()
-    val searched = if (includeLiveBefore && index < instructions.count()) {
+    val searched = if (includeLiveBefore && index < liveness.instructionCount) {
         findFreeRegistersInternal(
             startIndex = index,
             numberOfFreeRegistersNeeded = numberOfFreeRegistersNeeded.coerceAtLeast(1),
             currentDepth = 0,
             foundFreeRegistersAtIndex = mutableMapOf(),
             registersToExclude = registersToExclude.toList(),
-            offsetArray = instructionCodeOffsets()
+            offsetArray = liveness.codeOffsets
         ).filter { !live.get(it) }
     } else {
         emptyList()
@@ -461,8 +463,8 @@ private fun Method.findFreeRegistersInternal(
     check(implementation != null) {
         "Method has no implementation: $this"
     }
-    check(startIndex >= 0 && startIndex < instructions.count()) {
-        "startIndex out of bounds: $startIndex methodInstructionCount: ${instructions.count()}"
+    check(startIndex >= 0 && startIndex < offsetArray.size) {
+        "startIndex out of bounds: $startIndex methodInstructionCount: ${offsetArray.size}"
     }
     check(numberOfFreeRegistersNeeded > 0) {
         "numberOfFreeRegistersNeeded must be greater than zero: $numberOfFreeRegistersNeeded"
@@ -482,7 +484,7 @@ private fun Method.findFreeRegistersInternal(
     val freeRegisters = mutableSetOf<Int>()
     foundFreeRegistersAtIndex[startIndex] = freeRegisters
 
-    for (i in startIndex until instructions.count()) {
+    for (i in startIndex until offsetArray.size) {
         val instruction = getInstruction(i)
         val instructionRegisters = instruction.registersAccessed
 
@@ -662,8 +664,8 @@ private fun Method.findInstructionIndexByOffset(
     targetOffset: Int,
     offsetArray: IntArray
 ): Int {
-    // Simple linear search using indexOfFirst
-    val index = offsetArray.indexOfFirst { it == targetOffset }
+    // Code offsets increase with the instruction index, so binary search finds the target.
+    val index = offsetArray.binarySearch(targetOffset)
     if (index >= 0) {
         return index
     }
@@ -767,19 +769,3 @@ internal val Instruction.isSwitchInstruction: Boolean
  */
 internal val Instruction.isReturnInstruction: Boolean
     get() = this.opcode in returnOpcodes
-
-/**
- * Maps each instruction index to its starting code unit offset, so that branch targets
- * (given as code unit offsets) can be resolved back to instruction indices.
- */
-private fun Method.instructionCodeOffsets(): IntArray {
-    val instructionList = this.implementation?.instructions?.toList() ?: return IntArray(0)
-    val offsets = IntArray(instructionList.size)
-    var offset = 0
-    instructionList.forEachIndexed { index, instruction ->
-        offsets[index] = offset
-        offset += instruction.codeUnits
-    }
-    return offsets
-}
-
