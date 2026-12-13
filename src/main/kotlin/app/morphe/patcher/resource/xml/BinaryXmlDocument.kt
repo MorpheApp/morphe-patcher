@@ -192,6 +192,19 @@ internal class BinaryElement(
             return result
         }
 
+    // Counted on the nodes of the parent, as the interface default wraps every child in a new list.
+    override val index: Int
+        get() {
+            checkUsable()
+            val parent = element.parentElement ?: return -1
+            var index = 0
+            for (node in parent) {
+                if (node === element) return index
+                if (node is ResXmlElement) index++
+            }
+            return -1
+        }
+
     override var text: String
         get() {
             checkUsable()

@@ -124,6 +124,7 @@ internal open class TreeElement(
 
     override val index: Int
         get() {
+            checkUsable()
             val parent = parentElement ?: return -1
             parent.indexChildren()
             return indexInParent

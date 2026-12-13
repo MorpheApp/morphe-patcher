@@ -12,6 +12,7 @@ import app.morphe.patcher.util.Document
 import app.morphe.patcher.xml.ResourceXml
 import app.morphe.patcher.xml.XmlElement
 import com.reandroid.apk.ApkModule
+import com.reandroid.arsc.chunk.xml.ResXmlDocument
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -603,7 +604,7 @@ internal class ResourceXmlTest {
     @Test
     fun `elements keep their index through structural changes`() {
         val coder = coder()
-        coder.xml("res/values/strings.xml").use { strings ->
+        val root = coder.xml("res/values/strings.xml").use { strings ->
             assertEquals(-1, strings.root.index)
             val children = strings.root.children // Loads every resource.
             children.forEachIndexed { expected, element -> assertEquals(expected, element.index) }
@@ -632,7 +633,9 @@ internal class ResourceXmlTest {
             val all = strings.root.children
             strings.root.removeChildren()
             assertTrue(all.all { it.index == -1 } && strings.root.children.isEmpty())
+            strings.root
         }
+        assertFailsWith<IllegalStateException> { root.index }
     }
 
     @Test
@@ -666,5 +669,48 @@ internal class ResourceXmlTest {
         assertEquals(0, a.index)
         assertEquals(1, b.index)
         assertEquals(0, b.children.single().index)
+    }
+
+    @Test
+    fun `binary elements are indexed among their siblings`() {
+        val resDocument = ResXmlDocument()
+        val resRoot = resDocument.newElement("root")
+        resRoot.newElement("item")
+        resRoot.newText().text = "text"
+        resRoot.newElement("item")
+        val document = BinaryXmlDocument(
+            BinaryXmlState("res/layout/probe.xml", "res/layout/probe.xml", "com.example", resDocument)
+        ) {}
+
+        document.use {
+            assertEquals(-1, document.root.index)
+            val (first, second) = document.root.children
+            assertEquals(0, first.index)
+            assertEquals(1, second.index)
+
+            val appended = document.root.appendChild("item") {}
+            assertEquals(2, appended.index)
+
+            val inserted = document.root.insertChild(0, "item") {}
+            assertEquals(0, inserted.index)
+            assertEquals(1, first.index)
+
+            first.remove()
+            assertEquals(-1, first.index)
+            assertEquals(0, inserted.index)
+            assertEquals(1, second.index)
+
+            val nested = second.appendChild("item") {}
+            second.text = "x"
+            assertEquals(-1, nested.index)
+
+            val nestedOfAppended = appended.appendChild("item") {}
+            appended.removeChildren()
+            assertEquals(-1, nestedOfAppended.index)
+            assertTrue(appended.children.isEmpty())
+
+            document.close()
+            assertFailsWith<IllegalStateException> { first.index }
+        }
     }
 }
