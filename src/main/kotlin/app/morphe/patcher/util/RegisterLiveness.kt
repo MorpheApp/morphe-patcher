@@ -29,7 +29,10 @@ internal class RegisterLiveness(method: Method) {
 
     val registerCount = implementation.registerCount
 
-    private val instructions: List<Instruction> = implementation.instructions.toList()
+    /**
+     * The number of instructions. The list built for the analysis is not kept after construction.
+     */
+    private val instructionCount: Int
 
     /**
      * A try block as instruction indices. [endIndex] is exclusive.
@@ -41,7 +44,9 @@ internal class RegisterLiveness(method: Method) {
     private val liveIn: Array<BitSet>
 
     init {
+        val instructions = implementation.instructions.toList()
         val count = instructions.size
+        instructionCount = count
         val codeOffsets = IntArray(count + 1)
         for (i in 0 until count) {
             codeOffsets[i + 1] = codeOffsets[i] + instructions[i].codeUnits
@@ -155,10 +160,10 @@ internal class RegisterLiveness(method: Method) {
      *         Nothing is live after the last instruction.
      */
     fun liveBefore(index: Int): BitSet {
-        require(index in 0..instructions.size) {
-            "Index out of bounds: $index instruction count: ${instructions.size}"
+        require(index in 0..instructionCount) {
+            "Index out of bounds: $index instruction count: $instructionCount"
         }
-        return if (index == instructions.size) BitSet() else liveIn[index].clone() as BitSet
+        return if (index == instructionCount) BitSet() else liveIn[index].clone() as BitSet
     }
 
     /**
