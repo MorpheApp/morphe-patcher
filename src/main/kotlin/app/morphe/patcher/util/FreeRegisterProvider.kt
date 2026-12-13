@@ -448,11 +448,11 @@ internal class RegisterAnalysis(
 )
 
 /**
- * The analysis of this method, reused across searches until its instructions change.
+ * The analysis of this method, reused across searches until its instructions or catch blocks change.
  *
  * Only [MutableMethod] caches, keyed by its change stamp: patches search mutable methods, and
- * the stamp covers instruction edits and registers added before the parameter registers. Any
- * other method is analyzed fresh, since it has no stamp to tell changes by.
+ * the stamp covers instruction edits, added catch blocks, and registers added before the
+ * parameter registers. Any other method is analyzed fresh, since it has no stamp to tell changes by.
  */
 private fun Method.registerAnalysis(): RegisterAnalysis {
     if (this is MutableMethod) {

@@ -58,8 +58,8 @@ class MutableMethod(method: Method) :
         get() = implementationDelegate.isInitialized()
 
     /**
-     * The [ChangeStamps] stamp of the last change of the instructions, or 0 if the instructions
-     * are the same as the instructions of [sourceMethod].
+     * The [ChangeStamps] stamp of the last change of the instructions or catch blocks, or 0 if
+     * both are the same as in [sourceMethod].
      */
     internal var instructionsChangeStamp = 0L
         private set
