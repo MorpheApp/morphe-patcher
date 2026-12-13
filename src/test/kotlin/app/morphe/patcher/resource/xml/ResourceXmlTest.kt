@@ -696,6 +696,18 @@ internal class ResourceXmlTest {
             assertEquals(-1, first.index)
             assertEquals(0, inserted.index)
             assertEquals(1, second.index)
+
+            val nested = second.appendChild("item") {}
+            second.text = "x"
+            assertEquals(-1, nested.index)
+
+            val nestedOfAppended = appended.appendChild("item") {}
+            appended.removeChildren()
+            assertEquals(-1, nestedOfAppended.index)
+            assertTrue(appended.children.isEmpty())
+
+            document.close()
+            assertFailsWith<IllegalStateException> { first.index }
         }
     }
 }
