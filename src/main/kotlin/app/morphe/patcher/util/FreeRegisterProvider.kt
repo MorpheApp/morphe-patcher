@@ -35,6 +35,7 @@ import app.morphe.patcher.util.FreeRegisterProvider.Companion.wideFirstRegisterR
 import app.morphe.patcher.util.FreeRegisterProvider.Companion.wideSecondRegisterOpcodes
 import app.morphe.patcher.util.FreeRegisterProvider.Companion.wideThirdRegisterOpcodes
 import app.morphe.patcher.util.FreeRegisterProvider.Companion.writeOpcodes
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcode.*
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
@@ -398,7 +399,8 @@ internal fun Method.orderedFreeRegisters(
     alsoLiveAt: Collection<Int> = emptyList(),
 ): List<Int> {
     val implementation = checkNotNull(implementation) { "Method has no implementation: $this" }
-    val liveness = RegisterLiveness(this)
+    val analysis = registerAnalysis()
+    val liveness = analysis.liveness
     val live = if (includeLiveBefore) {
         liveness.liveForInsertion(index, asOriginalInstruction)
     } else {
@@ -414,7 +416,7 @@ internal fun Method.orderedFreeRegisters(
             currentDepth = 0,
             foundFreeRegistersAtIndex = mutableMapOf(),
             registersToExclude = registersToExclude.toList(),
-            offsetArray = instructionCodeOffsets()
+            offsetArray = analysis.codeOffsets
         ).filter { !live.get(it) }
     } else {
         emptyList()
@@ -434,6 +436,34 @@ internal fun Method.orderedFreeRegisters(
 
         if (firstIsFourBit) -1 else 1
     }
+}
+
+/**
+ * The whole-method analysis a free-register search needs: where each register is live,
+ * and the code offset of each instruction.
+ */
+internal class RegisterAnalysis(
+    val liveness: RegisterLiveness,
+    val codeOffsets: IntArray
+)
+
+/**
+ * The analysis of this method, reused across searches until its instructions change.
+ *
+ * Only [MutableMethod] caches, keyed by its change stamp: patches search mutable methods, and
+ * the stamp covers instruction edits and registers added before the parameter registers. Any
+ * other method is analyzed fresh, since it has no stamp to tell changes by.
+ */
+private fun Method.registerAnalysis(): RegisterAnalysis {
+    if (this is MutableMethod) {
+        val stamp = instructionsChangeStamp
+        cachedRegisterAnalysis?.let { if (cachedRegisterAnalysisStamp == stamp) return it }
+        return RegisterAnalysis(RegisterLiveness(this), instructionCodeOffsets()).also {
+            cachedRegisterAnalysis = it
+            cachedRegisterAnalysisStamp = stamp
+        }
+    }
+    return RegisterAnalysis(RegisterLiveness(this), instructionCodeOffsets())
 }
 
 /**
@@ -662,8 +692,8 @@ private fun Method.findInstructionIndexByOffset(
     targetOffset: Int,
     offsetArray: IntArray
 ): Int {
-    // Simple linear search using indexOfFirst
-    val index = offsetArray.indexOfFirst { it == targetOffset }
+    // Code offsets increase with the instruction index, so binary search finds the target.
+    val index = offsetArray.binarySearch(targetOffset)
     if (index >= 0) {
         return index
     }

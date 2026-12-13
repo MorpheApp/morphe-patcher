@@ -9,6 +9,7 @@
 package app.morphe.patcher.util.proxy.mutableTypes
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.util.RegisterAnalysis
 import app.morphe.patcher.util.RegisterShift
 import app.morphe.patcher.util.RegisterShiftException
 import app.morphe.patcher.util.numberOfParameterRegisters
@@ -60,6 +61,13 @@ class MutableMethod(method: Method) :
      */
     internal var instructionsChangeStamp = 0L
         private set
+
+    /**
+     * Whole-method analysis cached for free-register searches, built at [cachedRegisterAnalysisStamp]
+     * and reused while [instructionsChangeStamp] stays there. Real stamps are 0 or positive, so -1 never matches.
+     */
+    internal var cachedRegisterAnalysis: RegisterAnalysis? = null
+    internal var cachedRegisterAnalysisStamp = -1L
 
     /**
      * The mutable classes this method was added to, which are told when the instructions change.
