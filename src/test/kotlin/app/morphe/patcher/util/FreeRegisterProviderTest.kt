@@ -456,4 +456,27 @@ class FreeRegisterProviderTest {
         // The handler reads v1, so code inserted inside the try block can no longer overwrite it.
         assertEquals(2, method.findFreeRegister(2))
     }
+
+    @Test
+    fun `finds a free register past thousands of conditional branches`() {
+        val method = method(
+            registers = 3,
+            returnType = "I",
+            body = "const/4 v0, 0x1\n" + "if-eqz v0, :end\n".repeat(3000) + ":end\nreturn v0\n"
+        )
+
+        assertEquals(1, method.findFreeRegister(1))
+    }
+
+    @Test
+    fun `finds a free register past thousands of gotos`() {
+        val body = "const/4 v0, 0x1\n" + (1..3000).joinToString("") { "goto :l$it\n:l$it\n" } + "return v0\n"
+        val method = method(
+            registers = 3,
+            returnType = "I",
+            body = body
+        )
+
+        assertEquals(1, method.findFreeRegister(1))
+    }
 }
