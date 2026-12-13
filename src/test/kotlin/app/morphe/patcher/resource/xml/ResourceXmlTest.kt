@@ -604,7 +604,7 @@ internal class ResourceXmlTest {
     @Test
     fun `elements keep their index through structural changes`() {
         val coder = coder()
-        coder.xml("res/values/strings.xml").use { strings ->
+        val root = coder.xml("res/values/strings.xml").use { strings ->
             assertEquals(-1, strings.root.index)
             val children = strings.root.children // Loads every resource.
             children.forEachIndexed { expected, element -> assertEquals(expected, element.index) }
@@ -633,7 +633,9 @@ internal class ResourceXmlTest {
             val all = strings.root.children
             strings.root.removeChildren()
             assertTrue(all.all { it.index == -1 } && strings.root.children.isEmpty())
+            strings.root
         }
+        assertFailsWith<IllegalStateException> { root.index }
     }
 
     @Test
