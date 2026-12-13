@@ -13,6 +13,9 @@ import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.profile.BaselineProfile
 import com.android.apksig.ApkVerifier
 import com.android.apksig.apk.ApkFormatException
+import com.android.tools.build.apkzlib.bytestorage.ByteStorageFactory
+import com.android.tools.build.apkzlib.bytestorage.TemporaryDirectory
+import com.android.tools.build.apkzlib.bytestorage.TemporaryDirectoryStorage
 import com.android.tools.build.apkzlib.zip.AlignmentRules
 import com.android.tools.build.apkzlib.zip.CompressionMethod
 import com.android.tools.build.apkzlib.zip.DataDescriptorType
@@ -66,7 +69,9 @@ object ApkUtils {
 
     /**
      * The options every archive is written with: aligned as [writeAlignedApk] aligns, and compressed in
-     * parallel at [COMPRESSION_LEVEL]. An entry that does not shrink is stored.
+     * parallel at [COMPRESSION_LEVEL]. An entry that does not shrink is stored. Added data spools to
+     * temporary files instead of heap chunks, so large entries never sit in memory while they wait to
+     * be written.
      */
     internal val zFileOptions =
         ZFileOptions().setAlignmentRule(
@@ -75,6 +80,9 @@ object ApkUtils {
                 AlignmentRules.constant(DEFAULT_ALIGNMENT)
             )
         ).setCompressor(DeflateExecutionCompressor(ForkJoinPool.commonPool(), COMPRESSION_LEVEL))
+            .setStorageFactory(
+                ByteStorageFactory { TemporaryDirectoryStorage(TemporaryDirectory::newSystemTemporaryDirectory) }
+            )
 
     /**
      * Copies [source] over [target] with the file copy of the platform, which is several times faster
