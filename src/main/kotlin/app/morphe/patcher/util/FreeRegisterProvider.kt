@@ -438,6 +438,10 @@ internal fun Method.orderedFreeRegisters(
     }
 }
 
+private enum class FreeRegisterSearchStage {
+    SCAN, UNCONDITIONAL, CONDITIONAL_BRANCH, CONDITIONAL_FALLTHROUGH, SWITCH
+}
+
 /**
  * Returns all free registers found starting from [startIndex]. Follows all branch and switch paths.
  *
@@ -472,148 +476,219 @@ private fun Method.findFreeRegistersInternal(
 
     fun Collection<Int>.numberOf4BitRegisters() = this.count { it < 16 }
 
-    foundFreeRegistersAtIndex[startIndex]?.let {
-        // Recursive call to a branch index that has already been explored.
-        return (it - registersToExclude.toSet()).toList()
+    // Explicit stack instead of recursion: following thousands of conditional branches recursed
+    // once per branch and overflowed the JVM stack. Stages mirror the recursive calls, including
+    // memo entries that are still being filled when a loop branches back to their index.
+    class Frame(
+        val startIndex: Int,
+        val depth: Int,
+        val excluded: List<Int>
+    ) {
+        var entered = false
+        var freeRegisters: MutableSet<Int>? = null
+        val usedRegisters = excluded.toMutableSet()
+        var scanIndex = startIndex
+        var stage = FreeRegisterSearchStage.SCAN
+        var usedAtBranch: List<Int> = excluded
+        var branchInstructionIndex = -1
+        var branchResult: List<Int>? = null
+        var switchTargets: List<Int> = emptyList()
+        var switchNext = 0
+        var switchCommon: MutableSet<Int>? = null
     }
 
-    val usedRegisters = registersToExclude.toMutableSet()
-    // The map holds this set, so registers added to it after exploring branches are also
-    // available to later visits of this index. A loop back to this index while it is still
-    // being explored sees only the registers found so far, which every path from here writes to.
-    val freeRegisters = mutableSetOf<Int>()
-    foundFreeRegistersAtIndex[startIndex] = freeRegisters
+    val stack = mutableListOf(Frame(startIndex, currentDepth, registersToExclude))
+    var childResult: List<Int>? = null
 
-    for (i in startIndex until offsetArray.size) {
-        val instruction = getInstruction(i)
-        val instructionRegisters = instruction.registersAccessed
+    fun complete(frame: Frame, result: List<Int>) {
+        stack.removeAt(stack.lastIndex)
+        childResult = result
+    }
 
-        // Check for write-only registers.
-        // 2addr opcodes always read the register they write to.
-        val writeRegister = instruction.writeRegister
-        if (writeRegister != null && instruction.opcode !in readModifyWriteOpcodes) {
-            // A wide write replaces both registers of the pair.
-            val writtenRegisters = if (instruction.opcode.setsWideRegister()) {
-                listOf(writeRegister, writeRegister + 1)
-            } else {
-                listOf(writeRegister)
+    while (stack.isNotEmpty()) {
+        val frame = stack.last()
+
+        if (!frame.entered) {
+            check(frame.startIndex >= 0 && frame.startIndex < offsetArray.size) {
+                "startIndex out of bounds: ${frame.startIndex} methodInstructionCount: ${offsetArray.size}"
+            }
+            val memo = foundFreeRegistersAtIndex[frame.startIndex]
+            if (memo != null) {
+                // Recursive call to a branch index that has already been explored.
+                complete(frame, (memo - frame.excluded.toSet()).toList())
+                continue
+            }
+            // The map holds this set, so registers added to it after exploring branches are also
+            // available to later visits of this index. A loop back to this index while it is still
+            // being explored sees only the registers found so far, which every path from here writes to.
+            val freeRegisters = mutableSetOf<Int>()
+            foundFreeRegistersAtIndex[frame.startIndex] = freeRegisters
+            frame.freeRegisters = freeRegisters
+            frame.entered = true
+        }
+
+        val freeRegisters = frame.freeRegisters!!
+        when (frame.stage) {
+            FreeRegisterSearchStage.SCAN -> {
+                var yielded = false
+                while (!yielded && frame.scanIndex < offsetArray.size) {
+                    val i = frame.scanIndex
+                    val instruction = getInstruction(i)
+                    val instructionRegisters = instruction.registersAccessed
+
+                    // Check for write-only registers.
+                    // 2addr opcodes always read the register they write to.
+                    val writeRegister = instruction.writeRegister
+                    if (writeRegister != null && instruction.opcode !in readModifyWriteOpcodes) {
+                        // A wide write replaces both registers of the pair.
+                        val writtenRegisters = if (instruction.opcode.setsWideRegister()) {
+                            listOf(writeRegister, writeRegister + 1)
+                        } else {
+                            listOf(writeRegister)
+                        }
+
+                        for (register in writtenRegisters) {
+                            if (register in frame.usedRegisters) continue
+
+                            // Check if this register is ONLY written to (not also read)
+                            // If it appears only once, it's write-only (to write).
+                            // If it appears more than once, it's also read.
+                            val occurrences = instructionRegisters.count { it == register }
+                            if (occurrences > 1) continue
+
+                            if (logFreeRegisterSearch) println(" found free register at $i: $register " +
+                                    "opcode: " + instruction.opcode + " reference: " + (instruction as? ReferenceInstruction)?.reference)
+                            freeRegisters.add(register)
+                            // If the requested number of free registers is found and this is not a branch,
+                            // then no additional searching is needed.
+                            // But if this is a branch, then this all free registers should be found
+                            // because the intersection of free registers from different branches may be
+                            // less than the requested number of registers.
+                            if (frame.depth == 0 && freeRegisters.numberOf4BitRegisters() >= numberOfFreeRegistersNeeded) {
+                                complete(frame, freeRegisters.toList())
+                                yielded = true
+                                break
+                            }
+                        }
+                        if (yielded) break
+                    }
+
+                    // Mark all registers used by this instruction as "used".
+                    frame.usedRegisters.addAll(instructionRegisters)
+
+                    // If we hit a return, all unused registers on this path are free.
+                    if (instruction.isReturnInstruction) {
+                        val allRegisters = (0 until implementation!!.registerCount).toList()
+                        val unusedRegisters = allRegisters - frame.usedRegisters
+                        freeRegisters.addAll(unusedRegisters)
+                        if (logFreeRegisterSearch) println(" encountered return index: $i and found: $freeRegisters")
+                        complete(frame, freeRegisters.toList())
+                        yielded = true
+                        break
+                    }
+
+                    if (instruction.isSwitchInstruction) {
+                        if (logFreeRegisterSearch) println(" encountered switch index: $i opcode: " + instruction.opcode)
+                        val payloadIndex = getBranchTargetInstructionIndex(instruction, i, offsetArray)
+                        val payload = getInstruction(payloadIndex) as SwitchPayload
+
+                        // Case offsets are relative to the switch instruction, not the payload.
+                        val targetIndices = if (payload is BuilderSwitchPayload) {
+                            payload.switchElements.map { it.target.location.index }
+                        } else {
+                            payload.switchElements.map {
+                                findInstructionIndexByOffset(offsetArray[i] + it.offset, offsetArray)
+                            }
+                        } + (i + 1) // No case matched.
+
+                        // A register is free only if it is free on every path.
+                        frame.usedAtBranch = frame.usedRegisters.toList()
+                        frame.switchTargets = targetIndices.distinct()
+                        frame.switchNext = 0
+                        frame.switchCommon = null
+                        frame.stage = FreeRegisterSearchStage.SWITCH
+                        stack.add(Frame(frame.switchTargets[0], frame.depth + 1, frame.usedAtBranch))
+                        yielded = true
+                        break
+                    }
+
+                    if (instruction.isUnconditionalBranchInstruction) {
+                        if (logFreeRegisterSearch) println(" encountered unconditional branch index: $i opcode: " + instruction.opcode)
+
+                        // Continue searching from the go-to index.
+                        frame.stage = FreeRegisterSearchStage.UNCONDITIONAL
+                        stack.add(
+                            Frame(
+                                getBranchTargetInstructionIndex(instruction, i, offsetArray),
+                                frame.depth, // Same depth since it's a continuation of single path.
+                                frame.usedRegisters.toList()
+                            )
+                        )
+                        yielded = true
+                        break
+                    }
+
+                    if (instruction.isConditionalBranchInstruction) {
+                        if (logFreeRegisterSearch) println(" encountered conditional branch index: $i opcode: " + instruction.opcode)
+                        frame.usedAtBranch = frame.usedRegisters.toList()
+                        frame.branchInstructionIndex = i
+                        frame.stage = FreeRegisterSearchStage.CONDITIONAL_BRANCH
+                        stack.add(
+                            Frame(
+                                getBranchTargetInstructionIndex(instruction, i, offsetArray),
+                                frame.depth + 1,
+                                frame.usedAtBranch
+                            )
+                        )
+                        yielded = true
+                        break
+                    }
+
+                    frame.scanIndex++
+                }
+                if (!yielded) {
+                    // A return or branch instruction will be encountered before all instructions can be iterated.
+                    // Some methods have switch payload instructions after the last actual instruction,
+                    // but these cannot be reached through normal control flow.
+                    throw IllegalArgumentException("Start index is outside normal control flow: ${frame.startIndex}")
+                }
             }
 
-            for (register in writtenRegisters) {
-                if (register in usedRegisters) continue
+            FreeRegisterSearchStage.UNCONDITIONAL -> {
+                freeRegisters.addAll(childResult!!)
+                complete(frame, freeRegisters.toList())
+            }
 
-                // Check if this register is ONLY written to (not also read)
-                // If it appears only once, it's write-only (to write).
-                // If it appears more than once, it's also read.
-                val occurrences = instructionRegisters.count { it == register }
-                if (occurrences > 1) continue
+            FreeRegisterSearchStage.CONDITIONAL_BRANCH -> {
+                if (logFreeRegisterSearch) println(" branch registers: $childResult")
+                frame.branchResult = childResult
+                frame.stage = FreeRegisterSearchStage.CONDITIONAL_FALLTHROUGH
+                stack.add(Frame(frame.branchInstructionIndex + 1, frame.depth + 1, frame.usedAtBranch))
+            }
 
-                if (logFreeRegisterSearch) println(" found free register at $i: $register " +
-                        "opcode: " + instruction.opcode + " reference: " + (instruction as? ReferenceInstruction)?.reference)
-                freeRegisters.add(register)
-                // If the requested number of free registers is found and this is not a branch,
-                // then no additional searching is needed.
-                // But if this is a branch, then this all free registers should be found
-                // because the intersection of free registers from different branches may be
-                // less than the requested number of registers.
-                if (currentDepth == 0 && freeRegisters.numberOf4BitRegisters() >= numberOfFreeRegistersNeeded) {
-                    return freeRegisters.toList()
+            FreeRegisterSearchStage.CONDITIONAL_FALLTHROUGH -> {
+                if (logFreeRegisterSearch) println(" fall thru registers: $childResult")
+                freeRegisters.addAll(frame.branchResult!!.intersect(childResult!!.toSet()))
+                complete(frame, freeRegisters.toList())
+            }
+
+            FreeRegisterSearchStage.SWITCH -> {
+                val childSet = childResult!!.toSet()
+                val common = frame.switchCommon?.intersect(childSet)?.toMutableSet() ?: childSet.toMutableSet()
+                frame.switchCommon = common
+                frame.switchNext++
+                if (frame.switchNext < frame.switchTargets.size) {
+                    stack.add(Frame(frame.switchTargets[frame.switchNext], frame.depth + 1, frame.usedAtBranch))
+                } else {
+                    if (logFreeRegisterSearch) println(" switch registers: $common")
+                    freeRegisters.addAll(common)
+                    complete(frame, freeRegisters.toList())
                 }
             }
         }
-
-        // Mark all registers used by this instruction as "used".
-        usedRegisters.addAll(instructionRegisters)
-
-        // If we hit a return, all unused registers on this path are free.
-        if (instruction.isReturnInstruction) {
-            val allRegisters = (0 until implementation!!.registerCount).toList()
-            val unusedRegisters = allRegisters - usedRegisters
-            freeRegisters.addAll(unusedRegisters)
-            if (logFreeRegisterSearch) println(" encountered return index: $i and found: $freeRegisters")
-            return freeRegisters.toList()
-        }
-
-        if (instruction.isSwitchInstruction) {
-            if (logFreeRegisterSearch) println(" encountered switch index: $i opcode: " + instruction.opcode)
-            val payloadIndex = getBranchTargetInstructionIndex(instruction, i, offsetArray)
-            val payload = getInstruction(payloadIndex) as SwitchPayload
-
-            // Case offsets are relative to the switch instruction, not the payload.
-            val targetIndices = if (payload is BuilderSwitchPayload) {
-                payload.switchElements.map { it.target.location.index }
-            } else {
-                payload.switchElements.map {
-                    findInstructionIndexByOffset(offsetArray[i] + it.offset, offsetArray)
-                }
-            } + (i + 1) // No case matched.
-
-            // A register is free only if it is free on every path.
-            val usedRegistersList = usedRegisters.toList()
-            val commonFreeRegisters = targetIndices.distinct().map { targetIndex ->
-                findFreeRegistersInternal(
-                    startIndex = targetIndex,
-                    numberOfFreeRegistersNeeded = numberOfFreeRegistersNeeded,
-                    currentDepth = currentDepth + 1,
-                    foundFreeRegistersAtIndex = foundFreeRegistersAtIndex,
-                    registersToExclude = usedRegistersList,
-                    offsetArray = offsetArray
-                ).toSet()
-            }.reduce { common, registers -> common intersect registers }
-            if (logFreeRegisterSearch) println(" switch registers: $commonFreeRegisters")
-
-            freeRegisters.addAll(commonFreeRegisters)
-            return freeRegisters.toList()
-        }
-
-        if (instruction.isUnconditionalBranchInstruction) {
-            if (logFreeRegisterSearch) println(" encountered unconditional branch index: $i opcode: " + instruction.opcode)
-
-            // Continue searching from the go-to index.
-            freeRegisters.addAll(findFreeRegistersInternal(
-                startIndex = getBranchTargetInstructionIndex(instruction, i, offsetArray),
-                numberOfFreeRegistersNeeded = numberOfFreeRegistersNeeded,
-                currentDepth = currentDepth, // Same depth since it's a continuation of single path.
-                foundFreeRegistersAtIndex = foundFreeRegistersAtIndex,
-                registersToExclude = usedRegisters.toList(),
-                offsetArray = offsetArray
-            ))
-            return freeRegisters.toList()
-        }
-
-        if (instruction.isConditionalBranchInstruction) {
-            if (logFreeRegisterSearch) println(" encountered conditional branch index: $i opcode: " + instruction.opcode)
-            val usedRegistersList = usedRegisters.toList()
-
-            val branchFreeRegisters = findFreeRegistersInternal(
-                startIndex = getBranchTargetInstructionIndex(instruction, i, offsetArray),
-                numberOfFreeRegistersNeeded = numberOfFreeRegistersNeeded,
-                currentDepth = currentDepth + 1,
-                foundFreeRegistersAtIndex = foundFreeRegistersAtIndex,
-                registersToExclude = usedRegistersList,
-                offsetArray = offsetArray
-            )
-            if (logFreeRegisterSearch) println(" branch registers: $branchFreeRegisters")
-
-            val fallThruFreeRegisters = findFreeRegistersInternal(
-                startIndex = i + 1,
-                numberOfFreeRegistersNeeded = numberOfFreeRegistersNeeded,
-                currentDepth = currentDepth + 1,
-                foundFreeRegistersAtIndex = foundFreeRegistersAtIndex,
-                registersToExclude = usedRegistersList,
-                offsetArray = offsetArray
-            )
-            if (logFreeRegisterSearch) println(" fall thru registers: $fallThruFreeRegisters")
-
-            freeRegisters.addAll(branchFreeRegisters.intersect(fallThruFreeRegisters.toSet()))
-            return freeRegisters.toList()
-        }
     }
 
-    // A return or branch instruction will be encountered before all instructions can be iterated.
-    // Some methods have switch payload instructions after the last actual instruction,
-    // but these cannot be reached through normal control flow.
-    throw IllegalArgumentException("Start index is outside normal control flow: $startIndex")
+    return childResult!!
 }
 
 /**
