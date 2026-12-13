@@ -133,9 +133,16 @@ internal class BinaryXmlDocument(
 
     private val elements = IdentityHashMap<ResXmlElement, BinaryElement>()
 
-    /** Child element indexes by parent element, rebuilt lazily after structural changes. */
+    /**
+     * The index of each child element among the child elements of its parent, by parent. Arsclib owns the
+     * tree, so the indexes cannot be kept on the elements as tree documents keep them. A parent's entry is
+     * built on the first read and dropped whenever its children change.
+     */
     private val childIndexes = IdentityHashMap<ResXmlElement, IdentityHashMap<ResXmlElement, Int>>()
 
+    /**
+     * The index of [element] among the child elements of its parent, or -1 if it has no parent.
+     */
     internal fun indexOf(element: ResXmlElement): Int {
         val parent = element.parentElement ?: return -1
         val indexes = childIndexes.getOrPut(parent) {
@@ -149,6 +156,10 @@ internal class BinaryXmlDocument(
         return indexes[element] ?: -1
     }
 
+    /**
+     * Drops the cached indexes of the children of [parent]. Called by every change that adds or removes
+     * one of its child elements.
+     */
     internal fun invalidateChildIndexes(parent: ResXmlElement) {
         childIndexes.remove(parent)
     }
@@ -213,7 +224,8 @@ internal class BinaryElement(
             return result
         }
 
-    // Cached per parent on the document, as the interface default wraps every child in a new list.
+    // Cached per parent on the document, as counting scans every sibling and the interface default also
+    // wraps every child in a new list.
     override val index: Int
         get() {
             checkUsable()

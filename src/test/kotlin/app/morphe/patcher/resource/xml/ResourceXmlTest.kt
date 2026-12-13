@@ -699,8 +699,22 @@ internal class ResourceXmlTest {
             assertEquals(-1, first.index)
             assertEquals(0, inserted.index)
             assertEquals(1, second.index)
+            assertEquals(2, appended.index)
 
+            // Indexes of the root were read above, so every shift below must rebuild them.
+            val middle = document.root.insertChild(1, "item") {}
+            assertEquals(0, inserted.index)
+            assertEquals(1, middle.index)
+            assertEquals(2, second.index)
+            assertEquals(3, appended.index)
+
+            // Each parent keeps its own indexes.
             val nested = second.appendChild("item") {}
+            assertEquals(0, nested.index)
+            middle.remove()
+            assertEquals(0, nested.index)
+            assertEquals(1, second.index)
+
             second.text = "x"
             assertEquals(-1, nested.index)
 
