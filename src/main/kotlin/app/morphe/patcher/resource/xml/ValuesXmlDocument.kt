@@ -135,8 +135,7 @@ internal class ValuesXmlDocument(
             if (fullyLoaded) return super.appendChild(tag, init)
             checkUsable()
             val element = createElement(tag)
-            element.parentElement = this
-            rawNodes() += element
+            appendChildNode(element)
             onChanged(this)
             element.init()
             return element
@@ -161,7 +160,7 @@ internal class ValuesXmlDocument(
             ?: if (table != null && name in tableNames) table.decode(listOf(name)).firstOrNull()?.toTreeElement() else null
         element ?: return null
         load(name, element)
-        root.rawNodes() += element
+        root.appendChildNode(element)
         return element
     }
 
@@ -182,6 +181,7 @@ internal class ValuesXmlDocument(
         fullyLoaded = true
         val nodes = root.rawNodes()
         val current = nodes.toList()
+        current.forEach { if (it is TreeElement) it.indexInParent = -1 }
         nodes.clear()
 
         // Resources this document added or renamed, which replace those of the table with their name.
@@ -212,6 +212,7 @@ internal class ValuesXmlDocument(
         }
 
         current.forEach { node -> if (node !in nodes && (node !is TreeElement || node.parentElement != null)) nodes += node }
+        root.reindexChildren()
     }
 
     override fun onChanged(element: TreeElement) {

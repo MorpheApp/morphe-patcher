@@ -80,6 +80,15 @@ internal open class TreeElement(
 ) : ElementBase() {
     internal var parentElement: TreeElement? = null
 
+    /**
+     * Position among the parent's child elements, kept current by every structural change
+     * to [nodes]. -1 while detached.
+     */
+    internal var indexInParent = -1
+
+    /** How many child elements [nodes] holds, for assigning the next index in O(1). */
+    private var childElementCount = 0
+
     /** The attributes by their name as written, in the order of the element. */
     internal val attributes = LinkedHashMap<String, String>()
 
@@ -109,7 +118,7 @@ internal open class TreeElement(
         }
 
     override val index: Int
-        get() = parentElement?.nodeList()?.asSequence()?.filterIsInstance<TreeElement>()?.indexOf(this) ?: -1
+        get() = if (parentElement == null) -1 else indexInParent
 
     override var text: String
         get() {
@@ -168,7 +177,14 @@ internal open class TreeElement(
         val list = nodeList()
         val position = nodePosition(list, index)
         element.parentElement = this
+        element.indexInParent = index
         list.add(position, element)
+        childElementCount++
+        var next = index + 1
+        for (p in position + 1 until list.size) {
+            val node = list[p]
+            if (node is TreeElement) node.indexInParent = next++
+        }
         owner.onChanged(this)
     }
 
@@ -189,8 +205,19 @@ internal open class TreeElement(
     override fun remove() {
         checkUsable()
         val parent = parentElement ?: throw PatchException("The root element cannot be removed")
-        parent.nodeList().remove(this)
+        val list = parent.nodeList()
+        val position = list.indexOf(this)
+        if (position >= 0) {
+            list.removeAt(position)
+            parent.childElementCount--
+            var next = indexInParent
+            for (p in position until list.size) {
+                val node = list[p]
+                if (node is TreeElement) node.indexInParent = next++
+            }
+        }
         parentElement = null
+        indexInParent = -1
         owner.onRemoved(this, parent)
     }
 
@@ -203,8 +230,14 @@ internal open class TreeElement(
 
     private fun removeAllNodes() {
         val list = nodeList()
-        list.forEach { if (it is TreeElement) it.parentElement = null }
+        list.forEach {
+            if (it is TreeElement) {
+                it.parentElement = null
+                it.indexInParent = -1
+            }
+        }
         list.clear()
+        childElementCount = 0
     }
 
     override fun contentNodes(): List<Any> = nodeList().filter { it !is TreeComment }
@@ -245,10 +278,35 @@ internal open class TreeElement(
      * Adds a node read from text, without notifying the document of a change.
      */
     internal fun addParsedNode(node: Any) {
-        if (node is TreeElement) node.parentElement = this
+        if (node is TreeElement) {
+            node.parentElement = this
+            node.indexInParent = childElementCount++
+        }
         val list = nodes
         val last = list.lastOrNull()
         if (node is String && last is String) list[list.size - 1] = last + node else list += node
+    }
+
+    /**
+     * Appends [element] as the last child element without loading anything, for documents
+     * that build their child list by hand.
+     */
+    internal fun appendChildNode(element: TreeElement) {
+        element.parentElement = this
+        element.indexInParent = childElementCount++
+        nodes += element
+    }
+
+    /**
+     * Reassigns every child element its index from [nodes] as it now stands, after a
+     * wholesale rebuild of the child list.
+     */
+    internal fun reindexChildren() {
+        var index = 0
+        for (node in nodes) {
+            if (node is TreeElement) node.indexInParent = index++
+        }
+        childElementCount = index
     }
 
     /**
