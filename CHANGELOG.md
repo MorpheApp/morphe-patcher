@@ -1,3 +1,10 @@
+## [2.9.1-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0...v2.9.1-dev.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* Look up loaded values resources by name instead of scanning ([#326](https://github.com/MorpheApp/morphe-patcher/issues/326)) ([1ec0cbd](https://github.com/MorpheApp/morphe-patcher/commit/1ec0cbdad06c5f5dc6e26f85d363c888ca181c01))
+
 # [2.9.0](https://github.com/MorpheApp/morphe-patcher/compare/v2.8.2...v2.9.0) (2026-12-11)
 
 
