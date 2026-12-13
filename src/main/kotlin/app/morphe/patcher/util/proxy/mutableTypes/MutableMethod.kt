@@ -96,7 +96,8 @@ class MutableMethod(method: Method) :
 
     /**
      * A mutable implementation that tells this method when its instructions or catch blocks change.
-     * All such changes are done with the methods overridden here.
+     * All such changes are done with the methods overridden here. Mutating a payload's element
+     * list in place does not stamp a change; replace the payload instruction instead.
      */
     private inner class Implementation(implementation: MethodImplementation) :
         MutableMethodImplementation(implementation) {
