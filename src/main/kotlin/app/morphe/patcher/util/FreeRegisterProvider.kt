@@ -399,8 +399,8 @@ internal fun Method.orderedFreeRegisters(
     alsoLiveAt: Collection<Int> = emptyList(),
 ): List<Int> {
     val implementation = checkNotNull(implementation) { "Method has no implementation: $this" }
-    val analysis = registerAnalysis()
-    val liveness = analysis.liveness
+    // A mutable method keeps its liveness until it changes, so searches in between reuse it.
+    val liveness = if (this is MutableMethod) registerLiveness else RegisterLiveness(this)
     val live = if (includeLiveBefore) {
         liveness.liveForInsertion(index, asOriginalInstruction)
     } else {
@@ -409,14 +409,14 @@ internal fun Method.orderedFreeRegisters(
     alsoLiveAt.forEach { live.or(liveness.liveBefore(it)) }
 
     val excluded = registersToExclude.toSet()
-    val searched = if (includeLiveBefore && index < analysis.codeOffsets.size) {
+    val searched = if (includeLiveBefore && index < liveness.instructionCount) {
         findFreeRegistersInternal(
             startIndex = index,
             numberOfFreeRegistersNeeded = numberOfFreeRegistersNeeded.coerceAtLeast(1),
             currentDepth = 0,
             foundFreeRegistersAtIndex = mutableMapOf(),
             registersToExclude = registersToExclude.toList(),
-            offsetArray = analysis.codeOffsets
+            offsetArray = liveness.codeOffsets
         ).filter { !live.get(it) }
     } else {
         emptyList()
@@ -436,32 +436,6 @@ internal fun Method.orderedFreeRegisters(
 
         if (firstIsFourBit) -1 else 1
     }
-}
-
-/**
- * The whole-method analysis a free-register search needs: where each register is live,
- * and the code offset of each instruction.
- */
-internal class RegisterAnalysis(
-    val liveness: RegisterLiveness,
-    val codeOffsets: IntArray
-)
-
-/**
- * The analysis of this method, reused across searches until its instructions or catch blocks change.
- *
- * Only [MutableMethod] caches, keyed by its change stamp: patches search mutable methods, and
- * the stamp covers instruction edits, added catch blocks, and registers added before the
- * parameter registers. Any other method is analyzed fresh, since it has no stamp to tell changes by.
- */
-private fun Method.registerAnalysis(): RegisterAnalysis {
-    if (this is MutableMethod) {
-        val stamp = instructionsChangeStamp
-        cachedRegisterAnalysis?.let { if (cachedRegisterAnalysisStamp == stamp) return it }
-        return RegisterAnalysis(RegisterLiveness(this), instructionCodeOffsets())
-            .also { cacheRegisterAnalysis(it, stamp) }
-    }
-    return RegisterAnalysis(RegisterLiveness(this), instructionCodeOffsets())
 }
 
 /**
@@ -795,19 +769,3 @@ internal val Instruction.isSwitchInstruction: Boolean
  */
 internal val Instruction.isReturnInstruction: Boolean
     get() = this.opcode in returnOpcodes
-
-/**
- * Maps each instruction index to its starting code unit offset, so that branch targets
- * (given as code unit offsets) can be resolved back to instruction indices.
- */
-private fun Method.instructionCodeOffsets(): IntArray {
-    val instructionList = this.implementation?.instructions?.toList() ?: return IntArray(0)
-    val offsets = IntArray(instructionList.size)
-    var offset = 0
-    instructionList.forEachIndexed { index, instruction ->
-        offsets[index] = offset
-        offset += instruction.codeUnits
-    }
-    return offsets
-}
-

@@ -9,7 +9,7 @@
 package app.morphe.patcher.util.proxy.mutableTypes
 
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.util.RegisterAnalysis
+import app.morphe.patcher.util.RegisterLiveness
 import app.morphe.patcher.util.RegisterShift
 import app.morphe.patcher.util.RegisterShiftException
 import app.morphe.patcher.util.numberOfParameterRegisters
@@ -58,25 +58,24 @@ class MutableMethod(method: Method) :
         get() = implementationDelegate.isInitialized()
 
     /**
-     * The [ChangeStamps] stamp of the last change of the instructions or catch blocks, or 0 if
-     * both are the same as in [sourceMethod].
+     * The [ChangeStamps] stamp of the last change of the instructions, or 0 if the instructions
+     * are the same as the instructions of [sourceMethod].
      */
     internal var instructionsChangeStamp = 0L
         private set
 
     /**
-     * Whole-method analysis cached for free-register searches, built at [cachedRegisterAnalysisStamp]
-     * and reused while [instructionsChangeStamp] stays there. Real stamps are 0 or positive, so -1 never matches.
+     * The value of [registerLiveness], or null if it was not made since the last change
+     * of the instructions or catch blocks.
      */
-    internal var cachedRegisterAnalysis: RegisterAnalysis? = null
-        private set
-    internal var cachedRegisterAnalysisStamp = -1L
-        private set
+    private var liveness: RegisterLiveness? = null
 
-    internal fun cacheRegisterAnalysis(analysis: RegisterAnalysis, stamp: Long) {
-        cachedRegisterAnalysis = analysis
-        cachedRegisterAnalysisStamp = stamp
-    }
+    /**
+     * The registers that are live before each instruction. It is kept until the instructions
+     * or catch blocks change, so free register searches in between reuse it.
+     */
+    internal val registerLiveness: RegisterLiveness
+        get() = liveness ?: RegisterLiveness(this).also { liveness = it }
 
     /**
      * The mutable classes this method was added to, which are told when the instructions change.
@@ -91,13 +90,22 @@ class MutableMethod(method: Method) :
     private fun instructionsChanged() {
         val stamp = ChangeStamps.next()
         instructionsChangeStamp = stamp
+        liveness = null
         owners.forEach { owner -> owner.methodsChanged(stamp) }
     }
 
     /**
+     * Catch blocks change which registers are live, but not the instructions,
+     * so the instructions keep their change stamp.
+     */
+    private fun catchBlocksChanged() {
+        liveness = null
+    }
+
+    /**
      * A mutable implementation that tells this method when its instructions or catch blocks change.
-     * All such changes are done with the methods overridden here. Mutating a payload's element
-     * list in place does not stamp a change; replace the payload instruction instead.
+     * All such changes are done with the methods overridden here. Changing the elements of a payload
+     * instruction is not seen, so a payload is changed by replacing the instruction.
      */
     private inner class Implementation(implementation: MethodImplementation) :
         MutableMethodImplementation(implementation) {
@@ -140,7 +148,7 @@ class MutableMethod(method: Method) :
             handlerLabel: Label
         ) {
             super.addCatch(exceptionType, startLabel, endLabel, handlerLabel)
-            instructionsChanged()
+            catchBlocksChanged()
         }
 
         override fun addCatch(
@@ -150,12 +158,12 @@ class MutableMethod(method: Method) :
             handlerLabel: Label
         ) {
             super.addCatch(exceptionType, startLabel, endLabel, handlerLabel)
-            instructionsChanged()
+            catchBlocksChanged()
         }
 
         override fun addCatch(startLabel: Label, endLabel: Label, handlerLabel: Label) {
             super.addCatch(startLabel, endLabel, handlerLabel)
-            instructionsChanged()
+            catchBlocksChanged()
         }
     }
 

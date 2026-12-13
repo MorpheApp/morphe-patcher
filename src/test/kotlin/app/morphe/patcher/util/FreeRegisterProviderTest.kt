@@ -24,6 +24,7 @@
 package app.morphe.patcher.util
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.Opcode
@@ -37,6 +38,8 @@ import org.antlr.runtime.tree.CommonTreeNodeStream
 import java.io.StringReader
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class FreeRegisterProviderTest {
@@ -380,10 +383,9 @@ class FreeRegisterProviderTest {
     }
 
     @Test
-    fun `temporary registers still resolve after an earlier search on the same method`() {
+    fun `temporary registers reflect instructions added after an earlier search`() {
         val method = method(
             registers = 3,
-            parameters = "I",
             returnType = "I",
             body = """
                 const/4 v0, 0x1
@@ -393,9 +395,39 @@ class FreeRegisterProviderTest {
 
         assertEquals(1, method.findFreeRegister(1))
 
-        method.addInstructions(1, "const/4 t0, 0x2\nmove v0, t0")
+        // Reading v1 makes it live at index 1, so t0 can only use v2.
+        method.addInstructions(1, "add-int/2addr v0, v1")
+        method.addInstructions(1, "const/4 t0, 0x2\nadd-int/2addr v0, t0")
 
-        assertEquals(1, method.findFreeRegister(1))
+        assertEquals(listOf(2), method.instructions[1].registersUsed)
+    }
+
+    @Test
+    fun `register liveness is reused until the instructions or catch blocks change`() {
+        val method = method(
+            registers = 2,
+            body = """
+                invoke-static { }, LTest;->run()V
+                return-void
+                return-void
+            """
+        )
+
+        val liveness = method.registerLiveness
+        method.findFreeRegister(0)
+        assertSame(liveness, method.registerLiveness)
+
+        method.addInstructions(0, "nop")
+        val afterInstructions = method.registerLiveness
+        assertNotSame(liveness, afterInstructions)
+
+        val implementation = method.implementation!!
+        implementation.addCatch(
+            implementation.newLabelForIndex(1),
+            implementation.newLabelForIndex(2),
+            implementation.newLabelForIndex(3)
+        )
+        assertNotSame(afterInstructions, method.registerLiveness)
     }
 
     @Test

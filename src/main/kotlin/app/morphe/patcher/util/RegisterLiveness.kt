@@ -30,9 +30,11 @@ internal class RegisterLiveness(method: Method) {
     val registerCount = implementation.registerCount
 
     /**
-     * The number of instructions. The list built for the analysis is not kept after construction.
+     * The code offset of each instruction. Must not be changed.
      */
-    private val instructionCount: Int
+    val codeOffsets: IntArray
+
+    val instructionCount get() = codeOffsets.size
 
     /**
      * A try block as instruction indices. [endIndex] is exclusive.
@@ -46,13 +48,16 @@ internal class RegisterLiveness(method: Method) {
     init {
         val instructions = implementation.instructions.toList()
         val count = instructions.size
-        instructionCount = count
-        val codeOffsets = IntArray(count + 1)
+        codeOffsets = IntArray(count)
+        var codeUnitCount = 0
         for (i in 0 until count) {
-            codeOffsets[i + 1] = codeOffsets[i] + instructions[i].codeUnits
+            codeOffsets[i] = codeUnitCount
+            codeUnitCount += instructions[i].codeUnits
         }
-        val indexByCodeOffset = IntArray(codeOffsets[count] + 1) { -1 }
-        for (i in 0..count) indexByCodeOffset[codeOffsets[i]] = i
+        // The end of the code is also an index, for try blocks that end with the method.
+        val indexByCodeOffset = IntArray(codeUnitCount + 1) { -1 }
+        for (i in 0 until count) indexByCodeOffset[codeOffsets[i]] = i
+        indexByCodeOffset[codeUnitCount] = count
 
         fun indexAt(codeOffset: Int): Int {
             val index = indexByCodeOffset.getOrElse(codeOffset) { -1 }
