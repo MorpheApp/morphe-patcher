@@ -487,7 +487,7 @@ private fun Method.findFreeRegistersInternal(
         var entered = false
         var freeRegisters: MutableSet<Int>? = null
         val usedRegisters = excluded.toMutableSet()
-        var scanIndex = startIndex
+        var scanIndex = this.startIndex
         var stage = FreeRegisterSearchStage.SCAN
         var usedAtBranch: List<Int> = excluded
         var branchInstructionIndex = -1
@@ -500,7 +500,7 @@ private fun Method.findFreeRegistersInternal(
     val stack = mutableListOf(Frame(startIndex, currentDepth, registersToExclude))
     var childResult: List<Int>? = null
 
-    fun complete(frame: Frame, result: List<Int>) {
+    fun complete(result: List<Int>) {
         stack.removeAt(stack.lastIndex)
         childResult = result
     }
@@ -515,7 +515,7 @@ private fun Method.findFreeRegistersInternal(
             val memo = foundFreeRegistersAtIndex[frame.startIndex]
             if (memo != null) {
                 // Recursive call to a branch index that has already been explored.
-                complete(frame, (memo - frame.excluded.toSet()).toList())
+                complete((memo - frame.excluded.toSet()).toList())
                 continue
             }
             // The map holds this set, so registers added to it after exploring branches are also
@@ -565,7 +565,7 @@ private fun Method.findFreeRegistersInternal(
                             // because the intersection of free registers from different branches may be
                             // less than the requested number of registers.
                             if (frame.depth == 0 && freeRegisters.numberOf4BitRegisters() >= numberOfFreeRegistersNeeded) {
-                                complete(frame, freeRegisters.toList())
+                                complete(freeRegisters.toList())
                                 yielded = true
                                 break
                             }
@@ -582,7 +582,7 @@ private fun Method.findFreeRegistersInternal(
                         val unusedRegisters = allRegisters - frame.usedRegisters
                         freeRegisters.addAll(unusedRegisters)
                         if (logFreeRegisterSearch) println(" encountered return index: $i and found: $freeRegisters")
-                        complete(frame, freeRegisters.toList())
+                        complete(freeRegisters.toList())
                         yielded = true
                         break
                     }
@@ -656,7 +656,7 @@ private fun Method.findFreeRegistersInternal(
 
             FreeRegisterSearchStage.UNCONDITIONAL -> {
                 freeRegisters.addAll(childResult!!)
-                complete(frame, freeRegisters.toList())
+                complete(freeRegisters.toList())
             }
 
             FreeRegisterSearchStage.CONDITIONAL_BRANCH -> {
@@ -669,7 +669,7 @@ private fun Method.findFreeRegistersInternal(
             FreeRegisterSearchStage.CONDITIONAL_FALLTHROUGH -> {
                 if (logFreeRegisterSearch) println(" fall thru registers: $childResult")
                 freeRegisters.addAll(frame.branchResult!!.intersect(childResult!!.toSet()))
-                complete(frame, freeRegisters.toList())
+                complete(freeRegisters.toList())
             }
 
             FreeRegisterSearchStage.SWITCH -> {
@@ -682,7 +682,7 @@ private fun Method.findFreeRegistersInternal(
                 } else {
                     if (logFreeRegisterSearch) println(" switch registers: $common")
                     freeRegisters.addAll(common)
-                    complete(frame, freeRegisters.toList())
+                    complete(freeRegisters.toList())
                 }
             }
         }
