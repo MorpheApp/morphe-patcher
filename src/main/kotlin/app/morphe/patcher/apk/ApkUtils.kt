@@ -171,7 +171,7 @@ object ApkUtils {
                 timings.measure("close") { targetApkZFile.close() }
             } finally {
                 // If writing the archive fails, ZFile.close skips closing its storage and the
-                // spool files leak until the OS cleans the temp directory. Closing is idempotent.
+                // spool files leak until the OS cleans the temp directory. This storage closes idempotently.
                 runCatching { targetApkZFile.storage.close() }
             }
         }.use {
