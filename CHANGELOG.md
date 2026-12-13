@@ -1,3 +1,10 @@
+## [2.9.1-dev.5](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.4...v2.9.1-dev.5) (2026-12-13)
+
+
+### Bug Fixes
+
+* maintain element index instead of rescanning siblings ([#335](https://github.com/MorpheApp/morphe-patcher/issues/335)) ([717f8ce](https://github.com/MorpheApp/morphe-patcher/commit/717f8cea762b8c0464dc262ebf4f7a5479dad4ba))
+
 ## [2.9.1-dev.4](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.3...v2.9.1-dev.4) (2026-12-13)
 
 
