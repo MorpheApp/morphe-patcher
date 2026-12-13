@@ -709,6 +709,11 @@ internal class ResourceXmlTest {
             assertEquals(-1, nestedOfAppended.index)
             assertTrue(appended.children.isEmpty())
 
+            it.root.removeChildren()
+            assertEquals(-1, inserted.index)
+            assertEquals(-1, second.index)
+            assertEquals(-1, appended.index)
+
             document.close()
             assertFailsWith<IllegalStateException> { first.index }
         }
