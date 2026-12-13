@@ -243,8 +243,8 @@ object ApkUtils {
                 val name = entry.centralDirectoryHeader.name
                 val deflated = entry.centralDirectoryHeader.compressionInfoWithWait.method ==
                         CompressionMethod.DEFLATE
-                val contents = entry.read()
-                zFile.add(name, contents.inputStream(), deflated)
+                // Streamed through the chunked byte storage instead of read into memory first.
+                entry.open().use { zFile.add(name, it, deflated) }
             }
     }
 
