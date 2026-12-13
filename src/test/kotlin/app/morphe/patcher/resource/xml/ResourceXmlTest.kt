@@ -12,6 +12,7 @@ import app.morphe.patcher.util.Document
 import app.morphe.patcher.xml.ResourceXml
 import app.morphe.patcher.xml.XmlElement
 import com.reandroid.apk.ApkModule
+import com.reandroid.arsc.chunk.xml.ResXmlDocument
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -670,7 +671,7 @@ internal class ResourceXmlTest {
 
     @Test
     fun `binary elements are indexed among their siblings`() {
-        val resDocument = com.reandroid.arsc.chunk.xml.ResXmlDocument()
+        val resDocument = ResXmlDocument()
         val resRoot = resDocument.newElement("root")
         resRoot.newElement("item")
         resRoot.newText().text = "text"
@@ -680,15 +681,15 @@ internal class ResourceXmlTest {
         ) {}
 
         document.use {
-            assertEquals(-1, it.root.index)
-            val (first, second) = it.root.children
+            assertEquals(-1, document.root.index)
+            val (first, second) = document.root.children
             assertEquals(0, first.index)
             assertEquals(1, second.index)
 
-            val appended = it.root.appendChild("item") {}
+            val appended = document.root.appendChild("item") {}
             assertEquals(2, appended.index)
 
-            val inserted = it.root.insertChild(0, "item") {}
+            val inserted = document.root.insertChild(0, "item") {}
             assertEquals(0, inserted.index)
             assertEquals(1, first.index)
 

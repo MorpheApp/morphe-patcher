@@ -192,15 +192,13 @@ internal class BinaryElement(
             return result
         }
 
-    // Counted directly on the arsclib tree instead of through the interface default, which
-    // builds a fresh wrapped children list on every access and then scans it.
+    // Counted on the nodes of the parent, as the interface default wraps every child in a new list.
     override val index: Int
         get() {
             checkUsable()
             val parent = element.parentElement ?: return -1
             var index = 0
-            for (position in 0 until parent.size()) {
-                val node = parent.get(position)
+            for (node in parent) {
                 if (node === element) return index
                 if (node is ResXmlElement) index++
             }
