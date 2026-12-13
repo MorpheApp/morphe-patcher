@@ -599,4 +599,65 @@ internal class ResourceXmlTest {
         }
         coder.xml("res/layout/main.xml").use { layout -> assertEquals("@string/keep", layout.root.attribute("android:text")) }
     }
+
+    @Test
+    fun `elements keep their index through structural changes`() {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            assertEquals(-1, strings.root.index)
+            val children = strings.root.children // Loads every resource.
+            children.forEachIndexed { expected, element -> assertEquals(expected, element.index) }
+
+            val appended = strings.root.appendChild("string") {
+                setAttribute("name", "added")
+                text = "Added"
+            }
+            assertEquals(children.size, appended.index)
+
+            val first = strings.root.children.first()
+            val inserted = strings.root.insertChild(0, "string") {
+                setAttribute("name", "inserted")
+                text = "Inserted"
+            }
+            assertEquals(0, inserted.index)
+            assertEquals(1, first.index)
+
+            val middle = strings.root.children[2]
+            val after = strings.root.children[3]
+            val afterIndex = after.index
+            middle.remove()
+            assertEquals(-1, middle.index)
+            assertEquals(afterIndex - 1, after.index)
+
+            val all = strings.root.children
+            strings.root.removeChildren()
+            assertTrue(all.all { it.index == -1 } && strings.root.children.isEmpty())
+        }
+    }
+
+    @Test
+    fun `decoded resources are indexed among those decoded so far`() {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            val hello = strings.resourceOrNull("hello")!!
+            val keep = strings.resourceOrNull("keep")!!
+            assertEquals(hello.index + 1, keep.index)
+            assertEquals(-1, strings.root.index)
+        }
+    }
+
+    @Test
+    fun `parsed elements are indexed among elements only`() {
+        val document = object : TreeDocument() {
+            override val root: TreeElement = createElement("root")
+            override fun onClose() {}
+        }
+        val root = document.parseTree("<r><a/>text<b><!--c--><c/></b></r>".byteInputStream())
+
+        assertEquals(-1, root.index)
+        val (a, b) = root.children
+        assertEquals(0, a.index)
+        assertEquals(1, b.index)
+        assertEquals(0, b.children.single().index)
+    }
 }
