@@ -141,6 +141,7 @@ object ApkUtils {
      * 4. Write patched dex files, stored uncompressed only for an app that runs them from the APK, see
      *    [usesEmbeddedDex].
      * 5. Realign the APK.
+     * 6. Rewrite data descriptor entries, only when the archive changed.
      *
      * Without a compiled resource APK, [apkFile] must be a copy of the input APK so that
      * unchanged entries remain available. Otherwise, the compiled resource APK replaces it.
@@ -256,7 +257,7 @@ object ApkUtils {
                 val name = entry.centralDirectoryHeader.name
                 val deflated = entry.centralDirectoryHeader.compressionInfoWithWait.method ==
                         CompressionMethod.DEFLATE
-                // Streamed through the chunked byte storage instead of read into memory first.
+                // Streamed to temporary storage instead of read into memory first.
                 // add copies the stream before returning, so closing it here is safe.
                 entry.open().use { zFile.add(name, it, deflated) }
             }
