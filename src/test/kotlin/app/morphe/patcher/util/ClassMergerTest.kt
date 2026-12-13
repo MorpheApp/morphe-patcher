@@ -74,4 +74,27 @@ class ClassMergerTest {
 
         assertTrue(a.isPublic())
     }
+
+    @Test
+    fun `merge terminates on a cycle entered past the head class`() {
+        val a = mutableClass("La;", 0, "Lb;")
+        val b = mutableClass("Lb;", 0, "Lc;")
+        val c = mutableClass("Lc;", 0, "Lb;")
+
+        a.merge(
+            publicVersionOf("La;", "Lb;"),
+            contextFor(mapOf("La;" to a, "Lb;" to b, "Lc;" to c))
+        )
+
+        assertTrue(a.isPublic() && b.isPublic() && c.isPublic())
+    }
+
+    @Test
+    fun `merge publicizes a class with no superclass`() {
+        val a = mutableClass("La;", 0, null)
+
+        a.merge(publicVersionOf("La;", null), contextFor(mapOf("La;" to a)))
+
+        assertTrue(a.isPublic())
+    }
 }
