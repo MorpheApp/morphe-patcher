@@ -1,3 +1,10 @@
+## [2.9.1-dev.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.1...v2.9.1-dev.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* reuse whole-method analysis across free register searches ([#329](https://github.com/MorpheApp/morphe-patcher/issues/329)) ([2250089](https://github.com/MorpheApp/morphe-patcher/commit/2250089dc3186cbd54e76ea34df431609afb0022))
+
 ## [2.9.1-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0...v2.9.1-dev.1) (2026-12-13)
 
 
