@@ -29,6 +29,8 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import io.mockk.every
 import io.mockk.mockk
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ClassMergerTest {
@@ -38,18 +40,24 @@ class ClassMergerTest {
     private fun publicVersionOf(type: String, superclass: String?) =
         ImmutableClassDef(type, AccessFlags.PUBLIC.value, superclass, null, null, null, null, null)
 
-    private fun contextFor(classes: Map<String, MutableClass>): BytecodePatchContext =
+    private fun contextFor(
+        classes: Map<String, MutableClass>,
+        validate: Boolean = false
+    ): BytecodePatchContext =
         mockk<BytecodePatchContext> {
+            every { this@mockk.validate } returns validate
             every { mutableClassDefByOrNull(any<String>()) } answers { classes[arg<String>(0)] }
         }
 
     private fun MutableClass.isPublic() = AccessFlags.PUBLIC.isSet(accessFlags)
 
+    private fun acyclicHierarchy() = (0 until 5).associate { i ->
+        "Lc$i;" to mutableClass("Lc$i;", 0, if (i + 1 < 5) "Lc${i + 1};" else "Ljava/lang/Object;")
+    }
+
     @Test
     fun `merge publicizes every class in an acyclic hierarchy`() {
-        val classes = (0 until 5).associate { i ->
-            "Lc$i;" to mutableClass("Lc$i;", 0, if (i + 1 < 5) "Lc${i + 1};" else "Ljava/lang/Object;")
-        }
+        val classes = acyclicHierarchy()
 
         classes.getValue("Lc0;").merge(publicVersionOf("Lc0;", "Lc1;"), contextFor(classes))
 
@@ -57,62 +65,54 @@ class ClassMergerTest {
     }
 
     @Test
-    fun `merge terminates on a two class superclass cycle`() {
-        val a = mutableClass("La;", 0, "Lb;")
-        val b = mutableClass("Lb;", AccessFlags.PUBLIC.value, "La;")
+    fun `merge publicizes every class in an acyclic hierarchy when validating`() {
+        val classes = acyclicHierarchy()
 
-        a.merge(publicVersionOf("La;", "Lb;"), contextFor(mapOf("La;" to a, "Lb;" to b)))
+        classes.getValue("Lc0;").merge(publicVersionOf("Lc0;", "Lc1;"), contextFor(classes, validate = true))
 
-        assertTrue(a.isPublic() && b.isPublic())
-    }
-
-    @Test
-    fun `merge terminates on a class that is its own superclass`() {
-        val a = mutableClass("La;", 0, "La;")
-
-        a.merge(publicVersionOf("La;", "La;"), contextFor(mapOf("La;" to a)))
-
-        assertTrue(a.isPublic())
-    }
-
-    @Test
-    fun `merge terminates on a cycle entered past the head class`() {
-        val a = mutableClass("La;", 0, "Lb;")
-        val b = mutableClass("Lb;", 0, "Lc;")
-        val c = mutableClass("Lc;", 0, "Lb;")
-
-        a.merge(
-            publicVersionOf("La;", "Lb;"),
-            contextFor(mapOf("La;" to a, "Lb;" to b, "Lc;" to c))
-        )
-
-        assertTrue(a.isPublic() && b.isPublic() && c.isPublic())
-    }
-
-    @Test
-    fun `merge terminates when a cycle returns to the canonical head class`() {
-        val canonicalA = mutableClass("La;", 0, "Lb;")
-        val b = mutableClass("Lb;", 0, "La;")
-        val existingA = ImmutableClassDef("La;", 0, "Lb;", null, null, null, null, null)
-
-        val merged = existingA.merge(
-            publicVersionOf("La;", "Lb;"),
-            contextFor(mapOf("La;" to canonicalA, "Lb;" to b))
-        )
-
-        // The detached copy made for the immutable head is publicized and returned, and
-        // mergeExtensionStream installs it over the canonical instance the cycle skipped.
-        assertTrue(AccessFlags.PUBLIC.isSet(merged.accessFlags))
-        assertTrue(b.isPublic())
-        assertTrue(!canonicalA.isPublic())
+        assertTrue(classes.values.all { it.isPublic() })
     }
 
     @Test
     fun `merge publicizes a class with no superclass`() {
         val a = mutableClass("La;", 0, null)
 
-        a.merge(publicVersionOf("La;", null), contextFor(mapOf("La;" to a)))
+        a.merge(publicVersionOf("La;", null), contextFor(mapOf("La;" to a), validate = true))
 
         assertTrue(a.isPublic())
+    }
+
+    @Test
+    fun `merge fails on a two class superclass cycle when validating`() {
+        val a = mutableClass("La;", 0, "Lb;")
+        val b = mutableClass("Lb;", AccessFlags.PUBLIC.value, "La;")
+
+        assertFailsWith<IllegalStateException> {
+            a.merge(publicVersionOf("La;", "Lb;"), contextFor(mapOf("La;" to a, "Lb;" to b), validate = true))
+        }
+    }
+
+    @Test
+    fun `merge fails on a class that is its own superclass when validating`() {
+        val a = mutableClass("La;", 0, "La;")
+
+        assertFailsWith<IllegalStateException> {
+            a.merge(publicVersionOf("La;", "La;"), contextFor(mapOf("La;" to a), validate = true))
+        }
+    }
+
+    @Test
+    fun `merge fails on a cycle entered past the head class when validating`() {
+        val a = mutableClass("La;", 0, "Lb;")
+        val b = mutableClass("Lb;", 0, "Lc;")
+        val c = mutableClass("Lc;", 0, "Lb;")
+
+        val exception = assertFailsWith<IllegalStateException> {
+            a.merge(
+                publicVersionOf("La;", "Lb;"),
+                contextFor(mapOf("La;" to a, "Lb;" to b, "Lc;" to c), validate = true)
+            )
+        }
+        assertEquals("Superclass cycle: La; -> Lb; -> Lc; -> Lb;", exception.message)
     }
 }
