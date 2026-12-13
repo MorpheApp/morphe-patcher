@@ -1,3 +1,10 @@
+## [2.9.1-dev.8](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.7...v2.9.1-dev.8) (2026-12-13)
+
+
+### Bug Fixes
+
+* Cache binary child indexes per parent ([#342](https://github.com/MorpheApp/morphe-patcher/issues/342)) ([50d1f3a](https://github.com/MorpheApp/morphe-patcher/commit/50d1f3a78e95610b494272628d10f72aba7ed0a9))
+
 ## [2.9.1-dev.7](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.6...v2.9.1-dev.7) (2026-12-13)
 
 
