@@ -80,6 +80,14 @@ class FreeRegisterProviderTest {
         return walker.smali_file().methods.first().toMutable()
     }
 
+    /**
+     * @return Every free register at [index], in the order they are provided.
+     */
+    private fun MutableMethod.freeRegistersInOrder(index: Int): List<Int> {
+        val provider = getFreeRegisterProvider(index, 1)
+        return buildList { while (provider.hasFreeRegisters()) add(provider.getFreeRegister()) }
+    }
+
     @Test
     fun `does not return a register an exception handler reads`() {
         val method = method(
@@ -455,5 +463,84 @@ class FreeRegisterProviderTest {
 
         // The handler reads v1, so code inserted inside the try block can no longer overwrite it.
         assertEquals(2, method.findFreeRegister(2))
+    }
+
+    @Test
+    fun `finds a free register past thousands of conditional branches`() {
+        // Real methods have over a thousand branches in a row. This many would overflow
+        // the thread stack if each branch was searched with a recursive call.
+        val method = method(
+            registers = 3,
+            returnType = "I",
+            body = "const/4 v0, 0x1\n" + "if-eqz v0, :end\n".repeat(10_000) + ":end\nreturn v0\n"
+        )
+
+        assertEquals(1, method.findFreeRegister(1))
+    }
+
+    @Test
+    fun `finds a free register past thousands of gotos`() {
+        val body = "const/4 v0, 0x1\n" + (1..10_000).joinToString("") { "goto :l$it\n:l$it\n" } + "return v0\n"
+        val method = method(
+            registers = 3,
+            returnType = "I",
+            body = body
+        )
+
+        assertEquals(1, method.findFreeRegister(1))
+    }
+
+    @Test
+    fun `search continues at the branch target after a goto`() {
+        val method = method(
+            registers = 4,
+            returnType = "J",
+            body = """
+                goto :a
+                :a
+                const-wide v1, 0x1
+                return-wide v1
+            """
+        )
+
+        // The wide write at the target is found first, ahead of numeric order.
+        assertEquals(1, method.findFreeRegister(0))
+        assertEquals(listOf(1, 0, 2, 3), method.freeRegistersInOrder(0))
+    }
+
+    @Test
+    fun `switch cases are searched in target order`() {
+        val method = method(
+            registers = 6,
+            parameters = "I",
+            returnType = "I",
+            body = """
+                const/4 v0, 0x5
+                packed-switch p0, :t
+                return v0
+                :c0
+                const/4 v2, 0x1
+                const/4 v1, 0x2
+                return v2
+                :c1
+                const/4 v1, 0x3
+                const/4 v3, 0x4
+                const/4 v2, 0x5
+                return v1
+                :c2
+                const/4 v2, 0x6
+                return v2
+                :t
+                .packed-switch 0x0
+                    :c0
+                    :c1
+                    :c2
+                .end packed-switch
+            """
+        )
+
+        // Every case writes v2, and the first case writes it before v1, so v2 comes first.
+        assertEquals(2, method.findFreeRegister(1))
+        assertEquals(listOf(2, 1, 3, 4), method.freeRegistersInOrder(1))
     }
 }
