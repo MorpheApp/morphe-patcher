@@ -667,4 +667,35 @@ internal class ResourceXmlTest {
         assertEquals(1, b.index)
         assertEquals(0, b.children.single().index)
     }
+
+    @Test
+    fun `binary elements are indexed among their siblings`() {
+        val resDocument = com.reandroid.arsc.chunk.xml.ResXmlDocument()
+        val resRoot = resDocument.newElement("root")
+        resRoot.newElement("item")
+        resRoot.newText().text = "text"
+        resRoot.newElement("item")
+        val document = BinaryXmlDocument(
+            BinaryXmlState("res/layout/probe.xml", "res/layout/probe.xml", "com.example", resDocument)
+        ) {}
+
+        document.use {
+            assertEquals(-1, it.root.index)
+            val (first, second) = it.root.children
+            assertEquals(0, first.index)
+            assertEquals(1, second.index)
+
+            val appended = it.root.appendChild("item") {}
+            assertEquals(2, appended.index)
+
+            val inserted = it.root.insertChild(0, "item") {}
+            assertEquals(0, inserted.index)
+            assertEquals(1, first.index)
+
+            first.remove()
+            assertEquals(-1, first.index)
+            assertEquals(0, inserted.index)
+            assertEquals(1, second.index)
+        }
+    }
 }
