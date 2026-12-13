@@ -486,10 +486,10 @@ private fun Method.findFreeRegistersInternal(
     ) {
         var entered = false
         var freeRegisters: MutableSet<Int>? = null
-        val usedRegisters = excluded.toMutableSet()
+        val usedRegisters = this.excluded.toMutableSet()
         var scanIndex = this.startIndex
         var stage = FreeRegisterSearchStage.SCAN
-        var usedAtBranch: List<Int> = excluded
+        var usedAtBranch: List<Int> = this.excluded
         var branchInstructionIndex = -1
         var branchResult: List<Int>? = null
         var switchTargets: List<Int> = emptyList()
