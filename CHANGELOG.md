@@ -1,3 +1,10 @@
+## [2.9.1-dev.3](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.2...v2.9.1-dev.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* Stream data descriptor entries instead of reading them into memory ([f4c5ad4](https://github.com/MorpheApp/morphe-patcher/commit/f4c5ad44b18aed818d0e034be33635d6b1b4d0c5))
+
 ## [2.9.1-dev.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.1...v2.9.1-dev.2) (2026-12-13)
 
 
