@@ -636,14 +636,20 @@ internal class ResourceXmlTest {
     }
 
     @Test
-    fun `decoded resources are indexed among those decoded so far`() {
+    fun `a resource looked up by name has its index in the file`() {
         val coder = coder()
         coder.xml("res/values/strings.xml").use { strings ->
-            // Decoding appends in decode order, and reading index does not load the rest of the file.
-            val keep = strings.resourceOrNull("keep")!!
-            val hello = strings.resourceOrNull("hello")!!
-            assertEquals(keep.index + 1, hello.index)
-            assertEquals(-1, strings.root.index)
+            // Looked up in another order than the file declares them, and read before the file is loaded.
+            val keep = strings.resource("keep")
+            val hello = strings.resource("hello")
+            val added = strings.root.appendChild("string") { setAttribute("name", "added") }
+            val indexes = listOf(keep.index, hello.index, added.index)
+
+            val names = strings.root.children.map { it.attribute("name") }
+            assertEquals(listOf(names.indexOf("keep"), names.indexOf("hello"), names.lastIndex), indexes)
+
+            strings.root.insertChild(indexes[0] + 1, "string") { setAttribute("name", "after_keep") }
+            assertEquals(keep.index + 1, strings.resource("after_keep").index)
         }
     }
 
