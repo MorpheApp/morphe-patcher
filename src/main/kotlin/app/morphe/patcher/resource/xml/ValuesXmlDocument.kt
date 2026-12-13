@@ -146,7 +146,12 @@ internal class ValuesXmlDocument(
 
     override fun resourceOrNull(name: String): XmlElement? {
         checkOpen()
-        if (fullyLoaded) return root.rawNodes().firstOrNull { it is TreeElement && it.attribute("name") == name } as TreeElement?
+        if (fullyLoaded) {
+            // Loaded resources are already indexed by the name they were loaded with.
+            // A resource renamed or appended after loading is not, so keep scanning for those.
+            loaded[name]?.takeIf { it.parentElement != null && it.attribute("name") == name }?.let { return it }
+            return root.rawNodes().firstOrNull { it is TreeElement && it.attribute("name") == name } as TreeElement?
+        }
         loaded[name]?.let { return it.takeIf { element -> element.parentElement != null } }
         // Added by this document, under a name it was not loaded with.
         root.rawNodes().firstOrNull { it is TreeElement && it !in loadedNames && it.attribute("name") == name }?.let {
