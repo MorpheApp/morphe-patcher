@@ -458,10 +458,8 @@ private fun Method.registerAnalysis(): RegisterAnalysis {
     if (this is MutableMethod) {
         val stamp = instructionsChangeStamp
         cachedRegisterAnalysis?.let { if (cachedRegisterAnalysisStamp == stamp) return it }
-        return RegisterAnalysis(RegisterLiveness(this), instructionCodeOffsets()).also {
-            cachedRegisterAnalysis = it
-            cachedRegisterAnalysisStamp = stamp
-        }
+        return RegisterAnalysis(RegisterLiveness(this), instructionCodeOffsets())
+            .also { cacheRegisterAnalysis(it, stamp) }
     }
     return RegisterAnalysis(RegisterLiveness(this), instructionCodeOffsets())
 }

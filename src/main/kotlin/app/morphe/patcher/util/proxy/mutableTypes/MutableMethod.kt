@@ -69,7 +69,14 @@ class MutableMethod(method: Method) :
      * and reused while [instructionsChangeStamp] stays there. Real stamps are 0 or positive, so -1 never matches.
      */
     internal var cachedRegisterAnalysis: RegisterAnalysis? = null
+        private set
     internal var cachedRegisterAnalysisStamp = -1L
+        private set
+
+    internal fun cacheRegisterAnalysis(analysis: RegisterAnalysis, stamp: Long) {
+        cachedRegisterAnalysis = analysis
+        cachedRegisterAnalysisStamp = stamp
+    }
 
     /**
      * The mutable classes this method was added to, which are told when the instructions change.
