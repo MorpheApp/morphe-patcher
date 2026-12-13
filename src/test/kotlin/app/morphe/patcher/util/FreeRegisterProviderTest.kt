@@ -397,4 +397,31 @@ class FreeRegisterProviderTest {
 
         assertEquals(1, method.findFreeRegister(1))
     }
+
+    @Test
+    fun `findFreeRegister reflects catch handlers added after an earlier search`() {
+        val method = method(
+            registers = 3,
+            returnType = "I",
+            body = """
+                const/4 v0, 0x1
+                invoke-static { }, LTest;->run()V
+                return v0
+                move v0, v1
+                return v0
+            """
+        )
+
+        assertEquals(1, method.findFreeRegister(2))
+
+        val implementation = method.implementation!!
+        implementation.addCatch(
+            implementation.newLabelForIndex(1),
+            implementation.newLabelForIndex(2),
+            implementation.newLabelForIndex(3)
+        )
+
+        // The handler reads v1, so code inserted inside the try block can no longer overwrite it.
+        assertEquals(2, method.findFreeRegister(2))
+    }
 }
