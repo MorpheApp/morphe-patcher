@@ -409,7 +409,7 @@ internal fun Method.orderedFreeRegisters(
     alsoLiveAt.forEach { live.or(liveness.liveBefore(it)) }
 
     val excluded = registersToExclude.toSet()
-    val searched = if (includeLiveBefore && index < instructions.count()) {
+    val searched = if (includeLiveBefore && index < analysis.codeOffsets.size) {
         findFreeRegistersInternal(
             startIndex = index,
             numberOfFreeRegistersNeeded = numberOfFreeRegistersNeeded.coerceAtLeast(1),
@@ -489,8 +489,8 @@ private fun Method.findFreeRegistersInternal(
     check(implementation != null) {
         "Method has no implementation: $this"
     }
-    check(startIndex >= 0 && startIndex < instructions.count()) {
-        "startIndex out of bounds: $startIndex methodInstructionCount: ${instructions.count()}"
+    check(startIndex >= 0 && startIndex < offsetArray.size) {
+        "startIndex out of bounds: $startIndex methodInstructionCount: ${offsetArray.size}"
     }
     check(numberOfFreeRegistersNeeded > 0) {
         "numberOfFreeRegistersNeeded must be greater than zero: $numberOfFreeRegistersNeeded"
@@ -510,7 +510,7 @@ private fun Method.findFreeRegistersInternal(
     val freeRegisters = mutableSetOf<Int>()
     foundFreeRegistersAtIndex[startIndex] = freeRegisters
 
-    for (i in startIndex until instructions.count()) {
+    for (i in startIndex until offsetArray.size) {
         val instruction = getInstruction(i)
         val instructionRegisters = instruction.registersAccessed
 
