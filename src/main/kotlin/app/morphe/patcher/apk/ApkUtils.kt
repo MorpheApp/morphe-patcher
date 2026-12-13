@@ -158,12 +158,6 @@ object ApkUtils {
         val targetApkZFile = timings.measure("open") { ZFile.openReadWrite(apkFile, zFileOptions) }
         // Closing writes the archive, so it is measured on its own, while it is closed as use closes it.
         Closeable { timings.measure("close") { targetApkZFile.close() } }.use {
-            timings.measure("dataDescriptors") {
-                rewriteDataDescriptorEntries(targetApkZFile)
-                // Entries are compressed in the background and cannot be deleted or moved until done.
-                targetApkZFile.finishAllBackgroundTasks()
-            }
-
             val replacesAllDexFiles = dexFilesComplete && dexFiles.isNotEmpty()
             timings.measure("deleteSigDex") {
                 targetApkZFile.entries().filter { entry ->
@@ -216,6 +210,17 @@ object ApkUtils {
             logger.info("Aligning APK")
 
             timings.measure("realign") { targetApkZFile.realign() }
+
+            timings.measure("dataDescriptors") {
+                // An untouched archive keeps its data descriptor headers consistent, because close
+                // rewrites neither header. Only a changed archive gets its central directory rewritten
+                // without bit 3 while local headers keep it, so only then are entries rewritten.
+                if (targetApkZFile.hasPendingChangesWithWait()) {
+                    rewriteDataDescriptorEntries(targetApkZFile)
+                    // Entries are compressed in the background and cannot be deleted or moved until done.
+                    targetApkZFile.finishAllBackgroundTasks()
+                }
+            }
 
             logger.fine("Writing changes")
         }
