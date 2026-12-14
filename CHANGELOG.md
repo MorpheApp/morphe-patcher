@@ -1,3 +1,10 @@
+## [2.9.1-dev.9](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.8...v2.9.1-dev.9) (2026-12-14)
+
+
+### Bug Fixes
+
+* Use the local registers at index 0 without a search ([cac1879](https://github.com/MorpheApp/morphe-patcher/commit/cac18791762e9885bf89d8f43733ee3e01c20b17))
+
 ## [2.9.1-dev.8](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.7...v2.9.1-dev.8) (2026-12-13)
 
 
