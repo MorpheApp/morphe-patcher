@@ -303,6 +303,7 @@ class FreeRegisterProvider internal constructor(
  * Finds a register that code inserted at index [index] can overwrite. A register is free if no path
  * from the index reads it before writing it. Paths follow branches, switches and the exception
  * handlers of try blocks. Registers written soon after the index are returned first.
+ * At index 0, the lowest local register (below the parameter registers) is returned, if there is one.
  *
  * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
  * which are picked automatically.
@@ -329,6 +330,7 @@ fun Method.findFreeRegister(
  * Finds a register that code inserted at index [index] can overwrite. A register is free if no path
  * from the index reads it before writing it. Paths follow branches, switches and the exception
  * handlers of try blocks. Registers written soon after the index are returned first.
+ * At index 0, the lowest local register (below the parameter registers) is returned, if there is one.
  *
  * Smali code added with `addInstructions()` can instead use temporary registers (t0, t1, ...),
  * which are picked automatically.
@@ -386,9 +388,14 @@ private fun Method.findFreeRegisters(
  * are left out, and the other registers that are not live are added after the ones found.
  * 4-bit registers come before larger registers.
  *
+ * At index 0, only the local registers are returned if there are enough of them.
+ * See [freeLocalRegistersAtStart].
+ *
  * @param asOriginalInstruction See [RegisterLiveness.liveForInsertion].
  * @param includeLiveBefore If false, the registers live before the instruction at [index] are free,
  *        for code that never continues to it.
+ * @param localsAtStart If false, the registers at index 0 are found like at any other index,
+ *        so free parameter registers are also returned.
  */
 internal fun Method.orderedFreeRegisters(
     index: Int,
@@ -397,8 +404,17 @@ internal fun Method.orderedFreeRegisters(
     asOriginalInstruction: Boolean? = false,
     includeLiveBefore: Boolean = true,
     alsoLiveAt: Collection<Int> = emptyList(),
+    localsAtStart: Boolean = true,
 ): List<Int> {
     val implementation = checkNotNull(implementation) { "Method has no implementation: $this" }
+
+    // Code that jumps to other instructions must keep the registers live there,
+    // and code that does not continue to index 0 can also use the parameter registers.
+    if (localsAtStart && index == 0 && includeLiveBefore && alsoLiveAt.isEmpty()) {
+        freeLocalRegistersAtStart(implementation.registerCount, numberOfFreeRegistersNeeded, registersToExclude)
+            ?.let { return it }
+    }
+
     // A mutable method keeps its liveness until it changes, so searches in between reuse it.
     val liveness = if (this is MutableMethod) registerLiveness else RegisterLiveness(this)
     val live = if (includeLiveBefore) {
@@ -434,6 +450,29 @@ internal fun Method.orderedFreeRegisters(
 
         if (firstIsFourBit) -1 else 1
     }
+}
+
+/**
+ * Code inserted at index 0 can overwrite any local register (a register below the parameter registers),
+ * so no search is needed. The local registers hold no value when the method starts, and the verifier
+ * rejects a method that reads a register that is not written on every path to the read. So no path
+ * from index 0 reads a local register before writing it, even if a branch goes back to index 0.
+ *
+ * A try block can start at index 0, and its handler can read local registers. Code inserted in the
+ * try block that throws reaches the handler before the original code writes those registers, so
+ * leaving them out would not make the method verify. Code that does not throw does not reach the handler.
+ *
+ * @return The local registers not in [registersToExclude], lowest first,
+ *         or null if there are fewer than [numberOfFreeRegistersNeeded].
+ */
+private fun Method.freeLocalRegistersAtStart(
+    registerCount: Int,
+    numberOfFreeRegistersNeeded: Int,
+    registersToExclude: Collection<Int>
+): List<Int>? {
+    val excluded = registersToExclude.toSet()
+    val locals = (0 until registerCount - numberOfParameterRegisters).filter { it !in excluded }
+    return locals.takeIf { it.size >= numberOfFreeRegistersNeeded.coerceAtLeast(1) }
 }
 
 /**

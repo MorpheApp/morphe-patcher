@@ -78,11 +78,13 @@ class TemporaryRegistersTest {
     private fun MutableMethod.registersAt(index: Int) = instructions[index].registersUsed
 
     /**
-     * v0 to v15 are read after index 0, and v16 to v19 are written before they are read.
+     * v0 to v15 are read after index 1, and v16 to v19 are written before they are read.
+     * Every local register is free at index 0, so code is added at index 1.
      */
     private fun methodWithFreeRegistersAboveV15() = method(
         20,
         """
+            nop
             invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
             const/4 v16, 0x0
             const/4 v17, 0x0
@@ -232,6 +234,7 @@ class TemporaryRegistersTest {
         val method = method(
             16,
             """
+                nop
                 invoke-static/range { v0 .. v14 }, LFoo;->read(IIIIIIIIIIIIIII)V
                 if-eq p0, p0, :end
                 :end
@@ -241,12 +244,12 @@ class TemporaryRegistersTest {
         )
 
         val exception = assertFailsWith<PatchException> {
-            method.addInstructions(0, "const/4 t0, 0x1\ninvoke-static { t0 }, LFoo;->a(I)V")
+            method.addInstructions(1, "const/4 t0, 0x1\ninvoke-static { t0 }, LFoo;->a(I)V")
         }
         assertTrue("if-eq" in exception.message!!, exception.message)
         // Nothing changed.
         assertEquals(16, method.implementation!!.registerCount)
-        assertEquals(3, method.instructions.size)
+        assertEquals(4, method.instructions.size)
     }
 
     @Test
@@ -254,6 +257,7 @@ class TemporaryRegistersTest {
         val method = method(
             15,
             """
+                nop
                 invoke-static { p0 }, LFoo;->use(I)V
                 invoke-static/range { v0 .. v13 }, LFoo;->read(IIIIIIIIIIIIII)V
                 const/4 p0, 0x1
@@ -263,18 +267,18 @@ class TemporaryRegistersTest {
             parameters = "I"
         )
 
-        method.addInstructions(0, "const/4 t0, 0x0\nconst/4 t1, 0x1\ninvoke-static { t0, t1 }, LFoo;->a(II)V")
+        method.addInstructions(1, "const/4 t0, 0x0\nconst/4 t1, 0x1\ninvoke-static { t0, t1 }, LFoo;->a(II)V")
 
         assertEquals(17, method.implementation!!.registerCount)
-        assertEquals(listOf(14, 15), method.registersAt(2))
+        assertEquals(listOf(14, 15), method.registersAt(3))
         assertEquals(
             listOf(Opcode.INVOKE_STATIC_RANGE, Opcode.INVOKE_STATIC_RANGE, Opcode.CONST_16, Opcode.MOVE_16),
-            method.opcodes().subList(3, 7)
+            method.opcodes().subList(4, 8)
         )
-        assertEquals(listOf(16), method.registersAt(3))
-        assertEquals((0..13).toList(), method.registersAt(4))
-        assertEquals(listOf(16), method.registersAt(5))
-        assertEquals(listOf(16, 16), method.registersAt(6))
+        assertEquals(listOf(16), method.registersAt(4))
+        assertEquals((0..13).toList(), method.registersAt(5))
+        assertEquals(listOf(16), method.registersAt(6))
+        assertEquals(listOf(16, 16), method.registersAt(7))
     }
 
     @Test
@@ -282,7 +286,7 @@ class TemporaryRegistersTest {
         val method = methodWithFreeRegistersAboveV15()
 
         method.addInstructions(
-            0,
+            1,
             """
                 const/4 t0, 0x1
                 move t1, t0
@@ -293,12 +297,12 @@ class TemporaryRegistersTest {
 
         assertEquals(
             listOf(Opcode.CONST_16, Opcode.MOVE_16, Opcode.ADD_INT, Opcode.INVOKE_STATIC_RANGE),
-            method.opcodes().take(4)
+            method.opcodes().subList(1, 5)
         )
-        assertEquals(listOf(16), method.registersAt(0))
-        assertEquals(listOf(17, 16), method.registersAt(1))
-        assertEquals(listOf(17, 17, 16), method.registersAt(2))
-        assertEquals(listOf(16, 17), method.registersAt(3))
+        assertEquals(listOf(16), method.registersAt(1))
+        assertEquals(listOf(17, 16), method.registersAt(2))
+        assertEquals(listOf(17, 17, 16), method.registersAt(3))
+        assertEquals(listOf(16, 17), method.registersAt(4))
     }
 
     @Test
@@ -306,7 +310,7 @@ class TemporaryRegistersTest {
         val method = methodWithFreeRegistersAboveV15()
 
         method.addInstructions(
-            0,
+            1,
             """
                 const/4 t0, 0x1
                 invoke-static { v3, t0 }, LFoo;->b(Ljava/lang/Object;I)V
@@ -315,11 +319,11 @@ class TemporaryRegistersTest {
 
         assertEquals(
             listOf(Opcode.CONST_16, Opcode.MOVE_OBJECT_16, Opcode.MOVE_16, Opcode.INVOKE_STATIC_RANGE),
-            method.opcodes().take(4)
+            method.opcodes().subList(1, 5)
         )
-        assertEquals(listOf(17, 3), method.registersAt(1))
-        assertEquals(listOf(18, 16), method.registersAt(2))
-        assertEquals(listOf(17, 18), method.registersAt(3))
+        assertEquals(listOf(17, 3), method.registersAt(2))
+        assertEquals(listOf(18, 16), method.registersAt(3))
+        assertEquals(listOf(17, 18), method.registersAt(4))
     }
 
     @Test
@@ -328,7 +332,7 @@ class TemporaryRegistersTest {
 
         assertFailsWith<PatchException> {
             method.addInstructions(
-                0,
+                1,
                 """
                     invoke-static { }, LFoo;->a()LFoo;
                     move-result-object t0
@@ -369,11 +373,32 @@ class TemporaryRegistersTest {
     }
 
     @Test
-    fun `register ranges of temporary registers are consecutive`() {
-        val method = method(8, "invoke-static { v1 }, LFoo;->read(I)V\nreturn-void")
+    fun `at index 0 free parameter registers are used if the local registers are not consecutive`() {
+        // v0 to v2 are the local registers, and p0 (v3) and p1 (v4) are not read.
+        val method = method(5, "return-void", parameters = "II")
 
+        // The code uses v1, so v0 and v2 are free local registers but not a pair.
         method.addInstructions(
             0,
+            """
+                const/4 v1, 0x0
+                const-wide/16 t0, 0x1
+                invoke-static { t0, t1, v1 }, LFoo;->c(JI)V
+            """
+        )
+
+        assertEquals(5, method.implementation!!.registerCount)
+        val first = method.registersAt(1).single()
+        assertEquals(listOf(first, first + 1, 1), method.registersAt(2))
+        assertTrue(first >= 2, "Uses v1: $first")
+    }
+
+    @Test
+    fun `register ranges of temporary registers are consecutive`() {
+        val method = method(8, "nop\ninvoke-static { v1 }, LFoo;->read(I)V\nreturn-void")
+
+        method.addInstructions(
+            1,
             """
                 const/4 t0, 0x0
                 const/4 t1, 0x1
@@ -382,10 +407,10 @@ class TemporaryRegistersTest {
             """
         )
 
-        val first = method.registersAt(0).single()
-        assertEquals(listOf(first + 1), method.registersAt(1))
-        assertEquals(listOf(first + 2), method.registersAt(2))
-        assertEquals(listOf(first, first + 1, first + 2), method.registersAt(3))
+        val first = method.registersAt(1).single()
+        assertEquals(listOf(first + 1), method.registersAt(2))
+        assertEquals(listOf(first + 2), method.registersAt(3))
+        assertEquals(listOf(first, first + 1, first + 2), method.registersAt(4))
         assertTrue(1 !in first..first + 2)
     }
 
@@ -591,6 +616,7 @@ class TemporaryRegistersTest {
             """
                 nop
                 nop
+                nop
                 invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
                 const/16 v16, 0x0
                 const/16 v17, 0x0
@@ -602,7 +628,7 @@ class TemporaryRegistersTest {
 
         // The arguments are copied to consecutive registers, which adds two instructions.
         method.replaceInstructions(
-            0,
+            1,
             """
                 const/4 t0, 0x1
                 invoke-static { v3, t0 }, LFoo;->b(Ljava/lang/Object;I)V
@@ -618,10 +644,10 @@ class TemporaryRegistersTest {
                 Opcode.INVOKE_STATIC_RANGE,
                 Opcode.CONST_16,
             ),
-            method.opcodes().take(6)
+            method.opcodes().subList(1, 7)
         )
-        assertEquals((0..15).toList(), method.registersAt(4))
-        assertEquals(10, method.instructions.size)
+        assertEquals((0..15).toList(), method.registersAt(5))
+        assertEquals(11, method.instructions.size)
     }
 
     @Test
@@ -643,11 +669,12 @@ class TemporaryRegistersTest {
     }
 
     /**
-     * v0 to v13 and p0 (v14) are read after index 0, so registers must be added.
+     * v0 to v13 and p0 (v14) are read after index 1, so registers must be added there.
      */
     private fun methodWithoutFreeRegisters() = method(
         15,
         """
+            nop
             invoke-static/range { v0 .. v13 }, LFoo;->read(IIIIIIIIIIIIII)V
             invoke-static { p0 }, LFoo;->use(I)V
             return-void
@@ -665,10 +692,10 @@ class TemporaryRegistersTest {
         ).forEach { smali ->
             val method = methodWithoutFreeRegisters()
 
-            val exception = assertFailsWith<PatchException>(smali) { method.addInstructions(0, smali) }
+            val exception = assertFailsWith<PatchException>(smali) { method.addInstructions(1, smali) }
             assertTrue("both sides" in exception.message!!, exception.message)
             assertEquals(15, method.implementation!!.registerCount)
-            assertEquals(3, method.instructions.size)
+            assertEquals(4, method.instructions.size)
         }
     }
 
@@ -676,9 +703,12 @@ class TemporaryRegistersTest {
     fun `adding registers keeps payloads when instructions change size`() {
         // The add-int/2addr becomes add-int, which is one code unit longer,
         // so the payload needs an alignment nop after registers are added.
+        // The code is added after two nops, which keep the payload aligned before that.
         val method = method(
             16,
             """
+                nop
+                nop
                 invoke-static/range { v0 .. v14 }, LFoo;->read(IIIIIIIIIIIIIII)V
                 add-int/2addr p0, p0
                 packed-switch p0, :data
@@ -693,11 +723,13 @@ class TemporaryRegistersTest {
             parameters = "I"
         )
 
-        method.addInstructions(0, "const/4 t0, 0x0\ninvoke-static { t0 }, LFoo;->a(I)V")
+        method.addInstructions(2, "const/4 t0, 0x0\ninvoke-static { t0 }, LFoo;->a(I)V")
 
         assertEquals(17, method.implementation!!.registerCount)
         assertEquals(
             listOf(
+                Opcode.NOP,
+                Opcode.NOP,
                 Opcode.CONST_4,
                 Opcode.INVOKE_STATIC,
                 Opcode.INVOKE_STATIC_RANGE,
@@ -710,10 +742,10 @@ class TemporaryRegistersTest {
             ),
             method.opcodes()
         )
-        assertEquals(listOf(15), method.registersAt(0))
-        assertEquals(listOf(16, 16, 16), method.registersAt(3))
-        assertEquals(listOf(16), method.registersAt(4))
-        assertEquals(7, (method.instructions[4] as BuilderOffsetInstruction).target.location.index)
+        assertEquals(listOf(15), method.registersAt(2))
+        assertEquals(listOf(16, 16, 16), method.registersAt(5))
+        assertEquals(listOf(16), method.registersAt(6))
+        assertEquals(9, (method.instructions[6] as BuilderOffsetInstruction).target.location.index)
     }
 
     @Test
@@ -731,11 +763,12 @@ class TemporaryRegistersTest {
         method(25, body, "Ljava/lang/Object;Ljava/lang/Object;")
 
     /**
-     * Every register is read after index 0, so no register is free.
+     * Every register is read after index 1, so no register is free there.
      */
     private fun methodWithoutAnyFreeRegister() = method(
         20,
         """
+            nop
             invoke-static/range { v0 .. v19 }, LFoo;->read(IIIIIIIIIIIIIIIIIIII)V
             return-void
         """
@@ -809,21 +842,22 @@ class TemporaryRegistersTest {
         val method = method(
             19,
             """
+                nop
                 invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
                 return-void
             """,
             "Ljava/lang/Object;"
         )
 
-        method.addInstructions(0, "invoke-static { v3, p0 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V")
+        method.addInstructions(1, "invoke-static { v3, p0 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V")
 
         assertEquals(
             listOf(Opcode.MOVE_OBJECT_16, Opcode.MOVE_OBJECT_16, Opcode.INVOKE_STATIC_RANGE),
-            method.opcodes().take(3)
+            method.opcodes().subList(1, 4)
         )
-        assertEquals(listOf(16, 3), method.registersAt(0))
-        assertEquals(listOf(17, 18), method.registersAt(1))
-        assertEquals(listOf(16, 17), method.registersAt(2))
+        assertEquals(listOf(16, 3), method.registersAt(1))
+        assertEquals(listOf(17, 18), method.registersAt(2))
+        assertEquals(listOf(16, 17), method.registersAt(3))
         assertEquals(19, method.implementation!!.registerCount)
     }
 
@@ -833,6 +867,7 @@ class TemporaryRegistersTest {
         val method = method(
             20,
             """
+                nop
                 invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
                 return-void
             """,
@@ -840,7 +875,7 @@ class TemporaryRegistersTest {
         )
 
         method.addInstructions(
-            0,
+            1,
             """
                 const/4 t0, 0x0
                 invoke-static { v3, p0 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V
@@ -850,10 +885,10 @@ class TemporaryRegistersTest {
         assertEquals(20, method.implementation!!.registerCount)
         assertEquals(
             listOf(Opcode.CONST_16, Opcode.MOVE_OBJECT_16, Opcode.MOVE_OBJECT_16, Opcode.INVOKE_STATIC_RANGE),
-            method.opcodes().take(4)
+            method.opcodes().subList(1, 5)
         )
-        assertEquals(3, method.registersAt(1).last())
-        assertEquals(19, method.registersAt(2).last())
+        assertEquals(3, method.registersAt(2).last())
+        assertEquals(19, method.registersAt(3).last())
     }
 
     @Test
@@ -862,6 +897,7 @@ class TemporaryRegistersTest {
         val method = method(
             20,
             """
+                nop
                 invoke-static/range { v0 .. v15 }, LFoo;->read(IIIIIIIIIIIIIIII)V
                 return-void
             """,
@@ -869,7 +905,7 @@ class TemporaryRegistersTest {
         )
 
         method.addInstructions(
-            0,
+            1,
             """
                 const/4 t0, 0x0
                 invoke-static { t0, p0 }, LFoo;->a(ILjava/lang/Object;)V
@@ -878,9 +914,9 @@ class TemporaryRegistersTest {
 
         assertEquals(
             listOf(Opcode.CONST_16, Opcode.MOVE_OBJECT_FROM16, Opcode.INVOKE_STATIC_RANGE),
-            method.opcodes().take(3)
+            method.opcodes().subList(1, 4)
         )
-        assertEquals(listOf(16, 17), method.registersAt(2))
+        assertEquals(listOf(16, 17), method.registersAt(3))
         assertEquals(20, method.implementation!!.registerCount)
     }
 
@@ -901,7 +937,7 @@ class TemporaryRegistersTest {
         val method = methodWithoutAnyFreeRegister()
 
         method.addInstructions(
-            0,
+            1,
             """
                 invoke-static { v15, v16, v17 }, LFoo;->a(JI)V
                 invoke-virtual { v18, v19 }, LFoo;->b(I)V
@@ -911,11 +947,11 @@ class TemporaryRegistersTest {
 
         assertEquals(
             listOf(Opcode.INVOKE_STATIC_RANGE, Opcode.INVOKE_VIRTUAL_RANGE, Opcode.FILLED_NEW_ARRAY_RANGE),
-            method.opcodes().take(3)
+            method.opcodes().subList(1, 4)
         )
-        assertEquals(listOf(15, 16, 17), method.registersAt(0))
-        assertEquals(listOf(18, 19), method.registersAt(1))
-        assertEquals(listOf(16, 17), method.registersAt(2))
+        assertEquals(listOf(15, 16, 17), method.registersAt(1))
+        assertEquals(listOf(18, 19), method.registersAt(2))
+        assertEquals(listOf(16, 17), method.registersAt(3))
         assertEquals(20, method.implementation!!.registerCount)
     }
 
@@ -986,13 +1022,14 @@ class TemporaryRegistersTest {
         // Only v15 is free below v16.
         val method = methodWithHighParameters(
             """
+                nop
                 invoke-static/range { v0 .. v14 }, LFoo;->read(IIIIIIIIIIIIIII)V
                 return-void
             """
         )
 
         method.addInstructions(
-            0,
+            1,
             """
                 invoke-static { p0, v1 }, LFoo;->a(Ljava/lang/Object;I)Z
                 move-result t0
@@ -1005,10 +1042,10 @@ class TemporaryRegistersTest {
 
         assertEquals(
             listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.INVOKE_STATIC, Opcode.MOVE_RESULT),
-            method.opcodes().take(3)
+            method.opcodes().subList(1, 4)
         )
-        assertEquals(listOf(15, 23), method.registersAt(0))
-        assertEquals(listOf(15, 1), method.registersAt(1))
+        assertEquals(listOf(15, 23), method.registersAt(1))
+        assertEquals(listOf(15, 1), method.registersAt(2))
     }
 
     @Test
@@ -1034,13 +1071,14 @@ class TemporaryRegistersTest {
         // Only v15 is free below v16.
         val method = methodWithHighParameters(
             """
+                nop
                 invoke-static/range { v0 .. v14 }, LFoo;->read(IIIIIIIIIIIIIII)V
                 return-void
             """
         )
 
         method.addInstructions(
-            0,
+            1,
             """
                 iget-object v3, p0, LFoo;->x:Ljava/lang/Object;
                 iget-object v4, p0, LFoo;->y:Ljava/lang/Object;
@@ -1057,14 +1095,14 @@ class TemporaryRegistersTest {
                 Opcode.MOVE_OBJECT_FROM16,
                 Opcode.IPUT_OBJECT
             ),
-            method.opcodes().take(6)
+            method.opcodes().subList(1, 7)
         )
-        assertEquals(listOf(15, 23), method.registersAt(0))
-        assertEquals(listOf(3, 15), method.registersAt(1))
-        assertEquals(listOf(15, 23), method.registersAt(2))
-        assertEquals(listOf(4, 15), method.registersAt(3))
-        assertEquals(listOf(15, 24), method.registersAt(4))
-        assertEquals(listOf(3, 15), method.registersAt(5))
+        assertEquals(listOf(15, 23), method.registersAt(1))
+        assertEquals(listOf(3, 15), method.registersAt(2))
+        assertEquals(listOf(15, 23), method.registersAt(3))
+        assertEquals(listOf(4, 15), method.registersAt(4))
+        assertEquals(listOf(15, 24), method.registersAt(5))
+        assertEquals(listOf(3, 15), method.registersAt(6))
         assertEquals(25, method.implementation!!.registerCount)
     }
 
@@ -1145,15 +1183,15 @@ class TemporaryRegistersTest {
         val method = methodWithoutAnyFreeRegister()
 
         val exception = assertFailsWith<PatchException> {
-            method.addInstructions(0, "invoke-static { v3, v17 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V")
+            method.addInstructions(1, "invoke-static { v3, v17 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V")
         }
         assertTrue("v17" in exception.message!!, exception.message)
         assertEquals(20, method.implementation!!.registerCount)
-        assertEquals(2, method.instructions.size)
+        assertEquals(3, method.instructions.size)
 
         // The same code with a temporary register can add registers.
         method.addInstructions(
-            0,
+            1,
             """
                 move-object/from16 t0, v17
                 invoke-static { v3, t0 }, LFoo;->a(Ljava/lang/Object;Ljava/lang/Object;)V

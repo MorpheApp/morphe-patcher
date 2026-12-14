@@ -127,11 +127,12 @@ class FreeRegisterProviderTest {
     }
 
     @Test
-    fun `follows a branch that is the first instruction`() {
+    fun `follows a branch at the index`() {
         val method = method(
             registers = 2,
             parameters = "I",
             body = """
+                nop
                 if-eqz p0, :skip
                 const/4 v0, 0x1
                 :skip
@@ -139,7 +140,7 @@ class FreeRegisterProviderTest {
             """
         )
 
-        assertEquals(0, method.findFreeRegister(0))
+        assertEquals(0, method.findFreeRegister(1))
     }
 
     @Test
@@ -233,13 +234,14 @@ class FreeRegisterProviderTest {
         val method = method(
             registers = 2,
             body = """
+                nop
                 const-wide v0, 0x1
                 sput-wide v0, LTest;->wide:J
                 return-void
             """
         )
 
-        val provider = method.getFreeRegisterProvider(0, 2)
+        val provider = method.getFreeRegisterProvider(1, 2)
         assertEquals(listOf(0, 1), listOf(provider.getFreeRegister(), provider.getFreeRegister()))
     }
 
@@ -422,7 +424,7 @@ class FreeRegisterProviderTest {
         )
 
         val liveness = method.registerLiveness
-        method.findFreeRegister(0)
+        method.findFreeRegister(1)
         assertSame(liveness, method.registerLiveness)
 
         method.addInstructions(0, "nop")
@@ -496,6 +498,7 @@ class FreeRegisterProviderTest {
             registers = 4,
             returnType = "J",
             body = """
+                nop
                 goto :a
                 :a
                 const-wide v1, 0x1
@@ -504,8 +507,8 @@ class FreeRegisterProviderTest {
         )
 
         // The wide write at the target is found first, ahead of numeric order.
-        assertEquals(1, method.findFreeRegister(0))
-        assertEquals(listOf(1, 0, 2, 3), method.freeRegistersInOrder(0))
+        assertEquals(1, method.findFreeRegister(1))
+        assertEquals(listOf(1, 0, 2, 3), method.freeRegistersInOrder(1))
     }
 
     @Test
@@ -542,5 +545,65 @@ class FreeRegisterProviderTest {
         // Every case writes v2, and the first case writes it before v1, so v2 comes first.
         assertEquals(2, method.findFreeRegister(1))
         assertEquals(listOf(2, 1, 3, 4), method.freeRegistersInOrder(1))
+    }
+
+    @Test
+    fun `at index 0 every local register is free, lowest first`() {
+        val method = method(
+            registers = 4,
+            parameters = "I",
+            body = """
+                const/4 v2, 0x1
+                invoke-static { v2, p0 }, LTest;->use(II)V
+                const/4 v0, 0x0
+                return-void
+            """
+        )
+
+        // No search is needed at index 0, so the local registers come lowest first, although v2 is written first.
+        assertEquals(0, method.findFreeRegister(0))
+        assertEquals(listOf(0, 1, 2), method.freeRegistersInOrder(0))
+        assertEquals(listOf(1, 2), method.getFreeRegisterProvider(0, 1, 0).let { provider ->
+            buildList { while (provider.hasFreeRegisters()) add(provider.getFreeRegister()) }
+        })
+    }
+
+    @Test
+    fun `at index 0 a local register an exception handler reads is free`() {
+        val method = method(
+            registers = 3,
+            parameters = "I",
+            body = """
+                :try_start
+                const/4 v0, 0x1
+                invoke-static { }, LTest;->run()V
+                :try_end
+                .catch Ljava/lang/Exception; {:try_start .. :try_end} :handler
+                return-void
+                :handler
+                invoke-static { v0 }, LTest;->use(I)V
+                return-void
+            """
+        )
+
+        // Code added at index 0 that throws reaches the handler before v0 is written,
+        // so not using v0 would not make it valid.
+        assertEquals(listOf(0, 1), method.freeRegistersInOrder(0))
+    }
+
+    @Test
+    fun `at index 0 free parameter registers are also used if there are too few local registers`() {
+        val method = method(
+            registers = 3,
+            parameters = "II",
+            returnType = "I",
+            body = """
+                return p0
+            """
+        )
+
+        // v0 is the only local register. p1 (v2) is not read, so it is free.
+        val provider = method.getFreeRegisterProvider(0, 2)
+        assertEquals(listOf(0, 2), listOf(provider.getFreeRegister(), provider.getFreeRegister()))
     }
 }
