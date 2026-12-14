@@ -1,3 +1,10 @@
+## [2.9.1-dev.10](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.9...v2.9.1-dev.10) (2026-12-14)
+
+
+### Bug Fixes
+
+* Update ARSCLib to read APKs in parallel safely ([ed4cd67](https://github.com/MorpheApp/morphe-patcher/commit/ed4cd670a0c7a9cc2733752cb88c93ec78240801))
+
 ## [2.9.1-dev.9](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.8...v2.9.1-dev.9) (2026-12-14)
 
 
