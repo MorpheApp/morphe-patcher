@@ -64,8 +64,12 @@ class Patcher(private val config: PatcherConfig) : Closeable {
 
         // Add all patches and their dependencies to the allPatches set.
         patches.forEach { patch ->
-            fun Patch.addRecursively() =
-                also(context.allPatches::add).dependencies.forEach(Patch::addRecursively)
+            fun Patch.addRecursively() {
+                // Already added dependencies are not revisited: shared dependencies would
+                // otherwise be walked once per path through them, doubling per layer.
+                if (!context.allPatches.add(this)) return
+                dependencies.forEach(Patch::addRecursively)
+            }
 
             patch.addRecursively()
         }
@@ -110,6 +114,8 @@ class Patcher(private val config: PatcherConfig) : Closeable {
      * @return A flow of [PatchResult]s.
      */
     operator fun invoke(onPatchExecuting: (Patch) -> Unit = {}) = flow {
+        val executingPatches = mutableSetOf<Patch>()
+
         fun Patch.execute(
             executedPatches: LinkedHashMap<Patch, PatchResult>
         ): PatchResult {
@@ -120,42 +126,54 @@ class Patcher(private val config: PatcherConfig) : Closeable {
                 return PatchResult(this, PatchException("The patch '$this' failed previously").withoutStackTrace())
             }
 
-            // Recursively execute all dependency patches.
-            dependencies.forEach { dependency ->
-                dependency.execute(executedPatches).exception?.let {
-                    return PatchResult(
-                        this,
-                        PatchException(
-                            "The patch \"$this\" depends on \"$dependency\", which raised an exception",
-                            it
-                        ).withoutStackTrace()
-                    )
-                }
+            if (!executingPatches.add(this)) {
+                val cycle = executingPatches.dropWhile { it !== this } + this
+                return PatchResult(
+                    this,
+                    PatchException("Circular dependency detected: ${cycle.joinToString(" -> ")}").withoutStackTrace()
+                )
             }
 
-            // Execute the patch. Dependencies already executed above, so they are not included in the time.
-            onPatchExecuting(this)
-            return try {
-                if (config.validate) {
-                    fun preparationNanos() = context.bytecodeContext.preparationNanos + context.resourceContext.decodeNanos
-
-                    val preparationStartNanos = preparationNanos()
-                    val startNanos = System.nanoTime()
-                    execute(context)
-                    val executeNanos = System.nanoTime() - startNanos - (preparationNanos() - preparationStartNanos)
-                    if (executeNanos > SLOW_PATCH_NANOS) {
-                        logger.info(
-                            "Patch took ${executeNanos.nanoseconds.toLogString()} to execute: $this"
+            try {
+                // Recursively execute all dependency patches.
+                dependencies.forEach { dependency ->
+                    dependency.execute(executedPatches).exception?.let {
+                        return PatchResult(
+                            this,
+                            PatchException(
+                                "The patch \"$this\" depends on \"$dependency\", which raised an exception",
+                                it
+                            ).withoutStackTrace()
                         )
                     }
-                } else {
-                    execute(context)
                 }
 
-                PatchResult(this)
-            } catch (exception: Exception) {
-                PatchResult(this, exception.toPatchException())
-            }.also { executedPatches[this] = it }
+                // Execute the patch. Dependencies already executed above, so they are not included in the time.
+                onPatchExecuting(this)
+                return try {
+                    if (config.validate) {
+                        fun preparationNanos() = context.bytecodeContext.preparationNanos + context.resourceContext.decodeNanos
+
+                        val preparationStartNanos = preparationNanos()
+                        val startNanos = System.nanoTime()
+                        execute(context)
+                        val executeNanos = System.nanoTime() - startNanos - (preparationNanos() - preparationStartNanos)
+                        if (executeNanos > SLOW_PATCH_NANOS) {
+                            logger.info(
+                                "Patch took ${executeNanos.nanoseconds.toLogString()} to execute: $this"
+                            )
+                        }
+                    } else {
+                        execute(context)
+                    }
+
+                    PatchResult(this)
+                } catch (exception: Exception) {
+                    PatchResult(this, exception.toPatchException())
+                }.also { executedPatches[this] = it }
+            } finally {
+                executingPatches.remove(this)
+            }
         }
 
         // Resources can be decoded after the DEX files, so this cannot be left to decoding them.
