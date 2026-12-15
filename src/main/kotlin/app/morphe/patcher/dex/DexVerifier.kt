@@ -186,7 +186,7 @@ class SdkDexVerifier(
         //    Track which file each class came from for diagnostics.
         val classMap = HashMap<String, ClassDef>(65536)          // type -> ClassDef
         val classSourceMap = HashMap<String, String>(65536)      // type -> source filename
-        val errors = mutableListOf<String>()
+        val errors = ErrorCollector()
 
         for (file in dexFiles) {
             val dex = DexBackedDexFile.fromInputStream(null, file.inputStream().buffered())
@@ -307,12 +307,15 @@ class SdkDexVerifier(
             }
         }
 
-        if (errors.isNotEmpty()) {
+        if (errors.total > 0) {
             val report = buildString {
-                appendLine("Cross-DEX class hierarchy verification found ${errors.size} issue(s):")
+                appendLine("Cross-DEX class hierarchy verification found ${errors.total} issue(s):")
                 appendLine()
-                errors.forEachIndexed { i, error ->
+                errors.messages.forEachIndexed { i, error ->
                     appendLine("  ${i + 1}. $error")
+                }
+                if (errors.total > errors.messages.size) {
+                    appendLine("  ... and ${errors.total - errors.messages.size} more")
                 }
             }
             logger.severe(report)
@@ -520,7 +523,7 @@ class SdkDexVerifier(
             methodIndex: Map<String, Set<String>>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>
+            errors: ErrorCollector
         ) {
             when (ref) {
                 is MethodReference -> validateMethodRef(ref, opcode, callerDesc, callerType, classMap, classSourceMap, methodIndex, cache, errors)
@@ -567,7 +570,7 @@ class SdkDexVerifier(
             classSourceMap: Map<String, String>,
             methodIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>
+            errors: ErrorCollector
         ) {
             val definingClass = ref.definingClass
             if (isFrameworkType(definingClass)) return
@@ -637,7 +640,7 @@ class SdkDexVerifier(
             classSourceMap: Map<String, String>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>
+            errors: ErrorCollector
         ) {
             val definingClass = ref.definingClass
             if (isFrameworkType(definingClass)) return
@@ -674,7 +677,7 @@ class SdkDexVerifier(
             opcode: Opcode,
             callerDesc: String,
             classMap: Map<String, ClassDef>,
-            errors: MutableList<String>
+            errors: ErrorCollector
         ) {
             var typeDesc = ref.type
 
@@ -708,7 +711,7 @@ class SdkDexVerifier(
             methodIndex: Map<String, Set<String>>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<String>
+            errors: ErrorCollector
         ) {
             val member = ref.memberReference
             when (ref.methodHandleType) {
@@ -983,6 +986,29 @@ class SdkDexVerifier(
          * without materializing a collection.
          */
         private fun <T> Iterable<T>.none(): Boolean = !iterator().hasNext()
+    }
+}
+
+/**
+ * The verification errors found, keeping only the first [maxMessages] messages for the
+ * report while counting every error, so inputs with very many broken references report
+ * bounded text instead of one retained string per bad reference.
+ */
+internal class ErrorCollector(private val maxMessages: Int = MAX_MESSAGES) {
+    /** The retained messages, at most [maxMessages]. */
+    val messages = mutableListOf<String>()
+
+    /** How many errors were added in total, retained or not. */
+    var total = 0
+        private set
+
+    fun add(message: String) {
+        total++
+        if (messages.size < maxMessages) messages += message
+    }
+
+    companion object {
+        const val MAX_MESSAGES = 100
     }
 }
 
