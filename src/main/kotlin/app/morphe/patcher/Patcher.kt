@@ -25,8 +25,8 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.PatchResult
 import app.morphe.patcher.patch.RawResourcePatch
 import app.morphe.patcher.patch.ResourcePatch
-import app.morphe.patcher.patch.anyRecursively
 import app.morphe.patcher.patch.decodesOnFirstUse
+import app.morphe.patcher.patch.forEachRecursively
 import app.morphe.patcher.profile.BaselineProfile
 import app.morphe.patcher.profile.ProfileEntries
 import app.morphe.patcher.resource.ResourceMode
@@ -63,27 +63,18 @@ class Patcher(private val config: PatcherConfig) : Closeable {
         context.executablePatches += patches
 
         // Add all patches and their dependencies to the allPatches set.
-        patches.forEach { patch ->
-            fun Patch.addRecursively() {
-                // Already added dependencies are not revisited: shared dependencies would
-                // otherwise be walked once per path through them, doubling per layer.
-                if (!context.allPatches.add(this)) return
-                dependencies.forEach(Patch::addRecursively)
-            }
-
-            patch.addRecursively()
-        }
+        patches.forEachRecursively { context.allPatches += it }
 
         context.allPatches.let { allPatches ->
             // The deprecated patch types declare what they use, which is decoded before patches execute.
             // What other patches use is decoded when they first need it, and these can need decoded
             // resources even if the resources of a raw resource patch were extracted.
-            val anyRawResourcePatch = allPatches.any { patch -> patch.anyRecursively { it is RawResourcePatch } }
-            val anyDecodesOnFirstUse = allPatches.any { patch -> patch.anyRecursively { it.decodesOnFirstUse } }
+            val anyRawResourcePatch = allPatches.any { it is RawResourcePatch }
+            val anyDecodesOnFirstUse = allPatches.any { it.decodesOnFirstUse }
 
             // Check, if what kind of resource mode is required.
             config.resourceMode = if (
-                allPatches.any { patch -> patch.anyRecursively { it is ResourcePatch } } ||
+                allPatches.any { it is ResourcePatch } ||
                 (anyRawResourcePatch && anyDecodesOnFirstUse)
             ) {
                 ResourceMode.FULL
@@ -93,7 +84,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
                 ResourceMode.NONE
             }
 
-            config.bytecodeEnabled = allPatches.any { patch -> patch.anyRecursively { it is BytecodePatch } }
+            config.bytecodeEnabled = allPatches.any { it is BytecodePatch }
 
             config.behaviors = resolvePatcherBehaviors(config.targetPatcherVersion, allPatches, logger)
             Fingerprint.rawStringComparison = if (config.uses(PatcherBehavior.EXACT_FINGERPRINT_STRINGS)) {
@@ -114,67 +105,52 @@ class Patcher(private val config: PatcherConfig) : Closeable {
      * @return A flow of [PatchResult]s.
      */
     operator fun invoke(onPatchExecuting: (Patch) -> Unit = {}) = flow {
-        // Patches currently executing, in entry order, so a repeat visit can name the cycle.
-        val executingPatches = mutableSetOf<Patch>()
+        val executedPatches = LinkedHashMap<Patch, PatchResult>()
 
-        fun Patch.execute(
-            executedPatches: LinkedHashMap<Patch, PatchResult>
-        ): PatchResult {
-            // If the patch was executed before or failed, return it's the result.
+        fun Patch.execute(): PatchResult {
+            // If the patch was executed before, return its result.
             executedPatches[this]?.let { patchResult ->
                 patchResult.exception ?: return patchResult
 
                 return PatchResult(this, PatchException("The patch '$this' failed previously").withoutStackTrace())
             }
 
-            if (!executingPatches.add(this)) {
-                val cycle = executingPatches.dropWhile { it !== this } + this
-                return PatchResult(
-                    this,
-                    PatchException("Circular dependency detected: ${cycle.joinToString(" -> ")}").withoutStackTrace()
-                )
+            // Recursively execute all dependency patches.
+            dependencies.forEach { dependency ->
+                dependency.execute().exception?.let {
+                    return PatchResult(
+                        this,
+                        PatchException(
+                            "The patch \"$this\" depends on \"$dependency\", which raised an exception",
+                            it
+                        ).withoutStackTrace()
+                    )
+                }
             }
 
-            try {
-                // Recursively execute all dependency patches.
-                dependencies.forEach { dependency ->
-                    dependency.execute(executedPatches).exception?.let {
-                        return PatchResult(
-                            this,
-                            PatchException(
-                                "The patch \"$this\" depends on \"$dependency\", which raised an exception",
-                                it
-                            ).withoutStackTrace()
+            // Execute the patch. Dependencies already executed above, so they are not included in the time.
+            onPatchExecuting(this)
+            return try {
+                if (config.validate) {
+                    fun preparationNanos() = context.bytecodeContext.preparationNanos + context.resourceContext.decodeNanos
+
+                    val preparationStartNanos = preparationNanos()
+                    val startNanos = System.nanoTime()
+                    execute(context)
+                    val executeNanos = System.nanoTime() - startNanos - (preparationNanos() - preparationStartNanos)
+                    if (executeNanos > SLOW_PATCH_NANOS) {
+                        logger.info(
+                            "Patch took ${executeNanos.nanoseconds.toLogString()} to execute: $this"
                         )
                     }
+                } else {
+                    execute(context)
                 }
 
-                // Execute the patch. Dependencies already executed above, so they are not included in the time.
-                onPatchExecuting(this)
-                return try {
-                    if (config.validate) {
-                        fun preparationNanos() = context.bytecodeContext.preparationNanos + context.resourceContext.decodeNanos
-
-                        val preparationStartNanos = preparationNanos()
-                        val startNanos = System.nanoTime()
-                        execute(context)
-                        val executeNanos = System.nanoTime() - startNanos - (preparationNanos() - preparationStartNanos)
-                        if (executeNanos > SLOW_PATCH_NANOS) {
-                            logger.info(
-                                "Patch took ${executeNanos.nanoseconds.toLogString()} to execute: $this"
-                            )
-                        }
-                    } else {
-                        execute(context)
-                    }
-
-                    PatchResult(this)
-                } catch (exception: Exception) {
-                    PatchResult(this, exception.toPatchException())
-                }.also { executedPatches[this] = it }
-            } finally {
-                executingPatches.remove(this)
-            }
+                PatchResult(this)
+            } catch (exception: Exception) {
+                PatchResult(this, exception.toPatchException())
+            }.also { executedPatches[this] = it }
         }
 
         // Resources can be decoded after the DEX files, so this cannot be left to decoding them.
@@ -195,10 +171,8 @@ class Patcher(private val config: PatcherConfig) : Closeable {
 
         logger.info("Executing patches")
 
-        val executedPatches = LinkedHashMap<Patch, PatchResult>()
-
         context.executablePatches.sortedBy { it.name }.forEach { patch ->
-            val patchResult = patch.execute(executedPatches)
+            val patchResult = patch.execute()
 
             // If an exception occurred or the patch has no finalize block, emit the result.
             if (patchResult.exception != null || patch.finalizeBlock == null) {

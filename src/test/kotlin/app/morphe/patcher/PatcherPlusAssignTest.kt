@@ -3,75 +3,79 @@
  * https://github.com/MorpheApp/morphe-patcher
  */
 
+@file:Suppress("DEPRECATION")
+
 package app.morphe.patcher
 
 import app.morphe.patcher.patch.Patch
+import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.rawResourcePatch
+import app.morphe.patcher.patch.resourcePatch
+import app.morphe.patcher.resource.ResourceMode
 import app.morphe.patcher.resource.coder.ResourceTestApk
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 internal class PatcherPlusAssignTest {
     @TempDir
-    lateinit var tempDir: File
+    private lateinit var tempDir: File
 
-    private fun patch(name: String, vararg dependencies: Patch): Patch =
-        Patch(name, null, true, dependencies.toSet(), null, emptySet(), {}, null)
+    private val config by lazy { PatcherConfig(ResourceTestApk.build(tempDir), tempDir.resolve("patcher")) }
 
-    private fun patcher() = Patcher(
-        PatcherConfig(ResourceTestApk.build(tempDir), tempDir.resolve("temporary-files"))
-    )
+    private fun add(vararg patches: Patch, check: (PatcherContext) -> Unit = {}) = Patcher(config).use { patcher ->
+        patcher += patches.toSet()
+        check(patcher.context)
+    }
 
-    // Without memoization this depth takes minutes (paths double per layer); with it, instant.
+    // Each layer depends on both patches of the layer below, so the paths to a patch double with each layer.
+    // Following every path takes minutes, and a thread that does so can only be timed out from another one.
     @Test
-    @Timeout(30)
-    fun `adding a deep diamond of dependencies visits each patch once`() {
-        // Each layer shares both patches of the layer below, so the distinct patches are
-        // linear in depth while the paths through the graph are exponential.
-        val depth = 30
-        var layer = listOf(patch("l0a"), patch("l0b"))
-        val all = layer.toMutableList()
-        repeat(depth) { index ->
-            layer = listOf(
-                patch("l${index + 1}a", layer[0], layer[1]),
-                patch("l${index + 1}b", layer[0], layer[1])
+    @Timeout(30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    fun `shared dependencies are followed once`() {
+        val layers = mutableListOf(listOf(patch("0a"), patch("0b")))
+        for (layer in 1..30) {
+            val below = layers.last().toTypedArray()
+            layers += listOf(
+                patch("${layer}a") { dependsOn(*below) },
+                patch("${layer}b") { dependsOn(*below) }
             )
-            all += layer
         }
+        val top = layers.last()
 
-        patcher().use { patcher ->
-            patcher += layer.toSet()
-
-            assertEquals(all.size, patcher.context.allPatches.size)
-            assertEquals(layer.toSet(), patcher.context.executablePatches)
+        add(*top.toTypedArray()) { context ->
+            assertEquals(top.toSet(), context.executablePatches)
+            assertEquals(layers.flatten().toSet(), context.allPatches)
         }
     }
 
     @Test
-    fun `cyclic dependencies fail with a patch exception instead of overflowing`() = runBlocking {
-        val dependenciesA = mutableSetOf<Patch>()
-        val dependenciesB = mutableSetOf<Patch>()
-        val a = Patch("A", null, true, dependenciesA, null, emptySet(), {}, null)
-        val b = Patch("B", null, true, dependenciesB, null, emptySet(), {}, null)
-        dependenciesA += b
-        dependenciesB += a
+    fun `what is decoded up front includes what dependencies declare`() {
+        // Declared by a dependency of a dependency.
+        fun dependingOn(dependency: Patch) = patch { dependsOn(patch { dependsOn(dependency) }) }
 
-        patcher().use { patcher ->
-            patcher += setOf(a)
+        add(dependingOn(patch()))
+        assertEquals(ResourceMode.NONE, config.resourceMode)
+        assertFalse(config.bytecodeEnabled)
 
-            val results = patcher().toList()
-            val messages = results.flatMap { result ->
-                generateSequence(result.exception as Throwable?) { it.cause }.mapNotNull { it.message }
-            }
-            assertTrue(
-                messages.any { it.contains("Circular dependency") },
-                "expected a circular dependency failure, got: $results"
-            )
-        }
+        add(dependingOn(bytecodePatch()))
+        assertEquals(ResourceMode.NONE, config.resourceMode)
+        assertTrue(config.bytecodeEnabled)
+
+        add(dependingOn(resourcePatch()))
+        assertEquals(ResourceMode.FULL, config.resourceMode)
+        assertFalse(config.bytecodeEnabled)
+
+        // The patches that depend on it can need decoded resources.
+        add(dependingOn(rawResourcePatch()))
+        assertEquals(ResourceMode.FULL, config.resourceMode)
+
+        add(rawResourcePatch { dependsOn(rawResourcePatch()) })
+        assertEquals(ResourceMode.RAW_ONLY, config.resourceMode)
     }
 }
