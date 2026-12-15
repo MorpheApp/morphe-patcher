@@ -20,6 +20,7 @@ import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.test.Test
@@ -76,6 +77,22 @@ internal class SdkDexVerifierTest {
         assertEquals(METHOD_LIMIT, header.getInt(HeaderItem.METHOD_COUNT_OFFSET))
 
         SdkDexVerifier(sdk!!).verifyDexFile(dexFile)
+    }
+
+    @Test
+    fun `bounded output is unchanged at most 4096 characters`() {
+        assertEquals("", readBoundedOutput(StringReader("")))
+        assertEquals("hello", readBoundedOutput(StringReader("hello")))
+        val output = "x".repeat(4096)
+        assertEquals(output, readBoundedOutput(StringReader(output)))
+    }
+
+    @Test
+    fun `bounded output keeps first and last 2048 characters`() {
+        val output = "a".repeat(2048) + "b".repeat(2049) + "c".repeat(2048)
+        val expected = "a".repeat(2048) + "\n\n... [truncated 2049 chars] ...\n\n" + "c".repeat(2048)
+
+        assertEquals(expected, readBoundedOutput(StringReader(output)))
     }
 
     private companion object {
