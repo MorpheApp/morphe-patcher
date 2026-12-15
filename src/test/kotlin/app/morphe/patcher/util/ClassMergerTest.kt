@@ -25,12 +25,15 @@ import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.util.ClassMerger.merge
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
+import com.android.tools.smali.dexlib2.immutable.ImmutableField
 import io.mockk.every
 import io.mockk.mockk
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ClassMergerTest {
@@ -114,5 +117,17 @@ class ClassMergerTest {
             )
         }
         assertEquals("Superclass cycle: La; -> Lb; -> Lc; -> Lb;", exception.message)
+    }
+
+    @Test
+    fun `merge does not add members of the other class`() {
+        fun classWithField(name: String) = ImmutableClassDef(
+            "La;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;", null, null, null,
+            listOf(ImmutableField("La;", name, "I", AccessFlags.PUBLIC.value, null, null, null)), null
+        )
+        val app = classWithField("app")
+
+        // The same instance, so the class is not written again.
+        assertSame<ClassDef>(app, app.merge(classWithField("extension"), contextFor(emptyMap())))
     }
 }

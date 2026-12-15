@@ -19,9 +19,7 @@ import app.morphe.patcher.util.ClassMerger.Utils.traverseClassHierarchy
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass.Companion.toMutable
 import app.morphe.patcher.util.proxy.mutableTypes.MutableField
-import app.morphe.patcher.util.proxy.mutableTypes.MutableField.Companion.toMutable
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
-import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.util.MethodUtil
@@ -36,7 +34,8 @@ internal object ClassMerger {
     private val logger = Logger.getLogger(ClassMerger::class.java.name)
 
     /**
-     * Merge a class with [otherClass].
+     * Merge a class with [otherClass], by making it public if [otherClass] is.
+     * The fields and methods of [otherClass] that this class does not have are not added.
      *
      * @param otherClass The class to merge with
      * @param context The context to traverse the class hierarchy in.
@@ -48,57 +47,7 @@ internal object ClassMerger {
     ) = this
         // .fixFieldAccess(otherClass)
         // .fixMethodAccess(otherClass)
-        .addMissingFields(otherClass)
-        .addMissingMethods(otherClass)
         .publicize(otherClass, context)
-
-    private data class MethodSignatureKey(
-        val name: String,
-        val parameterTypes: List<CharSequence>,
-        val returnType: String
-    )
-
-    /**
-     * Add methods which are missing but existing in [fromClass].
-     *
-     * @param fromClass The class to add missing methods from.
-     */
-    private fun ClassDef.addMissingMethods(fromClass: ClassDef): ClassDef {
-        val fromSignatures =
-            fromClass.methods.mapTo(HashSet()) {
-                MethodSignatureKey(it.name, it.parameterTypes.toList(), it.returnType)
-            }
-        val missingMethods =
-            methods.filterNot {
-                MethodSignatureKey(it.name, it.parameterTypes.toList(), it.returnType) in fromSignatures
-            }
-
-        if (missingMethods.isEmpty()) return this
-
-        logger.fine { "Found ${missingMethods.size} missing methods" }
-
-        return asMutableClass().apply {
-            methods.addAll(missingMethods.map { it.toMutable() })
-        }
-    }
-
-    /**
-     * Add fields which are missing but existing in [fromClass].
-     *
-     * @param fromClass The class to add missing fields from.
-     */
-    private fun ClassDef.addMissingFields(fromClass: ClassDef): ClassDef {
-        val fromFieldNames = fromClass.fields.mapTo(HashSet()) { it.name }
-        val missingFields = fields.filterNot { it.name in fromFieldNames }
-
-        if (missingFields.isEmpty()) return this
-
-        logger.fine { "Found ${missingFields.size} missing fields" }
-
-        return asMutableClass().apply {
-            fields.addAll(missingFields.map { it.toMutable() })
-        }
-    }
 
     /**
      * Make a class and its super class public recursively.

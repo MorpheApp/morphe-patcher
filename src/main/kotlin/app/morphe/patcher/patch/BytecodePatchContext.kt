@@ -265,7 +265,7 @@ class BytecodePatchContext internal constructor(
                     return@forEach
                 }
 
-                logger.fine { "Class \"$classDef\" exists already. Adding missing methods and fields." }
+                logger.fine { "Class \"$classDef\" exists already. Keeping the existing class." }
 
                 existingClass.merge(classDef, this@BytecodePatchContext).let { mergedClass ->
                     // If the class was merged, replace the original class with the merged class.
