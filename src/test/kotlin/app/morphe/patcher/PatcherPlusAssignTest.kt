@@ -44,11 +44,12 @@ internal class PatcherPlusAssignTest {
             all += layer
         }
 
-        val patcher = patcher()
-        patcher += layer.toSet()
+        patcher().use { patcher ->
+            patcher += layer.toSet()
 
-        assertEquals(all.size, patcher.context.allPatches.size)
-        assertEquals(layer.toSet(), patcher.context.executablePatches)
+            assertEquals(all.size, patcher.context.allPatches.size)
+            assertEquals(layer.toSet(), patcher.context.executablePatches)
+        }
     }
 
     @Test
@@ -60,16 +61,17 @@ internal class PatcherPlusAssignTest {
         dependenciesA += b
         dependenciesB += a
 
-        val patcher = patcher()
-        patcher += setOf(a)
+        patcher().use { patcher ->
+            patcher += setOf(a)
 
-        val results = patcher().toList()
-        val messages = results.flatMap { result ->
-            generateSequence(result.exception as Throwable?) { it.cause }.mapNotNull { it.message }
+            val results = patcher().toList()
+            val messages = results.flatMap { result ->
+                generateSequence(result.exception as Throwable?) { it.cause }.mapNotNull { it.message }
+            }
+            assertTrue(
+                messages.any { it.contains("Circular dependency") },
+                "expected a circular dependency failure, got: $results"
+            )
         }
-        assertTrue(
-            messages.any { it.contains("Circular dependency") },
-            "expected a circular dependency failure, got: $results"
-        )
     }
 }
