@@ -114,6 +114,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
      * @return A flow of [PatchResult]s.
      */
     operator fun invoke(onPatchExecuting: (Patch) -> Unit = {}) = flow {
+        // Patches currently executing, in entry order, so a repeat visit can name the cycle.
         val executingPatches = mutableSetOf<Patch>()
 
         fun Patch.execute(
