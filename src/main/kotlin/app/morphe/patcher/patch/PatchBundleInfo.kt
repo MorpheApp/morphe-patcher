@@ -9,6 +9,7 @@ import app.morphe.patcher.PatcherBehavior
 import app.morphe.patcher.PatcherVersion
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.jar.JarFile
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -62,6 +63,13 @@ internal data class PatchBundleInfo(
             "indexIsValidForMatching"
         )
 
+        private val LONGEST_RETRY_DEPENDENT_NAME = RETRY_DEPENDENT_NAMES.maxOf { it.length }
+
+        /**
+         * How many bytes of a class or DEX file are searched at once.
+         */
+        internal const val SEARCH_BUFFER_SIZE = 64 * 1024
+
         /**
          * Reads the manifest of a patch bundle. A bundle without a readable manifest declares nothing.
          */
@@ -88,17 +96,39 @@ internal data class PatchBundleInfo(
          */
         private fun retryingFiltersCanChangeMatches(file: File) = try {
             JarFile(file).use { jar ->
+                // Shared by all entries, as a bundle can have thousands of small class files.
+                val buffer = ByteArray(SEARCH_BUFFER_SIZE)
                 jar.entries().asSequence().filter { entry ->
                     entry.name.endsWith(".class") || entry.name.endsWith(".dex")
                 }.any { entry ->
-                    // Each byte is one character, so names stored as ASCII are found as they are.
-                    val bytecode = jar.getInputStream(entry).use { String(it.readBytes(), Charsets.ISO_8859_1) }
-                    RETRY_DEPENDENT_NAMES.any { it in bytecode }
+                    jar.getInputStream(entry).use { it.containsRetryDependentName(buffer) }
                 }
             }
         } catch (exception: IOException) {
             logger.log(Level.WARNING, "Failed to read the bytecode of the patch bundle $file", exception)
             true
+        }
+
+        /**
+         * If this stream contains a name of [RETRY_DEPENDENT_NAMES]. Only holds as much of the stream
+         * in memory as fits in [buffer], because a DEX file can be many megabytes.
+         */
+        private fun InputStream.containsRetryDependentName(buffer: ByteArray): Boolean {
+            var length = 0
+            while (true) {
+                val read = read(buffer, length, buffer.size - length)
+                if (read < 0) return false
+                length += read
+
+                // Each byte is one character, so names stored as ASCII are found as they are.
+                val text = String(buffer, 0, length, Charsets.ISO_8859_1)
+                if (RETRY_DEPENDENT_NAMES.any { it in text }) return true
+
+                // Keep the end, as it can be the start of a name that the next read completes.
+                val kept = minOf(length, LONGEST_RETRY_DEPENDENT_NAME - 1)
+                buffer.copyInto(buffer, 0, length - kept, length)
+                length = kept
+            }
         }
     }
 }
