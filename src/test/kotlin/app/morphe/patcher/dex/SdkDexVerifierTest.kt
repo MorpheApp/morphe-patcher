@@ -86,6 +86,14 @@ internal class SdkDexVerifierTest {
 
         assertEquals(5, errors.total)
         assertEquals(listOf("error 0", "error 1"), errors.messages)
+
+        val atCap = ErrorCollector(maxMessages = 2)
+        repeat(2) { atCap.add("error $it") }
+        assertEquals(2, atCap.total)
+        assertEquals(listOf("error 0", "error 1"), atCap.messages)
+        atCap.add("error 2")
+        assertEquals(3, atCap.total)
+        assertEquals(listOf("error 0", "error 1"), atCap.messages)
     }
 
     private companion object {
