@@ -26,6 +26,7 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.Reference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import java.io.File
+import java.io.Reader
 import java.util.logging.Logger
 import kotlin.io.path.createTempDirectory
 
@@ -418,26 +419,20 @@ class SdkDexVerifier(
     // -------------------------------------------------------------------------
 
     /**
-     * Runs [command], capturing stdout and stderr. Throws [DexVerificationException]
-     * if the exit code is non-zero.
+     * Runs [command] and reads its stdout and stderr. Throws [DexVerificationException]
+     * with the start and end of that output if the exit code is non-zero.
      */
     private fun exec(command: List<String>, toolName: String, targetName: String) {
         val process = ProcessBuilder(command)
             .redirectErrorStream(true)
             .start()
 
-        val output = process.inputStream.bufferedReader().readText()
+        val output = process.inputStream.bufferedReader().use(::readBoundedOutput)
         val exitCode = process.waitFor()
 
         if (exitCode != 0) {
-            // Truncate very long output (dexdump -d can be huge on success, but on failure it's short).
-            val truncated = if (output.length > 4096) {
-                output.take(2048) + "\n\n... [truncated ${output.length - 4096} chars] ...\n\n" + output.takeLast(2048)
-            } else {
-                output
-            }
             throw DexVerificationException(
-                "$toolName failed on $targetName (exit code $exitCode):\n$truncated"
+                "$toolName failed on $targetName (exit code $exitCode):\n$output"
             )
         }
     }
@@ -984,6 +979,44 @@ class SdkDexVerifier(
          */
         private fun <T> Iterable<T>.none(): Boolean = !iterator().hasNext()
     }
+}
+
+/**
+ * Number of characters [readBoundedOutput] keeps from each end of the output.
+ */
+private const val OUTPUT_EDGE_LENGTH = 2048
+
+/**
+ * Reads [reader] to the end, keeping only the first and last [OUTPUT_EDGE_LENGTH] characters.
+ * Output such as that of `dexdump -d` can be far too large to hold in memory.
+ *
+ * @return The whole output if nothing was dropped, otherwise both ends with the number of
+ * dropped characters between them.
+ */
+internal fun readBoundedOutput(reader: Reader): String {
+    val head = StringBuilder()
+    // The last characters that did not fit in head.
+    val tail = StringBuilder()
+    var dropped = 0L
+
+    val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+    while (true) {
+        val read = reader.read(buffer)
+        if (read < 0) break
+
+        val headCount = minOf(read, OUTPUT_EDGE_LENGTH - head.length)
+        head.append(buffer, 0, headCount)
+        tail.append(buffer, headCount, read - headCount)
+
+        val excess = tail.length - OUTPUT_EDGE_LENGTH
+        if (excess > 0) {
+            tail.delete(0, excess)
+            dropped += excess
+        }
+    }
+
+    if (dropped > 0) head.append("\n\n... [truncated $dropped chars] ...\n\n")
+    return head.append(tail).toString()
 }
 
 /**
