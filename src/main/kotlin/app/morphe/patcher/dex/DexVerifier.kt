@@ -419,15 +419,15 @@ class SdkDexVerifier(
     // -------------------------------------------------------------------------
 
     /**
-     * Runs [command], capturing stdout and stderr. Throws [DexVerificationException]
-     * if the exit code is non-zero.
+     * Runs [command] and reads its stdout and stderr. Throws [DexVerificationException]
+     * with the start and end of that output if the exit code is non-zero.
      */
     private fun exec(command: List<String>, toolName: String, targetName: String) {
         val process = ProcessBuilder(command)
             .redirectErrorStream(true)
             .start()
 
-        val output = process.inputStream.bufferedReader().use { readBoundedOutput(it) }
+        val output = process.inputStream.bufferedReader().use(::readBoundedOutput)
         val exitCode = process.waitFor()
 
         if (exitCode != 0) {
@@ -982,31 +982,41 @@ class SdkDexVerifier(
 }
 
 /**
- * Reads [reader] whole, but between reads retains at most the first 4,096 characters plus a
- * rolling last 2,048, so tool output like `dexdump -d` on large DEX files is never held in
- * memory whole just to report failures. The result is the output unchanged if it fits,
- * otherwise its first and last 2,048 characters with the omitted count between them.
+ * Number of characters [readBoundedOutput] keeps from each end of the output.
+ */
+private const val OUTPUT_EDGE_LENGTH = 2048
+
+/**
+ * Reads [reader] to the end, keeping only the first and last [OUTPUT_EDGE_LENGTH] characters.
+ * Output such as that of `dexdump -d` can be far too large to hold in memory.
+ *
+ * @return The whole output if nothing was dropped, otherwise both ends with the number of
+ * dropped characters between them.
  */
 internal fun readBoundedOutput(reader: Reader): String {
-    val head = StringBuilder(4096)
-    val tail = StringBuilder(2048)
-    var total = 0L
-    val chunk = CharArray(8192)
+    val head = StringBuilder()
+    // The last characters that did not fit in head.
+    val tail = StringBuilder()
+    var dropped = 0L
+
+    val buffer = CharArray(DEFAULT_BUFFER_SIZE)
     while (true) {
-        val read = reader.read(chunk)
+        val read = reader.read(buffer)
         if (read < 0) break
-        total += read
-        if (head.length < 4096) {
-            head.append(chunk, 0, minOf(read, 4096 - head.length))
+
+        val headCount = minOf(read, OUTPUT_EDGE_LENGTH - head.length)
+        head.append(buffer, 0, headCount)
+        tail.append(buffer, headCount, read - headCount)
+
+        val excess = tail.length - OUTPUT_EDGE_LENGTH
+        if (excess > 0) {
+            tail.delete(0, excess)
+            dropped += excess
         }
-        tail.append(chunk, 0, read)
-        if (tail.length > 2048) tail.delete(0, tail.length - 2048)
     }
-    return if (total <= 4096) {
-        head.toString()
-    } else {
-        head.take(2048).toString() + "\n\n... [truncated ${total - 4096} chars] ...\n\n" + tail
-    }
+
+    if (dropped > 0) head.append("\n\n... [truncated $dropped chars] ...\n\n")
+    return head.append(tail).toString()
 }
 
 /**

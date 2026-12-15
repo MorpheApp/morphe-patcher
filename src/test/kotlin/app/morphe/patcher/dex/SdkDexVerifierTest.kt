@@ -20,6 +20,7 @@ import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.io.FilterReader
 import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -80,62 +81,46 @@ internal class SdkDexVerifierTest {
     }
 
     @Test
-    fun `bounded output is unchanged at most 4096 characters`() {
-        assertEquals("", readBoundedOutput(StringReader("")))
-        assertEquals("hello", readBoundedOutput(StringReader("hello")))
-        val output = "x".repeat(4096)
-        assertEquals(output, readBoundedOutput(StringReader(output)))
-    }
-
-    @Test
-    fun `bounded output keeps first and last 2048 characters`() {
-        val output = "a".repeat(2048) + "b".repeat(2049) + "c".repeat(2048)
-        val expected = "a".repeat(2048) + "\n\n... [truncated 2049 chars] ...\n\n" + "c".repeat(2048)
-
-        assertEquals(expected, readBoundedOutput(StringReader(output)))
-    }
-
-    @Test
-    fun `bounded output is exact at the truncation boundaries`() {
-        // Just over the limit, one character is omitted.
-        val justOver = "a".repeat(2048) + "b" + "c".repeat(2048)
-        assertEquals(
-            "a".repeat(2048) + "\n\n... [truncated 1 chars] ...\n\n" + "c".repeat(2048),
-            readBoundedOutput(StringReader(justOver))
-        )
-
-        // Exactly two segments fill the limit with nothing omitted between them.
-        val exact = "a".repeat(2048) + "b".repeat(2048) + "c".repeat(2048)
-        assertEquals(
-            "a".repeat(2048) + "\n\n... [truncated 2048 chars] ...\n\n" + "c".repeat(2048),
-            readBoundedOutput(StringReader(exact))
-        )
-
-        // In the overlap region the whole output is returned, positions intact.
-        val overlap = buildString { for (i in 0 until 3000) append('a' + i % 26) }
-        assertEquals(overlap, readBoundedOutput(StringReader(overlap)))
-    }
-
-    @Test
-    fun `bounded output survives short reads`() {
-        val output = "a".repeat(2048) + "b".repeat(2049) + "c".repeat(2048)
-        val expected = "a".repeat(2048) + "\n\n... [truncated 2049 chars] ...\n\n" + "c".repeat(2048)
-
-        assertEquals(expected, readBoundedOutput(ShortReadReader(output, 3)))
-    }
-
-    private class ShortReadReader(private val text: String, private val maxPerRead: Int) : java.io.Reader() {
-        private var offset = 0
-
-        override fun read(cbuf: CharArray, off: Int, len: Int): Int {
-            if (offset >= text.length) return -1
-            val count = minOf(len, maxPerRead, text.length - offset)
-            repeat(count) { cbuf[off + it] = text[offset + it] }
-            offset += count
-            return count
+    fun `output of at most 4096 characters is unchanged`() {
+        for (length in listOf(0, 1, 2048, 2049, 3000, 4096)) {
+            val output = numberedText(length)
+            assertEquals(output, readBoundedOutput(StringReader(output)), "length $length")
         }
+    }
 
-        override fun close() {}
+    @Test
+    fun `longer output keeps its first and last 2048 characters`() {
+        // Includes lengths around the size of the read buffer, and output that takes several reads.
+        for (length in listOf(4097, 6144, 8191, 8192, 8193, 10240, 100_000)) {
+            val output = numberedText(length)
+            assertEquals(truncated(output), readBoundedOutput(StringReader(output)), "length $length")
+        }
+    }
+
+    @Test
+    fun `output is the same when the reader returns a few characters at a time`() {
+        for (length in listOf(4096, 4097, 10_000)) {
+            val output = numberedText(length)
+            val expected = if (length <= 4096) output else truncated(output)
+            assertEquals(expected, readBoundedOutput(ShortReadReader(output, 3)), "length $length")
+        }
+    }
+
+    /**
+     * Text of consecutive numbers, so that characters from the wrong position are noticed.
+     */
+    private fun numberedText(length: Int) =
+        generateSequence(0) { it + 1 }.map { "$it " }.take(length).joinToString("").take(length)
+
+    private fun truncated(output: String) =
+        output.take(2048) + "\n\n... [truncated ${output.length - 4096} chars] ...\n\n" + output.takeLast(2048)
+
+    /**
+     * Returns at most [maxPerRead] characters per read, as the output of a running process can.
+     */
+    private class ShortReadReader(text: String, private val maxPerRead: Int) : FilterReader(StringReader(text)) {
+        override fun read(buffer: CharArray, offset: Int, length: Int) =
+            super.read(buffer, offset, minOf(length, maxPerRead))
     }
 
     private companion object {
