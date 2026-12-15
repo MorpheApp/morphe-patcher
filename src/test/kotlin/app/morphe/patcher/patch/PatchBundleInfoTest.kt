@@ -133,6 +133,34 @@ internal class PatchBundleInfoTest {
     }
 
     @Test
+    fun `names are found across read chunk boundaries`() {
+        // The needle starts a few bytes before each offset a streaming read might chunk at,
+        // so it only appears whole when chunk boundaries keep an overlap.
+        val needle = "opcodesToFilters"
+        listOf(8185, 8190, 65530, 65535, 131065).forEach { offset ->
+            val content = "x".repeat(offset) + needle + "y"
+            assertTrue(
+                bundle(oldVersion, entries = mapOf("classes.dex" to content)).canChange(),
+                "needle at offset $offset"
+            )
+        }
+        assertFalse(
+            bundle(oldVersion, entries = mapOf("classes.dex" to "x".repeat(200_000))).canChange(),
+            "no needle in a large entry"
+        )
+    }
+
+    @Test
+    fun `an empty entry does not stop the check of later entries`() {
+        val needle = "opcodesToFilters"
+
+        assertFalse(bundle(oldVersion, entries = mapOf("classes.dex" to "")).canChange())
+        assertTrue(
+            bundle(oldVersion, entries = mapOf("classes.dex" to "", "other.dex" to needle)).canChange()
+        )
+    }
+
+    @Test
     fun `bundles not built for an older version are not checked`() {
         val newVersion = PatcherBehavior.RETRY_ALL_INSTRUCTION_FILTERS.since.toString()
 
