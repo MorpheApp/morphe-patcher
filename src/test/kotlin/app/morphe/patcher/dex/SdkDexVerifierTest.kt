@@ -78,6 +78,16 @@ internal class SdkDexVerifierTest {
         SdkDexVerifier(sdk!!).verifyDexFile(dexFile)
     }
 
+    @Test
+    fun `error collector retains the first messages but counts every error`() {
+        val errors = ErrorCollector(maxMessages = 2)
+
+        repeat(5) { errors.add("error $it") }
+
+        assertEquals(5, errors.total)
+        assertEquals(listOf("error 0", "error 1"), errors.messages)
+    }
+
     private companion object {
         const val METHOD_LIMIT = 65536
         const val DEFAULT_METHOD_COUNT = 5
