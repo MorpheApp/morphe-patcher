@@ -982,8 +982,8 @@ class SdkDexVerifier(
 }
 
 /**
- * Reads [reader] whole, but retains at most the first 4,096 characters plus a rolling
- * last 2,048, so tool output like `dexdump -d` on large DEX files is never held in
+ * Reads [reader] whole, but between reads retains at most the first 4,096 characters plus a
+ * rolling last 2,048, so tool output like `dexdump -d` on large DEX files is never held in
  * memory whole just to report failures. The result is the output unchanged if it fits,
  * otherwise its first and last 2,048 characters with the omitted count between them.
  */

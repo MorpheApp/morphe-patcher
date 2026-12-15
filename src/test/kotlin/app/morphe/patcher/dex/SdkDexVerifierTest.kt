@@ -95,6 +95,49 @@ internal class SdkDexVerifierTest {
         assertEquals(expected, readBoundedOutput(StringReader(output)))
     }
 
+    @Test
+    fun `bounded output is exact at the truncation boundaries`() {
+        // Just over the limit, one character is omitted.
+        val justOver = "a".repeat(2048) + "b" + "c".repeat(2048)
+        assertEquals(
+            "a".repeat(2048) + "\n\n... [truncated 1 chars] ...\n\n" + "c".repeat(2048),
+            readBoundedOutput(StringReader(justOver))
+        )
+
+        // Exactly two segments fill the limit with nothing omitted between them.
+        val exact = "a".repeat(2048) + "b".repeat(2048) + "c".repeat(2048)
+        assertEquals(
+            "a".repeat(2048) + "\n\n... [truncated 2048 chars] ...\n\n" + "c".repeat(2048),
+            readBoundedOutput(StringReader(exact))
+        )
+
+        // In the overlap region the whole output is returned, positions intact.
+        val overlap = buildString { for (i in 0 until 3000) append('a' + i % 26) }
+        assertEquals(overlap, readBoundedOutput(StringReader(overlap)))
+    }
+
+    @Test
+    fun `bounded output survives short reads`() {
+        val output = "a".repeat(2048) + "b".repeat(2049) + "c".repeat(2048)
+        val expected = "a".repeat(2048) + "\n\n... [truncated 2049 chars] ...\n\n" + "c".repeat(2048)
+
+        assertEquals(expected, readBoundedOutput(ShortReadReader(output, 3)))
+    }
+
+    private class ShortReadReader(private val text: String, private val maxPerRead: Int) : java.io.Reader() {
+        private var offset = 0
+
+        override fun read(cbuf: CharArray, off: Int, len: Int): Int {
+            if (offset >= text.length) return -1
+            val count = minOf(len, maxPerRead, text.length - offset)
+            repeat(count) { cbuf[off + it] = text[offset + it] }
+            offset += count
+            return count
+        }
+
+        override fun close() {}
+    }
+
     private companion object {
         const val METHOD_LIMIT = 65536
         const val DEFAULT_METHOD_COUNT = 5
