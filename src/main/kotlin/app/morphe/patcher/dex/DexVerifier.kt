@@ -138,6 +138,8 @@ class SdkDexVerifier(
      * optional dependency the app does not include. The original DEX files are checked only if the
      * patched ones have a problem, so an app without any takes no longer to verify.
      *
+     * Methods and fields that do not exist are logged as a warning, and do not make the check fail.
+     *
      * @param originalApk The APK before patching, or null to report every problem.
      * @throws DexVerificationException if any check fails that does not fail for the original.
      */
@@ -152,7 +154,7 @@ class SdkDexVerifier(
         if (toolFailures.isEmpty() && hierarchyIssues.isEmpty()) return
 
         if (originalApk == null) {
-            throwIfNotEmpty(toolFailures, hierarchyIssues)
+            reportProblems(toolFailures, hierarchyIssues)
             return
         }
 
@@ -160,7 +162,7 @@ class SdkDexVerifier(
         val originalDexDir = createTempDir("original-dex-verify-")
         try {
             extractDexFiles(originalApk, originalDexDir)
-            throwIfNotEmpty(
+            reportProblems(
                 findNewToolFailures(toolFailures, originalDexDir),
                 findNewHierarchyIssues(hierarchyIssues, originalDexDir)
             )
@@ -238,9 +240,21 @@ class SdkDexVerifier(
     }
 
     /**
-     * @throws DexVerificationException with a report of every problem, if there are any.
+     * Logs the issues that are only warnings.
+     *
+     * @throws DexVerificationException with a report of every other problem, if there are any.
      */
-    private fun throwIfNotEmpty(toolFailures: List<ToolFailure>, hierarchyIssues: List<HierarchyIssue>) {
+    private fun reportProblems(toolFailures: List<ToolFailure>, issues: List<HierarchyIssue>) {
+        val (warnings, hierarchyIssues) = issues.partition { it.isWarning }
+        if (warnings.isNotEmpty()) {
+            logger.warning(buildString {
+                appendLine("Found ${warnings.size} use(s) of a method or field that does not exist, which fail if they are run:")
+                appendLine()
+                warnings.forEachIndexed { i, issue ->
+                    appendLine("  ${i + 1}. ${issue.message}")
+                }
+            })
+        }
         if (toolFailures.isEmpty() && hierarchyIssues.isEmpty()) return
 
         val report = buildString {
@@ -607,6 +621,12 @@ class SdkDexVerifier(
         val key = Triple(kind, location, target)
 
         val message = "[$kind] $description"
+
+        /**
+         * Whether the problem does not make the verification fail. Extensions support several versions
+         * of an app, and can have code for other versions that uses methods and fields this one does not have.
+         */
+        val isWarning = kind == "INVOKE_MISSING_METHOD" || kind == "FIELD_MISSING"
     }
 
     /**
@@ -662,6 +682,27 @@ class SdkDexVerifier(
             "Lorg/openjsse/"
         )
 
+        private const val OBJECT_TYPE = "Ljava/lang/Object;"
+
+        /**
+         * The methods of `java.lang.Object` that other classes inherit, as [methodSignature] formats them.
+         * ART also resolves a constructor that a class does not have to the one of its superclass.
+         */
+        private val OBJECT_METHODS = setOf(
+            "<init>||V",
+            "clone||Ljava/lang/Object;",
+            "equals|Ljava/lang/Object;|Z",
+            "finalize||V",
+            "getClass||Ljava/lang/Class;",
+            "hashCode||I",
+            "notify||V",
+            "notifyAll||V",
+            "toString||Ljava/lang/String;",
+            "wait||V",
+            "wait|J|V",
+            "wait|J,I|V"
+        )
+
         /**
          * Returns `true` if [type] is a well-known Android framework or standard library type
          * that would not be defined in the APK's DEX files, or if it is an array type
@@ -669,6 +710,15 @@ class SdkDexVerifier(
          */
         private fun isFrameworkType(type: String): Boolean =
             type.startsWith("[") || FRAMEWORK_PREFIXES.any { type.startsWith(it) }
+
+        /**
+         * Returns `true` if [classDef], which has the name of a framework type, is a stub that R8 adds
+         * for Android versions without that type. Other versions use the class of the framework instead.
+         */
+        private fun isFrameworkStub(classDef: ClassDef): Boolean =
+            AccessFlags.SYNTHETIC.isSet(classDef.accessFlags) &&
+                classDef.fields.none() &&
+                classDef.methods.all { it.name == "<clinit>" }
 
         // -----------------------------------------------------------------
         // Reference validation dispatcher
@@ -1030,7 +1080,8 @@ class SdkDexVerifier(
         /**
          * Walks the class hierarchy (superclasses and interfaces) starting from [startType],
          * looking for a method matching [signature]. Returns `true` if found.
-         * Stops at framework types (which we can't inspect).
+         * Assumes that framework types (which we can't inspect) have the method, except for
+         * `java.lang.Object`. Every walk reaches it, so no method would ever be missing.
          */
         private fun findMethodInHierarchy(
             startType: String,
@@ -1046,13 +1097,18 @@ class SdkDexVerifier(
                 val current = queue.removeFirst()
                 if (!visited.add(current)) continue
 
+                if (current == OBJECT_TYPE) {
+                    if (signature in OBJECT_METHODS) return true
+                    continue
+                }
+
                 // Check if the method is declared on this class.
                 if (methodIndex[current]?.contains(signature) == true) return true
 
                 // If this is a framework type we can't inspect, assume the method exists.
-                if (current !in classMap && isFrameworkType(current)) return true
-
-                val classDef = classMap[current] ?: continue
+                val classDef = classMap[current]
+                if (isFrameworkType(current) && (classDef == null || isFrameworkStub(classDef))) return true
+                if (classDef == null) continue
 
                 // Walk superclass.
                 classDef.superclass?.let { sup ->
@@ -1107,7 +1163,8 @@ class SdkDexVerifier(
         /**
          * Walks the class hierarchy (superclasses and interfaces) starting from [startType],
          * looking for a field matching [signature]. Returns `true` if found.
-         * Stops at framework types (which we can't inspect).
+         * Assumes that framework types (which we can't inspect) have the field, except for
+         * `java.lang.Object`, which has none that apps can use.
          */
         private fun findFieldInHierarchy(
             startType: String,
@@ -1123,10 +1180,13 @@ class SdkDexVerifier(
                 val current = queue.removeFirst()
                 if (!visited.add(current)) continue
 
-                if (fieldIndex[current]?.contains(signature) == true) return true
-                if (current !in classMap && isFrameworkType(current)) return true
+                if (current == OBJECT_TYPE) continue
 
-                val classDef = classMap[current] ?: continue
+                if (fieldIndex[current]?.contains(signature) == true) return true
+
+                val classDef = classMap[current]
+                if (isFrameworkType(current) && (classDef == null || isFrameworkStub(classDef))) return true
+                if (classDef == null) continue
                 classDef.superclass?.let { sup ->
                     if (sup !in visited) queue.add(sup)
                 }
