@@ -33,6 +33,12 @@ internal class PatchClassIndex(val maxClassFileVersion: Int, val classNames: Lis
         const val ENTRY_NAME = "META-INF/morphe/patch-classes"
         const val FORMAT_VERSION = 1
 
+        /**
+         * Longer indexes are ignored instead of held in memory whole. Loading then falls back
+         * to searching every class of the bundle, so ignoring one is safe.
+         */
+        private const val MAX_INDEX_SIZE = 16 * 1024 * 1024
+
         private const val VERSION_KEY = "version"
         private const val MAX_CLASS_FILE_VERSION_KEY = "max-class-file-version"
 
@@ -47,7 +53,39 @@ internal class PatchClassIndex(val maxClassFileVersion: Int, val classNames: Lis
             val lines = try {
                 JarFile(file).use { jar ->
                     val entry = jar.getJarEntry(ENTRY_NAME) ?: return null
-                    jar.getInputStream(entry).bufferedReader().readLines()
+                    jar.getInputStream(entry).bufferedReader().use { reader ->
+                        // Counted in chunks so a single huge line is also stopped at the cap,
+                        // instead of being allocated whole by readLine first.
+                        val lines = ArrayList<String>()
+                        val current = StringBuilder()
+                        val chunk = CharArray(8192)
+                        var totalChars = 0
+                        var skipNextNewline = false
+                        while (true) {
+                            val read = reader.read(chunk)
+                            if (read < 0) break
+                            totalChars += read
+                            if (totalChars > MAX_INDEX_SIZE) {
+                                throw IOException("Patch class index of $file exceeds $MAX_INDEX_SIZE characters")
+                            }
+                            for (i in 0 until read) {
+                                val char = chunk[i]
+                                if (skipNextNewline) {
+                                    skipNextNewline = false
+                                    if (char == '\n') continue
+                                }
+                                if (char == '\r' || char == '\n') {
+                                    lines += current.toString()
+                                    current.setLength(0)
+                                    skipNextNewline = char == '\r'
+                                } else {
+                                    current.append(char)
+                                }
+                            }
+                        }
+                        if (current.isNotEmpty()) lines += current.toString()
+                        lines
+                    }
                 }
             } catch (exception: IOException) {
                 logger.log(Level.WARNING, "Failed to read the patch class index of $file", exception)
