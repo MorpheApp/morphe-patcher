@@ -48,6 +48,12 @@ internal class PatchClassIndexTest {
         }
 
         assertNull(PatchClassIndex.read(bundleWithIndex(content)))
+        assertNull(
+            PatchClassIndex.read(
+                bundleWithIndex("version=1\nmax-class-file-version=65\n" + "a".repeat(17 * 1024 * 1024 + 1))
+            ),
+            "a single line over the cap is ignored the same way"
+        )
     }
 
     @Test
