@@ -1,3 +1,11 @@
+## [2.9.1-dev.12](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.11...v2.9.1-dev.12) (2026-12-15)
+
+
+### Bug Fixes
+
+* Ignore DEX problems of the original app when verifying with the Android SDK ([d2fab67](https://github.com/MorpheApp/morphe-patcher/commit/d2fab672720bafd6bd67c209ac8d8f3f609b8896))
+* Warn about missing methods and fields when verifying with the Android SDK ([9398bf2](https://github.com/MorpheApp/morphe-patcher/commit/9398bf2663ab0ef3b9cd2f95c6b8e69ae0c4e237))
+
 ## [2.9.1-dev.11](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.10...v2.9.1-dev.11) (2026-12-15)
 
 
