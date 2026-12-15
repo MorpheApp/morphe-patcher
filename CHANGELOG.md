@@ -1,3 +1,12 @@
+## [2.9.1-dev.11](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.10...v2.9.1-dev.11) (2026-12-15)
+
+
+### Bug Fixes
+
+* Stop revisiting shared patch dependencies when adding patches ([#348](https://github.com/MorpheApp/morphe-patcher/issues/348)) ([5122077](https://github.com/MorpheApp/morphe-patcher/commit/5122077e5485d24e10984080fcb7a29e1667b827))
+* Stream patch bundle entries and cap the class index read ([#344](https://github.com/MorpheApp/morphe-patcher/issues/344)) ([fc32ade](https://github.com/MorpheApp/morphe-patcher/commit/fc32ade687873944866aa9bb8fd90f4407d9a61e))
+* Stream SDK tool output instead of holding it whole ([#346](https://github.com/MorpheApp/morphe-patcher/issues/346)) ([bbdea99](https://github.com/MorpheApp/morphe-patcher/commit/bbdea996c07f10e6e6703b8565acccb043cffbca))
+
 ## [2.9.1-dev.10](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.9...v2.9.1-dev.10) (2026-12-14)
 
 
