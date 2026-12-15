@@ -26,6 +26,7 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.Reference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import java.io.File
+import java.io.Reader
 import java.util.logging.Logger
 import kotlin.io.path.createTempDirectory
 
@@ -426,18 +427,12 @@ class SdkDexVerifier(
             .redirectErrorStream(true)
             .start()
 
-        val output = process.inputStream.bufferedReader().readText()
+        val output = process.inputStream.bufferedReader().use { readBoundedOutput(it) }
         val exitCode = process.waitFor()
 
         if (exitCode != 0) {
-            // Truncate very long output (dexdump -d can be huge on success, but on failure it's short).
-            val truncated = if (output.length > 4096) {
-                output.take(2048) + "\n\n... [truncated ${output.length - 4096} chars] ...\n\n" + output.takeLast(2048)
-            } else {
-                output
-            }
             throw DexVerificationException(
-                "$toolName failed on $targetName (exit code $exitCode):\n$truncated"
+                "$toolName failed on $targetName (exit code $exitCode):\n$output"
             )
         }
     }
@@ -983,6 +978,34 @@ class SdkDexVerifier(
          * without materializing a collection.
          */
         private fun <T> Iterable<T>.none(): Boolean = !iterator().hasNext()
+    }
+}
+
+/**
+ * Reads [reader] whole, but retains at most the first 4,096 characters plus a rolling
+ * last 2,048, so tool output like `dexdump -d` on large DEX files is never held in
+ * memory whole just to report failures. The result is the output unchanged if it fits,
+ * otherwise its first and last 2,048 characters with the omitted count between them.
+ */
+internal fun readBoundedOutput(reader: Reader): String {
+    val head = StringBuilder(4096)
+    val tail = StringBuilder(2048)
+    var total = 0L
+    val chunk = CharArray(8192)
+    while (true) {
+        val read = reader.read(chunk)
+        if (read < 0) break
+        total += read
+        if (head.length < 4096) {
+            head.append(chunk, 0, minOf(read, 4096 - head.length))
+        }
+        tail.append(chunk, 0, read)
+        if (tail.length > 2048) tail.delete(0, tail.length - 2048)
+    }
+    return if (total <= 4096) {
+        head.toString()
+    } else {
+        head.take(2048).toString() + "\n\n... [truncated ${total - 4096} chars] ...\n\n" + tail
     }
 }
 
