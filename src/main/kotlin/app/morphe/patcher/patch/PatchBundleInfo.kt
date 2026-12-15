@@ -9,6 +9,7 @@ import app.morphe.patcher.PatcherBehavior
 import app.morphe.patcher.PatcherVersion
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.jar.JarFile
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -91,14 +92,35 @@ internal data class PatchBundleInfo(
                 jar.entries().asSequence().filter { entry ->
                     entry.name.endsWith(".class") || entry.name.endsWith(".dex")
                 }.any { entry ->
-                    // Each byte is one character, so names stored as ASCII are found as they are.
-                    val bytecode = jar.getInputStream(entry).use { String(it.readBytes(), Charsets.ISO_8859_1) }
-                    RETRY_DEPENDENT_NAMES.any { it in bytecode }
+                    jar.getInputStream(entry).use { containsRetryDependentName(it) }
                 }
             }
         } catch (exception: IOException) {
             logger.log(Level.WARNING, "Failed to read the bytecode of the patch bundle $file", exception)
             true
+        }
+
+        private const val STREAM_CHUNK_SIZE = 64 * 1024
+
+        private val MAX_RETRY_DEPENDENT_NAME_LENGTH = RETRY_DEPENDENT_NAMES.maxOf { it.length }
+
+        /**
+         * If [input] contains a name of [RETRY_DEPENDENT_NAMES]. Read in chunks so a large entry
+         * is never held in memory whole. Each byte is one character, so ASCII names are found as
+         * they are, including across chunk boundaries.
+         */
+        private fun containsRetryDependentName(input: InputStream): Boolean {
+            val buffer = ByteArray(STREAM_CHUNK_SIZE + MAX_RETRY_DEPENDENT_NAME_LENGTH - 1)
+            var carried = 0
+            while (true) {
+                val read = input.read(buffer, carried, STREAM_CHUNK_SIZE)
+                if (read < 0) return false
+                val length = carried + read
+                val text = String(buffer, 0, length, Charsets.ISO_8859_1)
+                if (RETRY_DEPENDENT_NAMES.any { it in text }) return true
+                carried = minOf(MAX_RETRY_DEPENDENT_NAME_LENGTH - 1, length)
+                System.arraycopy(buffer, length - carried, buffer, 0, carried)
+            }
         }
     }
 }
