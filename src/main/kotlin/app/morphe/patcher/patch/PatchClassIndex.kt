@@ -5,8 +5,10 @@
 
 package app.morphe.patcher.patch
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.jar.JarFile
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -25,6 +27,8 @@ import java.util.logging.Logger
  * Then follow the binary names of the classes that have a public static field holding a patch, or a public
  * static method without parameters returning one.
  *
+ * An index larger than [MAX_SIZE] bytes is ignored.
+ *
  * @param maxClassFileVersion The newest major version of the class files of the bundle.
  * @param classNames The binary names of the classes that hold patches.
  */
@@ -34,10 +38,9 @@ internal class PatchClassIndex(val maxClassFileVersion: Int, val classNames: Lis
         const val FORMAT_VERSION = 1
 
         /**
-         * Longer indexes are ignored instead of held in memory whole. Loading then falls back
-         * to searching every class of the bundle, so ignoring one is safe.
+         * Far more than any index needs. The index of the Morphe patches has about 32 KB.
          */
-        private const val MAX_INDEX_SIZE = 16 * 1024 * 1024
+        const val MAX_SIZE = 1024 * 1024
 
         private const val VERSION_KEY = "version"
         private const val MAX_CLASS_FILE_VERSION_KEY = "max-class-file-version"
@@ -50,50 +53,38 @@ internal class PatchClassIndex(val maxClassFileVersion: Int, val classNames: Lis
         fun read(file: File): PatchClassIndex? {
             if (!file.isFile) return null
 
-            val lines = try {
+            val content = try {
                 JarFile(file).use { jar ->
                     val entry = jar.getJarEntry(ENTRY_NAME) ?: return null
-                    jar.getInputStream(entry).bufferedReader().use { reader ->
-                        // Counted in chunks so a single huge line is also stopped at the cap,
-                        // instead of being allocated whole by readLine first.
-                        val lines = ArrayList<String>()
-                        val current = StringBuilder()
-                        val chunk = CharArray(8192)
-                        var totalChars = 0
-                        var skipNextNewline = false
-                        while (true) {
-                            val read = reader.read(chunk)
-                            if (read < 0) break
-                            totalChars += read
-                            if (totalChars > MAX_INDEX_SIZE) {
-                                throw IOException("Patch class index of $file exceeds $MAX_INDEX_SIZE characters")
-                            }
-                            for (i in 0 until read) {
-                                val char = chunk[i]
-                                if (skipNextNewline) {
-                                    skipNextNewline = false
-                                    if (char == '\n') continue
-                                }
-                                if (char == '\r' || char == '\n') {
-                                    lines += current.toString()
-                                    current.setLength(0)
-                                    skipNextNewline = char == '\r'
-                                } else {
-                                    current.append(char)
-                                }
-                            }
-                        }
-                        if (current.isNotEmpty()) lines += current.toString()
-                        lines
-                    }
+                    jar.getInputStream(entry).use { it.readAtMost(MAX_SIZE) }
                 }
             } catch (exception: IOException) {
                 logger.log(Level.WARNING, "Failed to read the patch class index of $file", exception)
                 return null
             }
 
-            return parse(lines) { problem ->
-                logger.warning("Ignoring the patch class index of $file, $problem")
+            fun reportProblem(problem: String) = logger.warning("Ignoring the patch class index of $file, $problem")
+
+            if (content == null) {
+                reportProblem("as it is larger than $MAX_SIZE bytes")
+                return null
+            }
+
+            return parse(content.decodeToString().lines(), ::reportProblem)
+        }
+
+        /**
+         * The bytes of this stream, or null if it has more than [maxSize]. Counts the bytes it reads,
+         * as the size that a ZIP entry declares can be wrong.
+         */
+        private fun InputStream.readAtMost(maxSize: Int): ByteArray? {
+            val content = ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = read(buffer)
+                if (read < 0) return content.toByteArray()
+                if (content.size() + read > maxSize) return null
+                content.write(buffer, 0, read)
             }
         }
 

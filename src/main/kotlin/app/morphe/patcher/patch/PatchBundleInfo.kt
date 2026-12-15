@@ -63,6 +63,13 @@ internal data class PatchBundleInfo(
             "indexIsValidForMatching"
         )
 
+        private val LONGEST_RETRY_DEPENDENT_NAME = RETRY_DEPENDENT_NAMES.maxOf { it.length }
+
+        /**
+         * How many bytes of a class or DEX file are searched at once.
+         */
+        internal const val SEARCH_BUFFER_SIZE = 64 * 1024
+
         /**
          * Reads the manifest of a patch bundle. A bundle without a readable manifest declares nothing.
          */
@@ -89,10 +96,12 @@ internal data class PatchBundleInfo(
          */
         private fun retryingFiltersCanChangeMatches(file: File) = try {
             JarFile(file).use { jar ->
+                // Shared by all entries, as a bundle can have thousands of small class files.
+                val buffer = ByteArray(SEARCH_BUFFER_SIZE)
                 jar.entries().asSequence().filter { entry ->
                     entry.name.endsWith(".class") || entry.name.endsWith(".dex")
                 }.any { entry ->
-                    jar.getInputStream(entry).use { containsRetryDependentName(it) }
+                    jar.getInputStream(entry).use { it.containsRetryDependentName(buffer) }
                 }
             }
         } catch (exception: IOException) {
@@ -100,26 +109,25 @@ internal data class PatchBundleInfo(
             true
         }
 
-        private const val STREAM_CHUNK_SIZE = 64 * 1024
-
-        private val MAX_RETRY_DEPENDENT_NAME_LENGTH = RETRY_DEPENDENT_NAMES.maxOf { it.length }
-
         /**
-         * If [input] contains a name of [RETRY_DEPENDENT_NAMES]. Read in chunks so a large entry
-         * is never held in memory whole. Each byte is one character, so ASCII names are found as
-         * they are, including across chunk boundaries.
+         * If this stream contains a name of [RETRY_DEPENDENT_NAMES]. Only holds as much of the stream
+         * in memory as fits in [buffer], because a DEX file can be many megabytes.
          */
-        private fun containsRetryDependentName(input: InputStream): Boolean {
-            val buffer = ByteArray(STREAM_CHUNK_SIZE + MAX_RETRY_DEPENDENT_NAME_LENGTH - 1)
-            var carried = 0
+        private fun InputStream.containsRetryDependentName(buffer: ByteArray): Boolean {
+            var length = 0
             while (true) {
-                val read = input.read(buffer, carried, STREAM_CHUNK_SIZE)
+                val read = read(buffer, length, buffer.size - length)
                 if (read < 0) return false
-                val length = carried + read
+                length += read
+
+                // Each byte is one character, so names stored as ASCII are found as they are.
                 val text = String(buffer, 0, length, Charsets.ISO_8859_1)
                 if (RETRY_DEPENDENT_NAMES.any { it in text }) return true
-                carried = minOf(MAX_RETRY_DEPENDENT_NAME_LENGTH - 1, length)
-                System.arraycopy(buffer, length - carried, buffer, 0, carried)
+
+                // Keep the end, as it can be the start of a name that the next read completes.
+                val kept = minOf(length, LONGEST_RETRY_DEPENDENT_NAME - 1)
+                buffer.copyInto(buffer, 0, length - kept, length)
+                length = kept
             }
         }
     }

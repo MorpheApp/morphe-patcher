@@ -133,30 +133,33 @@ internal class PatchBundleInfoTest {
     }
 
     @Test
-    fun `names are found across read chunk boundaries`() {
-        // The needle starts a few bytes before each offset a streaming read might chunk at,
-        // so it only appears whole when chunk boundaries keep an overlap.
-        val needle = "opcodesToFilters"
-        listOf(8185, 8190, 65530, 65535, 131065).forEach { offset ->
-            val content = "x".repeat(offset) + needle + "y"
-            assertTrue(
-                bundle(oldVersion, entries = mapOf("classes.dex" to content)).canChange(),
-                "needle at offset $offset"
-            )
+    fun `names are found at any position of a large file`() {
+        // The longest and the shortest name.
+        listOf($$"app/morphe/patcher/InstructionLocation$MatchAfterImmediately", "opcodesToFilters").forEach { name ->
+            // Includes names that one read starts and the next completes, by one character or all but one.
+            listOf(1, 2).map { it * PatchBundleInfo.SEARCH_BUFFER_SIZE }.flatMap { bufferEnd ->
+                listOf(bufferEnd - name.length, bufferEnd - name.length + 1, bufferEnd - 1, bufferEnd)
+            }.forEach { offset ->
+                val dex = "x".repeat(offset) + name
+                assertTrue(bundle(oldVersion, entries = mapOf("classes.dex" to dex)).canChange(), "$name at $offset")
+            }
         }
-        assertFalse(
-            bundle(oldVersion, entries = mapOf("classes.dex" to "x".repeat(200_000))).canChange(),
-            "no needle in a large entry"
-        )
+
+        val dex = "x".repeat(3 * PatchBundleInfo.SEARCH_BUFFER_SIZE)
+        assertFalse(bundle(oldVersion, entries = mapOf("classes.dex" to dex)).canChange())
     }
 
     @Test
-    fun `an empty entry does not stop the check of later entries`() {
-        val needle = "opcodesToFilters"
+    fun `each file is searched on its own`() {
+        val name = "opcodesToFilters"
 
-        assertFalse(bundle(oldVersion, entries = mapOf("classes.dex" to "")).canChange())
-        assertTrue(
-            bundle(oldVersion, entries = mapOf("classes.dex" to "", "other.dex" to needle)).canChange()
+        assertTrue(bundle(oldVersion, entries = mapOf("classes.dex" to "", "classes2.dex" to name)).canChange())
+        assertFalse(
+            bundle(
+                oldVersion,
+                entries = mapOf("classes.dex" to name.take(8), "classes2.dex" to name.drop(8))
+            ).canChange(),
+            "a name split over two files"
         )
     }
 

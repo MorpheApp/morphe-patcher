@@ -13,59 +13,49 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 internal class PatchClassIndexTest {
     @TempDir
     lateinit var tempDir: File
 
-    private fun bundleWithIndex(indexContent: String): File {
+    private val header = "version=1\nmax-class-file-version=61\n"
+
+    /**
+     * Reads the index of a bundle with one entry.
+     */
+    private fun readIndex(content: String, entryName: String = PatchClassIndex.ENTRY_NAME): PatchClassIndex? {
         val file = File.createTempFile("patches", ".mpp", tempDir)
         JarOutputStream(file.outputStream()).use { jar ->
-            jar.putNextEntry(JarEntry(PatchClassIndex.ENTRY_NAME))
-            jar.write(indexContent.toByteArray())
+            jar.putNextEntry(JarEntry(entryName))
+            jar.write(content.toByteArray())
             jar.closeEntry()
         }
-        return file
+        return PatchClassIndex.read(file)
     }
 
     @Test
-    fun `a small index is read`() {
-        val index = PatchClassIndex.read(
-            bundleWithIndex("version=1\nmax-class-file-version=65\ncom.example.Foo\ncom.example.Bar\n")
-        )
+    fun `an index is read with any line endings`() {
+        listOf("\n", "\r\n", "\r").forEach { lineEnding ->
+            val index = readIndex("${header}app.First\n\napp.Second\n".replace("\n", lineEnding))
 
-        assertNotNull(index)
-        assertEquals(65, index.maxClassFileVersion)
-        assertEquals(listOf("com.example.Foo", "com.example.Bar"), index.classNames)
-    }
-
-    @Test
-    fun `an index larger than the cap is ignored`() {
-        val content = buildString {
-            append("version=1\nmax-class-file-version=65\n")
-            repeat(300_000) { append("a".repeat(70)).append('\n') }
+            assertNotNull(index)
+            assertEquals(61, index.maxClassFileVersion)
+            assertEquals(listOf("app.First", "app.Second"), index.classNames)
         }
-
-        assertNull(PatchClassIndex.read(bundleWithIndex(content)))
-        assertNull(
-            PatchClassIndex.read(
-                bundleWithIndex("version=1\nmax-class-file-version=65\n" + "a".repeat(17 * 1024 * 1024 + 1))
-            ),
-            "a single line over the cap is ignored the same way"
-        )
     }
 
     @Test
-    fun `a bundle without an index entry has no index`() {
-        val file = File.createTempFile("patches", ".mpp", tempDir)
-        JarOutputStream(file.outputStream()).use { jar ->
-            jar.putNextEntry(JarEntry("classes.dex"))
-            jar.write(byteArrayOf(1, 2, 3))
-            jar.closeEntry()
-        }
+    fun `an index larger than the limit is ignored`() {
+        val largest = header + "a".repeat(PatchClassIndex.MAX_SIZE - header.length)
 
-        assertNull(PatchClassIndex.read(file))
-        assertTrue(PatchClassIndex.read(tempDir.resolve("missing.mpp")) == null)
+        assertNotNull(readIndex(largest))
+        assertNull(readIndex(largest + "a"))
+        assertNull(readIndex(largest + "a".repeat(PatchClassIndex.MAX_SIZE)))
+    }
+
+    @Test
+    fun `a bundle without an index has none`() {
+        assertNull(readIndex(header, entryName = "classes.dex"))
+        assertNull(PatchClassIndex.read(tempDir.resolve("missing.mpp")))
     }
 }
