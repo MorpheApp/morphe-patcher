@@ -37,6 +37,9 @@ import java.security.cert.X509Certificate
 import java.util.Date
 import java.util.concurrent.ForkJoinPool
 import java.util.logging.Logger
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import kotlin.time.Duration.Companion.days
 
 /**
@@ -156,7 +159,7 @@ object ApkUtils {
             }
         }
 
-        val targetApkZFile = timings.measure("open") { ZFile.openReadWrite(apkFile, zFileOptions) }
+        val targetApkZFile = timings.measure("open") { openReadWrite(apkFile) }
         // Closing writes the archive, so it is measured on its own, while it is closed as use closes it.
         Closeable { timings.measure("close") { targetApkZFile.close() } }.use {
             val replacesAllDexFiles = dexFilesComplete && dexFiles.isNotEmpty()
@@ -233,6 +236,61 @@ object ApkUtils {
         }
 
         timings.log()
+    }
+
+    /**
+     * Opens [apkFile] for writing, first rewriting it without overlapping entries if apkzlib rejects it.
+     *
+     * APKs modified by signature killer tools can have central directory entries whose data ranges overlap,
+     * such as an asset covering `AndroidManifest.xml`. The platform zip reader reads them, apkzlib rejects
+     * them, and the rewritten archive no longer overlaps.
+     */
+    private fun openReadWrite(apkFile: File): ZFile = try {
+        ZFile.openReadWrite(apkFile, zFileOptions)
+    } catch (exception: IOException) {
+        if (!exception.hasOverlappingEntries()) throw exception
+        logger.warning("Rewriting APK with overlapping zip entries: $apkFile")
+        rewriteOverlappingEntries(apkFile)
+        ZFile.openReadWrite(apkFile, zFileOptions)
+    }
+
+    private fun IOException.hasOverlappingEntries(): Boolean {
+        var cause: Throwable? = this
+        while (cause != null) {
+            if (cause.message?.contains("overlaps with") == true) return true
+            cause = cause.cause
+        }
+        return false
+    }
+
+    private fun rewriteOverlappingEntries(apkFile: File) {
+        val tempFile = File(apkFile.absoluteFile.parentFile, "${apkFile.name}.rewrite.tmp")
+        try {
+            ZipFile(apkFile).use { zip ->
+                ZipOutputStream(tempFile.outputStream().buffered()).use { output ->
+                    zip.entries().asSequence().forEach { entry ->
+                        val rewritten = ZipEntry(entry.name).apply {
+                            if (entry.time >= 0) time = entry.time
+                            entry.comment?.let { comment = it }
+                            if (entry.method == ZipEntry.STORED) {
+                                method = ZipEntry.STORED
+                                size = entry.size
+                                compressedSize = entry.size
+                                crc = entry.crc
+                            }
+                        }
+                        output.putNextEntry(rewritten)
+                        if (!entry.isDirectory) {
+                            zip.getInputStream(entry).use { input -> input.copyTo(output) }
+                        }
+                        output.closeEntry()
+                    }
+                }
+            }
+            Files.move(tempFile.toPath(), apkFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            tempFile.delete()
+        }
     }
 
     /**
