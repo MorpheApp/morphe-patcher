@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Date
 import java.util.logging.Handler
 import java.util.logging.Level
@@ -111,12 +112,25 @@ internal class ApkUtilsTest {
             PatcherResult.PatchedResources(null, otherResources, emptySet(), emptySet())
         )
 
+        assertTrue(ApkUtils.hasOverlappingEntries(targetApk))
+
         result.applyTo(targetApk)
 
+        assertFalse(ApkUtils.hasOverlappingEntries(targetApk))
+        assertFalse(temporaryDirectory.resolve("target.apk.rewrite.tmp").exists())
         val entries = readZip(targetApk)
         assertContentEquals("manifest-data".toByteArray(), entries["AndroidManifest.xml"])
         assertContentEquals("added".toByteArray(), entries["assets/added.txt"])
         assertTrue("assets/SignatureKiller/origin.apk" in entries)
+    }
+
+    @Test
+    fun `an APK without overlapping zip entries is not found to overlap`() {
+        val apk = temporaryDirectory.resolve("plain.apk").also { apk ->
+            writeZip(apk, mapOf("AndroidManifest.xml" to "manifest".toByteArray(), "assets/a.txt" to ByteArray(1000)))
+        }
+
+        assertFalse(ApkUtils.hasOverlappingEntries(apk))
     }
 
     @Test
@@ -493,7 +507,7 @@ internal class ApkUtilsTest {
     /** Entry name to (local header flags, central directory flags), read straight from the bytes. */
     private fun generalPurposeFlags(file: File): Map<String, Pair<Int, Int>> {
         val bytes = file.readBytes()
-        val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val buffer = java.nio.ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val eocd = (bytes.size - 22 downTo 0).first { buffer.getInt(it) == 0x06054b50 }
         var offset = buffer.getInt(eocd + 16)
         val flags = mutableMapOf<String, Pair<Int, Int>>()
@@ -584,7 +598,7 @@ internal class ApkUtilsTest {
         }
 
         val bytes = file.readBytes()
-        val buffer = ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val eocd = (bytes.size - 22 downTo 0).first { buffer.getInt(it) == 0x06054b50 }
         val entryCount = buffer.getShort(eocd + 10).toInt() and 0xFFFF
         var centralOffset = buffer.getInt(eocd + 16)

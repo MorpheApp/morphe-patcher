@@ -25,9 +25,13 @@ import com.reandroid.archive.WriteProgress
 import com.reandroid.archive.writer.ZipAligner
 import java.io.ByteArrayInputStream
 import java.io.Closeable
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -39,7 +43,6 @@ import java.util.concurrent.ForkJoinPool
 import java.util.logging.Logger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 import kotlin.time.Duration.Companion.days
 
 /**
@@ -159,7 +162,10 @@ object ApkUtils {
             }
         }
 
-        val targetApkZFile = timings.measure("open") { openReadWrite(apkFile) }
+        val targetApkZFile = timings.measure("open") {
+            // A compiled resource APK is written here, without overlapping entries.
+            openReadWrite(apkFile, checkOverlaps = resources.resourcesApk == null)
+        }
         // Closing writes the archive, so it is measured on its own, while it is closed as use closes it.
         Closeable { timings.measure("close") { targetApkZFile.close() } }.use {
             val replacesAllDexFiles = dexFilesComplete && dexFiles.isNotEmpty()
@@ -239,57 +245,107 @@ object ApkUtils {
     }
 
     /**
-     * Opens [apkFile] for writing, first rewriting it without overlapping entries if apkzlib rejects it.
+     * Opens [apkFile] for writing, first rewriting it if it has overlapping entries, see [hasOverlappingEntries].
      *
-     * APKs modified by signature killer tools can have central directory entries whose data ranges overlap,
-     * such as an asset covering `AndroidManifest.xml`. The platform zip reader reads them, apkzlib rejects
-     * them, and the rewritten archive no longer overlaps.
+     * APKs modified by signature killer tools can have entries whose data ranges overlap, such as an asset
+     * covering `AndroidManifest.xml`. The platform zip reader reads them, but apkzlib refuses to open them.
+     * The check runs before apkzlib opens the file, because apkzlib leaves the file open when it fails to
+     * read it, and on Windows an open file can not be replaced.
      */
-    private fun openReadWrite(apkFile: File): ZFile = try {
-        ZFile.openReadWrite(apkFile, zFileOptions)
-    } catch (exception: IOException) {
-        if (!exception.hasOverlappingEntries()) throw exception
-        logger.warning("Rewriting APK with overlapping zip entries: $apkFile")
-        rewriteOverlappingEntries(apkFile)
-        ZFile.openReadWrite(apkFile, zFileOptions)
-    }
-
-    private fun IOException.hasOverlappingEntries(): Boolean {
-        var cause: Throwable? = this
-        while (cause != null) {
-            if (cause.message?.contains("overlaps with") == true) return true
-            cause = cause.cause
+    private fun openReadWrite(apkFile: File, checkOverlaps: Boolean): ZFile {
+        if (checkOverlaps && hasOverlappingEntries(apkFile)) {
+            logger.warning("Rewriting APK with overlapping zip entries: $apkFile")
+            rewriteApk(apkFile)
         }
-        return false
+        return ZFile.openReadWrite(apkFile, zFileOptions)
     }
 
-    private fun rewriteOverlappingEntries(apkFile: File) {
+    private const val EOCD_SIGNATURE = 0x06054b50
+    private const val EOCD_SIZE = 22
+    private const val CENTRAL_DIRECTORY_HEADER_SIGNATURE = 0x02014b50
+    private const val CENTRAL_DIRECTORY_HEADER_SIZE = 46
+    private const val LOCAL_HEADER_SIZE = 30
+    private const val MAX_ZIP_COMMENT_SIZE = 0xFFFF
+
+    /**
+     * Whether an entry of [apkFile] starts before the previous entry ends, or ends after the central
+     * directory starts.
+     *
+     * Only the central directory is read. An entry is taken to end at its local header with the name of its
+     * central directory header and no extra field, and its compressed data, which is the least it can take.
+     * An archive that overlaps only by a local extra field is not found, and apkzlib refuses it as before.
+     * Archives this can not read, such as Zip64 archives, are left for apkzlib to report.
+     */
+    internal fun hasOverlappingEntries(apkFile: File): Boolean = FileChannel.open(apkFile.toPath()).use { channel ->
+        val fileSize = channel.size()
+        if (fileSize < EOCD_SIZE) return false
+
+        val tailSize = minOf(fileSize, (EOCD_SIZE + MAX_ZIP_COMMENT_SIZE).toLong()).toInt()
+        val tail = channel.readFully(fileSize - tailSize, tailSize)
+        val eocd = (tailSize - EOCD_SIZE downTo 0).firstOrNull { tail.getInt(it) == EOCD_SIGNATURE }
+            ?: return false
+        val directorySize = tail.getInt(eocd + 12).toUInt().toLong()
+        val directoryOffset = tail.getInt(eocd + 16).toUInt().toLong()
+        if (directoryOffset + directorySize > fileSize - tailSize + eocd) return false
+
+        val directory = channel.readFully(directoryOffset, directorySize.toInt())
+        // Pairs of start and least end of each entry.
+        val ranges = ArrayList<LongArray>()
+        var position = 0
+        while (position + CENTRAL_DIRECTORY_HEADER_SIZE <= directory.limit() &&
+            directory.getInt(position) == CENTRAL_DIRECTORY_HEADER_SIGNATURE
+        ) {
+            val compressedSize = directory.getInt(position + 20).toUInt().toLong()
+            val nameLength = directory.getShort(position + 28).toUShort().toInt()
+            val extraLength = directory.getShort(position + 30).toUShort().toInt()
+            val commentLength = directory.getShort(position + 32).toUShort().toInt()
+            val offset = directory.getInt(position + 42).toUInt().toLong()
+            if (compressedSize == 0xFFFFFFFFL || offset == 0xFFFFFFFFL) return false
+            ranges += longArrayOf(offset, offset + LOCAL_HEADER_SIZE + nameLength + compressedSize)
+            position += CENTRAL_DIRECTORY_HEADER_SIZE + nameLength + extraLength + commentLength
+        }
+
+        ranges.sortBy { it[0] }
+        var previousEnd = 0L
+        ranges.forEach { (start, end) ->
+            if (start < previousEnd) return true
+            previousEnd = end
+        }
+        previousEnd > directoryOffset
+    }
+
+    private fun FileChannel.readFully(position: Long, size: Int): ByteBuffer {
+        val buffer = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+        while (buffer.hasRemaining()) {
+            if (read(buffer, position + buffer.position()) < 0) throw EOFException("Unexpected end of $this")
+        }
+        return buffer.flip()
+    }
+
+    /**
+     * Rewrites [apkFile] entry by entry as the platform zip reader reads it, so that no entry overlaps.
+     *
+     * The archive is written by apkzlib with the options of [applyTo], so it is aligned and has no data
+     * descriptors. An entry stays stored or compressed as it was.
+     */
+    private fun rewriteApk(apkFile: File) {
         val tempFile = File(apkFile.absoluteFile.parentFile, "${apkFile.name}.rewrite.tmp")
         try {
+            // An existing file would be opened as an archive and kept.
+            Files.deleteIfExists(tempFile.toPath())
             ZipFile(apkFile).use { zip ->
-                ZipOutputStream(tempFile.outputStream().buffered()).use { output ->
-                    zip.entries().asSequence().forEach { entry ->
-                        val rewritten = ZipEntry(entry.name).apply {
-                            if (entry.time >= 0) time = entry.time
-                            entry.comment?.let { comment = it }
-                            if (entry.method == ZipEntry.STORED) {
-                                method = ZipEntry.STORED
-                                size = entry.size
-                                compressedSize = entry.size
-                                crc = entry.crc
-                            }
+                ZFile.openReadWrite(tempFile, zFileOptions).use { output ->
+                    zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+                        // add copies the stream into its storage before returning.
+                        zip.getInputStream(entry).use { input ->
+                            output.add(entry.name, input, entry.method == ZipEntry.DEFLATED)
                         }
-                        output.putNextEntry(rewritten)
-                        if (!entry.isDirectory) {
-                            zip.getInputStream(entry).use { input -> input.copyTo(output) }
-                        }
-                        output.closeEntry()
                     }
                 }
             }
             Files.move(tempFile.toPath(), apkFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally {
-            tempFile.delete()
+            Files.deleteIfExists(tempFile.toPath())
         }
     }
 
