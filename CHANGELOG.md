@@ -1,3 +1,10 @@
+## [2.9.1-dev.13](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.12...v2.9.1-dev.13) (2026-12-18)
+
+
+### Bug Fixes
+
+* Rewrite APKs with overlapping zip entries before patching ([#194](https://github.com/MorpheApp/morphe-patcher/issues/194)) ([#351](https://github.com/MorpheApp/morphe-patcher/issues/351)) ([758cc28](https://github.com/MorpheApp/morphe-patcher/commit/758cc289b589c46d2aa65ae5a24b1968fed51e71))
+
 ## [2.9.1-dev.12](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.11...v2.9.1-dev.12) (2026-12-15)
 
 
