@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Date
 import java.util.logging.Handler
 import java.util.logging.Level
@@ -95,6 +96,41 @@ internal class ApkUtilsTest {
         assertContentEquals("patched dex 2".toByteArray(), entries["classes2.dex"])
         assertTrue(primaryDex.closed)
         assertTrue(secondaryDex.closed)
+    }
+
+    @Test
+    fun `an APK with overlapping zip entries is rewritten before patching`() {
+        val targetApk = temporaryDirectory.resolve("target.apk").also(::writeOverlappingZip)
+        val otherResources = temporaryDirectory.resolve("other-resources").also { directory ->
+            directory.resolve("assets/added.txt").apply {
+                parentFile.mkdirs()
+                writeText("added")
+            }
+        }
+        val result = PatcherResult(
+            emptySet(),
+            PatcherResult.PatchedResources(null, otherResources, emptySet(), emptySet())
+        )
+
+        assertTrue(ApkUtils.hasOverlappingEntries(targetApk))
+
+        result.applyTo(targetApk)
+
+        assertFalse(ApkUtils.hasOverlappingEntries(targetApk))
+        assertFalse(temporaryDirectory.resolve("target.apk.rewrite.tmp").exists())
+        val entries = readZip(targetApk)
+        assertContentEquals("manifest-data".toByteArray(), entries["AndroidManifest.xml"])
+        assertContentEquals("added".toByteArray(), entries["assets/added.txt"])
+        assertTrue("assets/SignatureKiller/origin.apk" in entries)
+    }
+
+    @Test
+    fun `an APK without overlapping zip entries is not found to overlap`() {
+        val apk = temporaryDirectory.resolve("plain.apk").also { apk ->
+            writeZip(apk, mapOf("AndroidManifest.xml" to "manifest".toByteArray(), "assets/a.txt" to ByteArray(1000)))
+        }
+
+        assertFalse(ApkUtils.hasOverlappingEntries(apk))
     }
 
     @Test
@@ -279,6 +315,55 @@ internal class ApkUtilsTest {
     }
 
     @Test
+    fun `large entries written with data descriptors keep their content`() {
+        val payload = ByteArray(3 * 1024 * 1024) { (it % 251).toByte() }
+        val targetApk = temporaryDirectory.resolve("target.apk").also { apk ->
+            writeZip(
+                apk,
+                mapOf(
+                    "res/raw/first.dat" to payload,
+                    "res/raw/second.dat" to payload,
+                    "assets/second.bin" to "second".toByteArray()
+                )
+            )
+        }
+        assertTrue(generalPurposeFlags(targetApk).getValue("res/raw/first.dat").first and 8 != 0, "precondition")
+
+        val result = PatcherResult(
+            emptySet(),
+            PatcherResult.PatchedResources(null, null, emptySet(), setOf("assets/second.bin"))
+        )
+        result.applyTo(targetApk)
+
+        generalPurposeFlags(targetApk).forEach { (name, flags) ->
+            assertEquals(flags.first and 8, flags.second and 8, "$name: data descriptor bit, local vs central header")
+        }
+        val entries = readZip(targetApk)
+        assertContentEquals(payload, entries["res/raw/first.dat"])
+        assertContentEquals(payload, entries["res/raw/second.dat"])
+    }
+
+    @Test
+    fun `applyTo with no changes leaves a data descriptor entry untouched`() {
+        // The entry name puts its data at a 4-byte aligned offset, so realigning changes nothing either.
+        val payload = ByteArray(300) { it.toByte() }
+        val targetApk = temporaryDirectory.resolve("target.apk").also { apk ->
+            writeZip(apk, mapOf("res/raw/ab.dat" to payload))
+        }
+        assertTrue(generalPurposeFlags(targetApk).getValue("res/raw/ab.dat").first and 8 != 0, "precondition")
+        val before = targetApk.readBytes()
+
+        val result = PatcherResult(
+            emptySet(),
+            PatcherResult.PatchedResources(null, null, emptySet(), emptySet())
+        )
+        result.applyTo(targetApk)
+
+        assertContentEquals(before, targetApk.readBytes())
+        assertContentEquals(payload, readZip(targetApk)["res/raw/ab.dat"])
+    }
+
+    @Test
     fun `a signed APK verifies to the certificate it was signed with`() {
         val signedApk = temporaryDirectory.resolve("signed.apk")
         ApkSigner.newApkSigner("Test", signingKey).signApk(manifestApk(), signedApk)
@@ -422,7 +507,7 @@ internal class ApkUtilsTest {
     /** Entry name to (local header flags, central directory flags), read straight from the bytes. */
     private fun generalPurposeFlags(file: File): Map<String, Pair<Int, Int>> {
         val bytes = file.readBytes()
-        val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val buffer = java.nio.ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val eocd = (bytes.size - 22 downTo 0).first { buffer.getInt(it) == 0x06054b50 }
         var offset = buffer.getInt(eocd + 16)
         val flags = mutableMapOf<String, Pair<Int, Int>>()
@@ -485,6 +570,77 @@ internal class ApkUtilsTest {
                 output.closeEntry()
             }
         }
+    }
+
+    /**
+     * Writes an APK whose first, stored entry covers the local header and data of `AndroidManifest.xml`,
+     * as signature killer tools produce.
+     */
+    private fun writeOverlappingZip(file: File) {
+        val originName = "assets/SignatureKiller/origin.apk"
+        val manifestName = "AndroidManifest.xml"
+        val originData = ByteArray(200) { 'o'.code.toByte() }
+        val manifestData = "manifest-data".toByteArray()
+        ZipOutputStream(file.outputStream()).use { output ->
+            listOf(originName to originData, manifestName to manifestData).forEach { (name, contents) ->
+                output.putNextEntry(
+                    ZipEntry(name).apply {
+                        method = ZipEntry.STORED
+                        size = contents.size.toLong()
+                        compressedSize = contents.size.toLong()
+                        crc = CRC32().apply { update(contents) }.value
+                        time = 0
+                    }
+                )
+                output.write(contents)
+                output.closeEntry()
+            }
+        }
+
+        val bytes = file.readBytes()
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val eocd = (bytes.size - 22 downTo 0).first { buffer.getInt(it) == 0x06054b50 }
+        val entryCount = buffer.getShort(eocd + 10).toInt() and 0xFFFF
+        var centralOffset = buffer.getInt(eocd + 16)
+        var originCentral = -1
+        var originOffset = -1
+        var manifestOffset = -1
+        var manifestSize = 0
+        repeat(entryCount) {
+            val nameLength = buffer.getShort(centralOffset + 28).toInt() and 0xFFFF
+            val extraLength = buffer.getShort(centralOffset + 30).toInt() and 0xFFFF
+            val commentLength = buffer.getShort(centralOffset + 32).toInt() and 0xFFFF
+            val name = String(bytes, centralOffset + 46, nameLength, Charsets.UTF_8)
+            when (name) {
+                originName -> {
+                    originCentral = centralOffset
+                    originOffset = buffer.getInt(centralOffset + 42)
+                }
+                manifestName -> {
+                    manifestOffset = buffer.getInt(centralOffset + 42)
+                    manifestSize = buffer.getInt(centralOffset + 24)
+                }
+            }
+            centralOffset += 46 + nameLength + extraLength + commentLength
+        }
+
+        fun localHeaderSize(offset: Int): Int {
+            val nameLength = buffer.getShort(offset + 26).toInt() and 0xFFFF
+            val extraLength = buffer.getShort(offset + 28).toInt() and 0xFFFF
+            return 30 + nameLength + extraLength
+        }
+
+        val originDataStart = originOffset + localHeaderSize(originOffset)
+        val overlapEnd = manifestOffset + localHeaderSize(manifestOffset) + manifestSize
+        val overlapSize = overlapEnd - originDataStart
+        val crc = CRC32().apply { update(bytes, originDataStart, overlapSize) }.value
+        buffer.putInt(originOffset + 14, crc.toInt())
+        buffer.putInt(originOffset + 18, overlapSize)
+        buffer.putInt(originOffset + 22, overlapSize)
+        buffer.putInt(originCentral + 16, crc.toInt())
+        buffer.putInt(originCentral + 20, overlapSize)
+        buffer.putInt(originCentral + 24, overlapSize)
+        file.writeBytes(bytes)
     }
 
     private fun readZip(file: File): Map<String, ByteArray> =

@@ -897,15 +897,24 @@ internal object TemporaryRegisters {
             // which code added later can read, so local registers are used first.
             fun preferred(firstParameter: Int) = compareBy<Int>({ it >= 16 }, { it >= firstParameter })
 
-            val freeRegisters = method.orderedFreeRegisters(
+            fun freeRegisters(localsAtStart: Boolean) = method.orderedFreeRegisters(
                 index = index,
                 numberOfFreeRegistersNeeded = blocks.sumOf { it.size },
                 registersToExclude = excluded,
                 includeLiveBefore = snippet.fallsThrough,
-                alsoLiveAt = externalLabelIndices
+                alsoLiveAt = externalLabelIndices,
+                localsAtStart = localsAtStart
             ).sortedWith(preferred(firstParameterRegister))
 
+            var freeRegisters = freeRegisters(localsAtStart = true)
             allocate(blocks, freeRegisters)?.let { starts -> return Plan(0, blocks, starts) }
+
+            if (index == 0) {
+                // At index 0 only the local registers are found, which can be enough in number but not
+                // consecutive, so the free parameter registers are also tried before adding registers.
+                freeRegisters = freeRegisters(localsAtStart = false)
+                allocate(blocks, freeRegisters)?.let { starts -> return Plan(0, blocks, starts) }
+            }
 
             if (!canAddRegisters) {
                 throw PatchException(

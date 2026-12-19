@@ -133,6 +133,37 @@ internal class PatchBundleInfoTest {
     }
 
     @Test
+    fun `names are found at any position of a large file`() {
+        // The longest and the shortest name.
+        listOf($$"app/morphe/patcher/InstructionLocation$MatchAfterImmediately", "opcodesToFilters").forEach { name ->
+            // Includes names that one read starts and the next completes, by one character or all but one.
+            listOf(1, 2).map { it * PatchBundleInfo.SEARCH_BUFFER_SIZE }.flatMap { bufferEnd ->
+                listOf(bufferEnd - name.length, bufferEnd - name.length + 1, bufferEnd - 1, bufferEnd)
+            }.forEach { offset ->
+                val dex = "x".repeat(offset) + name
+                assertTrue(bundle(oldVersion, entries = mapOf("classes.dex" to dex)).canChange(), "$name at $offset")
+            }
+        }
+
+        val dex = "x".repeat(3 * PatchBundleInfo.SEARCH_BUFFER_SIZE)
+        assertFalse(bundle(oldVersion, entries = mapOf("classes.dex" to dex)).canChange())
+    }
+
+    @Test
+    fun `each file is searched on its own`() {
+        val name = "opcodesToFilters"
+
+        assertTrue(bundle(oldVersion, entries = mapOf("classes.dex" to "", "classes2.dex" to name)).canChange())
+        assertFalse(
+            bundle(
+                oldVersion,
+                entries = mapOf("classes.dex" to name.take(8), "classes2.dex" to name.drop(8))
+            ).canChange(),
+            "a name split over two files"
+        )
+    }
+
+    @Test
     fun `bundles not built for an older version are not checked`() {
         val newVersion = PatcherBehavior.RETRY_ALL_INSTRUCTION_FILTERS.since.toString()
 

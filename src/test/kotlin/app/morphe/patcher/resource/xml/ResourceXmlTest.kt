@@ -12,6 +12,7 @@ import app.morphe.patcher.util.Document
 import app.morphe.patcher.xml.ResourceXml
 import app.morphe.patcher.xml.XmlElement
 import com.reandroid.apk.ApkModule
+import com.reandroid.arsc.chunk.xml.ResXmlDocument
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -269,6 +270,88 @@ internal class ResourceXmlTest {
         }
     }
 
+    /** @param loadAll Whether every resource of the file is loaded before they are looked up. */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `renamed, added and removed resources are found by their current name`(loadAll: Boolean) {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            // Listing the children loads every resource of the file.
+            if (loadAll) assertTrue(strings.root.children.size > 1, "every resource is loaded")
+            assertEquals("Hello", strings.resourceOrNull("hello")?.text)
+
+            strings.resourceOrNull("hello")!!.setAttribute("name", "greeted")
+            assertNull(strings.resourceOrNull("hello"), "a renamed resource no longer answers to its old name")
+            assertEquals("Hello", strings.resourceOrNull("greeted")?.text)
+
+            strings.root.appendChild("string") {
+                setAttribute("name", "hello")
+                text = "NewHello"
+            }
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+
+            strings.resourceOrNull("keep")!!.remove()
+            assertNull(strings.resourceOrNull("keep"), "a removed resource is not found")
+
+            strings.resourceOrNull("styled")!!.remove()
+            strings.root.appendChild("string") {
+                setAttribute("name", "styled")
+                text = "Restyled"
+            }
+            assertEquals("Restyled", strings.resourceOrNull("styled")?.text, "a resource added in place of a removed one is found")
+        }
+
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/strings.xml").use { strings ->
+            assertEquals("Hello", strings.resourceOrNull("greeted")?.text)
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+            assertNull(strings.resourceOrNull("keep"))
+            assertEquals("Restyled", strings.resourceOrNull("styled")?.text)
+        }
+    }
+
+    @Test
+    fun `a resource renamed to the name of one not loaded yet replaces it`() {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            strings.resourceOrNull("hello")!!.setAttribute("name", "app_name")
+            assertEquals("Hello", strings.resourceOrNull("app_name")?.text)
+
+            val names = strings.root.children.map { it.attribute("name") }
+            assertEquals(listOf("app_name", "keep", "styled", "escaped"), names, "the resource it replaces is not loaded")
+            assertEquals("Hello", strings.resourceOrNull("app_name")?.text)
+        }
+
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/strings.xml").use { strings ->
+            assertEquals("Hello", strings.resourceOrNull("app_name")?.text)
+            assertNull(strings.resourceOrNull("hello"))
+        }
+    }
+
+    /** @param loadAll Whether every resource of the file is loaded before they are looked up. */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `a resource added before the one of its name is renamed is kept`(loadAll: Boolean) {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            if (loadAll) assertTrue(strings.root.children.size > 1, "every resource is loaded")
+            val original = strings.resourceOrNull("hello")!!
+            strings.root.appendChild("string") {
+                setAttribute("name", "hello")
+                text = "NewHello"
+            }
+            original.setAttribute("name", "greeted")
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+        }
+
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/strings.xml").use { strings ->
+            assertEquals("Hello", strings.resourceOrNull("greeted")?.text)
+            assertEquals("NewHello", strings.resourceOrNull("hello")?.text)
+        }
+    }
+
     @Test
     fun `a values file of a new configuration is added`() {
         val coder = coder()
@@ -516,5 +599,137 @@ internal class ResourceXmlTest {
             (document.documentElement as Element).setAttribute("android:text", "@string/keep")
         }
         coder.xml("res/layout/main.xml").use { layout -> assertEquals("@string/keep", layout.root.attribute("android:text")) }
+    }
+
+    @Test
+    fun `elements keep their index through structural changes`() {
+        val coder = coder()
+        val root = coder.xml("res/values/strings.xml").use { strings ->
+            assertEquals(-1, strings.root.index)
+            val children = strings.root.children // Loads every resource.
+            children.forEachIndexed { expected, element -> assertEquals(expected, element.index) }
+
+            val appended = strings.root.appendChild("string") {
+                setAttribute("name", "added")
+                text = "Added"
+            }
+            assertEquals(children.size, appended.index)
+
+            val first = strings.root.children.first()
+            val inserted = strings.root.insertChild(0, "string") {
+                setAttribute("name", "inserted")
+                text = "Inserted"
+            }
+            assertEquals(0, inserted.index)
+            assertEquals(1, first.index)
+
+            val middle = strings.root.children[2]
+            val after = strings.root.children[3]
+            val afterIndex = after.index
+            middle.remove()
+            assertEquals(-1, middle.index)
+            assertEquals(afterIndex - 1, after.index)
+
+            val all = strings.root.children
+            strings.root.removeChildren()
+            assertTrue(all.all { it.index == -1 } && strings.root.children.isEmpty())
+            strings.root
+        }
+        assertFailsWith<IllegalStateException> { root.index }
+    }
+
+    @Test
+    fun `a resource looked up by name has its index in the file`() {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            // Looked up in another order than the file declares them, and read before the file is loaded.
+            val keep = strings.resource("keep")
+            val hello = strings.resource("hello")
+            val added = strings.root.appendChild("string") { setAttribute("name", "added") }
+            val indexes = listOf(keep.index, hello.index, added.index)
+
+            val names = strings.root.children.map { it.attribute("name") }
+            assertEquals(listOf(names.indexOf("keep"), names.indexOf("hello"), names.lastIndex), indexes)
+
+            strings.root.insertChild(indexes[0] + 1, "string") { setAttribute("name", "after_keep") }
+            assertEquals(keep.index + 1, strings.resource("after_keep").index)
+        }
+    }
+
+    @Test
+    fun `parsed elements are indexed among elements only`() {
+        val document = object : TreeDocument() {
+            override val root: TreeElement = createElement("root")
+            override fun onClose() {}
+        }
+        val root = document.parseTree("<r><a/>text<b><!--c--><c/></b></r>".byteInputStream())
+
+        assertEquals(-1, root.index)
+        val (a, b) = root.children
+        assertEquals(0, a.index)
+        assertEquals(1, b.index)
+        assertEquals(0, b.children.single().index)
+    }
+
+    @Test
+    fun `binary elements are indexed among their siblings`() {
+        val resDocument = ResXmlDocument()
+        val resRoot = resDocument.newElement("root")
+        resRoot.newElement("item")
+        resRoot.newText().text = "text"
+        resRoot.newElement("item")
+        val document = BinaryXmlDocument(
+            BinaryXmlState("res/layout/probe.xml", "res/layout/probe.xml", "com.example", resDocument)
+        ) {}
+
+        document.use {
+            assertEquals(-1, document.root.index)
+            val (first, second) = document.root.children
+            assertEquals(0, first.index)
+            assertEquals(1, second.index)
+
+            val appended = document.root.appendChild("item") {}
+            assertEquals(2, appended.index)
+
+            val inserted = document.root.insertChild(0, "item") {}
+            assertEquals(0, inserted.index)
+            assertEquals(1, first.index)
+
+            first.remove()
+            assertEquals(-1, first.index)
+            assertEquals(0, inserted.index)
+            assertEquals(1, second.index)
+            assertEquals(2, appended.index)
+
+            // Indexes of the root were read above, so every shift below must rebuild them.
+            val middle = document.root.insertChild(1, "item") {}
+            assertEquals(0, inserted.index)
+            assertEquals(1, middle.index)
+            assertEquals(2, second.index)
+            assertEquals(3, appended.index)
+
+            // Each parent keeps its own indexes.
+            val nested = second.appendChild("item") {}
+            assertEquals(0, nested.index)
+            middle.remove()
+            assertEquals(0, nested.index)
+            assertEquals(1, second.index)
+
+            second.text = "x"
+            assertEquals(-1, nested.index)
+
+            val nestedOfAppended = appended.appendChild("item") {}
+            appended.removeChildren()
+            assertEquals(-1, nestedOfAppended.index)
+            assertTrue(appended.children.isEmpty())
+
+            it.root.removeChildren()
+            assertEquals(-1, inserted.index)
+            assertEquals(-1, second.index)
+            assertEquals(-1, appended.index)
+
+            document.close()
+            assertFailsWith<IllegalStateException> { first.index }
+        }
     }
 }

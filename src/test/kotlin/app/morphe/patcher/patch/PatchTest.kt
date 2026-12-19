@@ -36,6 +36,17 @@ internal object PatchTest {
     }
 
     @Test
+    fun `dependencies cannot be made circular after a patch is built`() {
+        lateinit var builder: PatchDefinition
+        val patch = patch("Patch") { builder = this }
+        val dependant = patch("Dependant") { dependsOn(patch) }
+
+        builder.dependsOn(dependant)
+
+        assertEquals(emptySet(), patch.dependencies)
+    }
+
+    @Test
     fun `can create patch with options`() {
         val patch = bytecodePatch(name = "Test") {
             val print by stringOption("print")

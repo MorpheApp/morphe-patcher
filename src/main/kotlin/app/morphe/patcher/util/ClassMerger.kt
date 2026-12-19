@@ -19,9 +19,7 @@ import app.morphe.patcher.util.ClassMerger.Utils.traverseClassHierarchy
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass.Companion.toMutable
 import app.morphe.patcher.util.proxy.mutableTypes.MutableField
-import app.morphe.patcher.util.proxy.mutableTypes.MutableField.Companion.toMutable
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
-import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.util.MethodUtil
@@ -36,7 +34,8 @@ internal object ClassMerger {
     private val logger = Logger.getLogger(ClassMerger::class.java.name)
 
     /**
-     * Merge a class with [otherClass].
+     * Merge a class with [otherClass], by making it public if [otherClass] is.
+     * The fields and methods of [otherClass] that this class does not have are not added.
      *
      * @param otherClass The class to merge with
      * @param context The context to traverse the class hierarchy in.
@@ -48,57 +47,7 @@ internal object ClassMerger {
     ) = this
         // .fixFieldAccess(otherClass)
         // .fixMethodAccess(otherClass)
-        .addMissingFields(otherClass)
-        .addMissingMethods(otherClass)
         .publicize(otherClass, context)
-
-    private data class MethodSignatureKey(
-        val name: String,
-        val parameterTypes: List<CharSequence>,
-        val returnType: String
-    )
-
-    /**
-     * Add methods which are missing but existing in [fromClass].
-     *
-     * @param fromClass The class to add missing methods from.
-     */
-    private fun ClassDef.addMissingMethods(fromClass: ClassDef): ClassDef {
-        val fromSignatures =
-            fromClass.methods.mapTo(HashSet()) {
-                MethodSignatureKey(it.name, it.parameterTypes.toList(), it.returnType)
-            }
-        val missingMethods =
-            methods.filterNot {
-                MethodSignatureKey(it.name, it.parameterTypes.toList(), it.returnType) in fromSignatures
-            }
-
-        if (missingMethods.isEmpty()) return this
-
-        logger.fine { "Found ${missingMethods.size} missing methods" }
-
-        return asMutableClass().apply {
-            methods.addAll(missingMethods.map { it.toMutable() })
-        }
-    }
-
-    /**
-     * Add fields which are missing but existing in [fromClass].
-     *
-     * @param fromClass The class to add missing fields from.
-     */
-    private fun ClassDef.addMissingFields(fromClass: ClassDef): ClassDef {
-        val fromFieldNames = fromClass.fields.mapTo(HashSet()) { it.name }
-        val missingFields = fields.filterNot { it.name in fromFieldNames }
-
-        if (missingFields.isEmpty()) return this
-
-        logger.fine { "Found ${missingFields.size} missing fields" }
-
-        return asMutableClass().apply {
-            fields.addAll(missingFields.map { it.toMutable() })
-        }
-    }
 
     /**
      * Make a class and its super class public recursively.
@@ -182,20 +131,31 @@ internal object ClassMerger {
 
     private object Utils {
         /**
-         * traverse the class hierarchy starting from the given root class
+         * Traverse the class hierarchy starting from the given root class.
+         *
+         * A superclass cycle is only checked for if [BytecodePatchContext.validate] is set.
+         * Such a class hierarchy is invalid and the app cannot run, so the check is not done
+         * for every merge, and without it a cycle never finishes traversing.
          *
          * @param targetClass the class to start traversing the class hierarchy from
          * @param callback function that is called for every class in the hierarchy
+         * @throws IllegalStateException if [BytecodePatchContext.validate] is set and the
+         *         superclasses form a cycle.
          */
         fun BytecodePatchContext.traverseClassHierarchy(
             targetClass: MutableClass,
             callback: MutableClass.() -> Unit
         ) {
-            callback(targetClass)
-
-            targetClass.superclass ?: return
-            mutableClassDefByOrNull(targetClass.superclass!!)?.let {
-                traverseClassHierarchy(it, callback)
+            val seen = if (validate) LinkedHashSet<String>() else null
+            var current: MutableClass? = targetClass
+            while (current != null) {
+                if (seen != null && !seen.add(current.type)) {
+                    throw IllegalStateException(
+                        "Superclass cycle: ${seen.joinToString(" -> ")} -> ${current.type}"
+                    )
+                }
+                current.callback()
+                current = current.superclass?.let { mutableClassDefByOrNull(it) }
             }
         }
 

@@ -25,8 +25,8 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.PatchResult
 import app.morphe.patcher.patch.RawResourcePatch
 import app.morphe.patcher.patch.ResourcePatch
-import app.morphe.patcher.patch.anyRecursively
 import app.morphe.patcher.patch.decodesOnFirstUse
+import app.morphe.patcher.patch.forEachRecursively
 import app.morphe.patcher.profile.BaselineProfile
 import app.morphe.patcher.profile.ProfileEntries
 import app.morphe.patcher.resource.ResourceMode
@@ -63,23 +63,18 @@ class Patcher(private val config: PatcherConfig) : Closeable {
         context.executablePatches += patches
 
         // Add all patches and their dependencies to the allPatches set.
-        patches.forEach { patch ->
-            fun Patch.addRecursively() =
-                also(context.allPatches::add).dependencies.forEach(Patch::addRecursively)
-
-            patch.addRecursively()
-        }
+        patches.forEachRecursively { context.allPatches += it }
 
         context.allPatches.let { allPatches ->
             // The deprecated patch types declare what they use, which is decoded before patches execute.
             // What other patches use is decoded when they first need it, and these can need decoded
             // resources even if the resources of a raw resource patch were extracted.
-            val anyRawResourcePatch = allPatches.any { patch -> patch.anyRecursively { it is RawResourcePatch } }
-            val anyDecodesOnFirstUse = allPatches.any { patch -> patch.anyRecursively { it.decodesOnFirstUse } }
+            val anyRawResourcePatch = allPatches.any { it is RawResourcePatch }
+            val anyDecodesOnFirstUse = allPatches.any { it.decodesOnFirstUse }
 
             // Check, if what kind of resource mode is required.
             config.resourceMode = if (
-                allPatches.any { patch -> patch.anyRecursively { it is ResourcePatch } } ||
+                allPatches.any { it is ResourcePatch } ||
                 (anyRawResourcePatch && anyDecodesOnFirstUse)
             ) {
                 ResourceMode.FULL
@@ -89,7 +84,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
                 ResourceMode.NONE
             }
 
-            config.bytecodeEnabled = allPatches.any { patch -> patch.anyRecursively { it is BytecodePatch } }
+            config.bytecodeEnabled = allPatches.any { it is BytecodePatch }
 
             config.behaviors = resolvePatcherBehaviors(config.targetPatcherVersion, allPatches, logger)
             Fingerprint.rawStringComparison = if (config.uses(PatcherBehavior.EXACT_FINGERPRINT_STRINGS)) {
@@ -110,10 +105,10 @@ class Patcher(private val config: PatcherConfig) : Closeable {
      * @return A flow of [PatchResult]s.
      */
     operator fun invoke(onPatchExecuting: (Patch) -> Unit = {}) = flow {
-        fun Patch.execute(
-            executedPatches: LinkedHashMap<Patch, PatchResult>
-        ): PatchResult {
-            // If the patch was executed before or failed, return it's the result.
+        val executedPatches = LinkedHashMap<Patch, PatchResult>()
+
+        fun Patch.execute(): PatchResult {
+            // If the patch was executed before, return its result.
             executedPatches[this]?.let { patchResult ->
                 patchResult.exception ?: return patchResult
 
@@ -122,7 +117,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
 
             // Recursively execute all dependency patches.
             dependencies.forEach { dependency ->
-                dependency.execute(executedPatches).exception?.let {
+                dependency.execute().exception?.let {
                     return PatchResult(
                         this,
                         PatchException(
@@ -176,10 +171,8 @@ class Patcher(private val config: PatcherConfig) : Closeable {
 
         logger.info("Executing patches")
 
-        val executedPatches = LinkedHashMap<Patch, PatchResult>()
-
         context.executablePatches.sortedBy { it.name }.forEach { patch ->
-            val patchResult = patch.execute(executedPatches)
+            val patchResult = patch.execute()
 
             // If an exception occurred or the patch has no finalize block, emit the result.
             if (patchResult.exception != null || patch.finalizeBlock == null) {

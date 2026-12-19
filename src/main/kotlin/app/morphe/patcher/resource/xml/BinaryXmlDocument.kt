@@ -133,6 +133,37 @@ internal class BinaryXmlDocument(
 
     private val elements = IdentityHashMap<ResXmlElement, BinaryElement>()
 
+    /**
+     * The index of each child element among the child elements of its parent, by parent. Arsclib owns the
+     * tree, so the indexes cannot be kept on the elements as tree documents keep them. A parent's entry is
+     * built on the first read and dropped whenever its children change.
+     */
+    private val childIndexes = IdentityHashMap<ResXmlElement, IdentityHashMap<ResXmlElement, Int>>()
+
+    /**
+     * The index of [element] among the child elements of its parent, or -1 if it has no parent.
+     */
+    internal fun indexOf(element: ResXmlElement): Int {
+        val parent = element.parentElement ?: return -1
+        val indexes = childIndexes.getOrPut(parent) {
+            IdentityHashMap<ResXmlElement, Int>().apply {
+                var index = 0
+                for (node in parent) {
+                    if (node is ResXmlElement) put(node, index++)
+                }
+            }
+        }
+        return indexes[element] ?: -1
+    }
+
+    /**
+     * Drops the cached indexes of the children of [parent]. Called by every change that adds or removes
+     * one of its child elements.
+     */
+    internal fun invalidateChildIndexes(parent: ResXmlElement) {
+        childIndexes.remove(parent)
+    }
+
     override val root: XmlElement
         get() {
             checkOpen()
@@ -154,6 +185,7 @@ internal class BinaryXmlDocument(
         if (closed) return
         closed = true
         elements.clear()
+        childIndexes.clear()
         onClosed(this)
     }
 }
@@ -192,6 +224,14 @@ internal class BinaryElement(
             return result
         }
 
+    // Cached per parent on the document, as counting scans every sibling and the interface default also
+    // wraps every child in a new list.
+    override val index: Int
+        get() {
+            checkUsable()
+            return owner.indexOf(element)
+        }
+
     override var text: String
         get() {
             checkUsable()
@@ -199,6 +239,7 @@ internal class BinaryElement(
         }
         set(value) {
             checkUsable()
+            owner.invalidateChildIndexes(element)
             element.removeIf { true }
             if (value.isNotEmpty()) element.newText().text = value
             owner.changed()
@@ -400,6 +441,7 @@ internal class BinaryElement(
     override fun insertChild(index: Int, tag: String, init: XmlElement.() -> Unit): XmlElement {
         checkUsable()
         val created = element.newElementAt(nodePosition(index), tag)
+        owner.invalidateChildIndexes(element)
         owner.changed()
         return owner.wrap(created).also { it.init() }
     }
@@ -423,7 +465,8 @@ internal class BinaryElement(
 
     override fun remove() {
         checkUsable()
-        if (element.parentElement == null) throw PatchException("The root element cannot be removed")
+        val parent = element.parentElement ?: throw PatchException("The root element cannot be removed")
+        owner.invalidateChildIndexes(parent)
         element.removeSelf()
         owner.changed()
     }
@@ -431,6 +474,7 @@ internal class BinaryElement(
     override fun removeChildren() {
         checkUsable()
         if (element.size() == 0) return
+        owner.invalidateChildIndexes(element)
         element.removeIf { true }
         owner.changed()
     }

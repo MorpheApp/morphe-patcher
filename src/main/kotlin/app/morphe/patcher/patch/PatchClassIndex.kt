@@ -5,8 +5,10 @@
 
 package app.morphe.patcher.patch
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.jar.JarFile
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -25,6 +27,8 @@ import java.util.logging.Logger
  * Then follow the binary names of the classes that have a public static field holding a patch, or a public
  * static method without parameters returning one.
  *
+ * An index larger than [MAX_SIZE] bytes is ignored.
+ *
  * @param maxClassFileVersion The newest major version of the class files of the bundle.
  * @param classNames The binary names of the classes that hold patches.
  */
@@ -32,6 +36,11 @@ internal class PatchClassIndex(val maxClassFileVersion: Int, val classNames: Lis
     internal companion object {
         const val ENTRY_NAME = "META-INF/morphe/patch-classes"
         const val FORMAT_VERSION = 1
+
+        /**
+         * Far more than any index needs. The index of the Morphe patches has about 32 KB.
+         */
+        const val MAX_SIZE = 1024 * 1024
 
         private const val VERSION_KEY = "version"
         private const val MAX_CLASS_FILE_VERSION_KEY = "max-class-file-version"
@@ -44,18 +53,38 @@ internal class PatchClassIndex(val maxClassFileVersion: Int, val classNames: Lis
         fun read(file: File): PatchClassIndex? {
             if (!file.isFile) return null
 
-            val lines = try {
+            val content = try {
                 JarFile(file).use { jar ->
                     val entry = jar.getJarEntry(ENTRY_NAME) ?: return null
-                    jar.getInputStream(entry).bufferedReader().readLines()
+                    jar.getInputStream(entry).use { it.readAtMost(MAX_SIZE) }
                 }
             } catch (exception: IOException) {
                 logger.log(Level.WARNING, "Failed to read the patch class index of $file", exception)
                 return null
             }
 
-            return parse(lines) { problem ->
-                logger.warning("Ignoring the patch class index of $file, $problem")
+            fun reportProblem(problem: String) = logger.warning("Ignoring the patch class index of $file, $problem")
+
+            if (content == null) {
+                reportProblem("as it is larger than $MAX_SIZE bytes")
+                return null
+            }
+
+            return parse(content.decodeToString().lines(), ::reportProblem)
+        }
+
+        /**
+         * The bytes of this stream, or null if it has more than [maxSize]. Counts the bytes it reads,
+         * as the size that a ZIP entry declares can be wrong.
+         */
+        private fun InputStream.readAtMost(maxSize: Int): ByteArray? {
+            val content = ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = read(buffer)
+                if (read < 0) return content.toByteArray()
+                if (content.size() + read > maxSize) return null
+                content.write(buffer, 0, read)
             }
         }
 

@@ -25,6 +25,7 @@ import app.morphe.patcher.dex.MappedFile
 import app.morphe.patcher.dex.MemoryDexFile
 import app.morphe.patcher.dex.MultidexReadResult
 import app.morphe.patcher.dex.NoOpDexVerifier
+import app.morphe.patcher.dex.SdkDexVerifier
 import app.morphe.patcher.profile.ApkProfile
 import app.morphe.patcher.profile.ProfileEntries
 import app.morphe.patcher.profile.StrippedDexProfile
@@ -264,7 +265,7 @@ class BytecodePatchContext internal constructor(
                     return@forEach
                 }
 
-                logger.fine { "Class \"$classDef\" exists already. Adding missing methods and fields." }
+                logger.fine { "Class \"$classDef\" exists already. Keeping the existing class." }
 
                 existingClass.merge(classDef, this@BytecodePatchContext).let { mergedClass ->
                     // If the class was merged, replace the original class with the merged class.
@@ -699,7 +700,10 @@ class BytecodePatchContext internal constructor(
         // The verifier checks classes across every DEX file, while the result holds only those that changed.
         dexWorkingDir.listFiles { it.isFile && it.name !in emptiedDexNames && it.name !in repackedDexNames }!!
             .forEach { it.safelyMoveTo(dexOutputDir.resolve(it.name)) }
-        config.verifier.verifyDexDirectory(dexOutputDir)
+        when (val verifier = config.verifier) {
+            is SdkDexVerifier -> verifier.verifyDexDirectory(dexOutputDir, config.apkFile)
+            else -> verifier.verifyDexDirectory(dexOutputDir)
+        }
 
         // The name each DEX file had before the ones left without classes were removed.
         val namesBeforeRemoval = HashMap<String, String>()
