@@ -11,6 +11,7 @@ import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -253,6 +254,49 @@ internal object CompatibilityTest {
                 targets = listOf(
                     AppTarget(version = null, isExperimental = true),
                     AppTarget(version = null, isExperimental = false)
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `several releases of one version`() {
+        val compatibility = Compatibility(
+            name = "Example app",
+            packageName = "compatible.package",
+            targets = listOf(
+                AppTarget(version = "1.0.0", versionCode = 102),
+                AppTarget(version = "1.0.0", versionCode = 101),
+                AppTarget(version = "0.9.0"),
+            )
+        )
+        assertTrue(compatibility.supports("1.0.0", 102))
+        assertTrue(compatibility.supports("1.0.0", 101))
+        assertFalse(compatibility.supports("1.0.0", 100))
+        assertTrue(compatibility.supports("1.0.0"))
+        assertTrue(compatibility.supports("0.9.0", 90))
+        assertEquals(setOf("1.0.0", "0.9.0"), compatibility.legacy!!.second)
+
+        // A release declared twice
+        assertThrows<IllegalArgumentException> {
+            Compatibility(
+                name = "Example app",
+                packageName = "compatible.package",
+                targets = listOf(
+                    AppTarget(version = "1.0.0", versionCodes = mapOf(SupportedAbi.ARM64_V8A to 101)),
+                    AppTarget(version = "1.0.0", versionCodes = mapOf(SupportedAbi.X86_64 to 101)),
+                )
+            )
+        }
+
+        // A repeat that names no release
+        assertThrows<IllegalArgumentException> {
+            Compatibility(
+                name = "Example app",
+                packageName = "compatible.package",
+                targets = listOf(
+                    AppTarget(version = "1.0.0", versionCode = 101),
+                    AppTarget(version = "1.0.0"),
                 )
             )
         }
