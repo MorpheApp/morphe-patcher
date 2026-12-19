@@ -95,7 +95,8 @@ enum class FormFactor {
  *   key value is null, then any app version is assumed to work. This declaration is only required
  *   for apps that can have multiple releases under the same user facing version string (ie: 5.2.1)
  *   but only one specific release is supported or recommended. This is common with Meta apps
- *   but uncommon with most other apps.
+ *   but uncommon with most other apps. When several releases of one version are supported, declare
+ *   one target per release, each with its own version codes.
  * @param isExperimental If this app target is supported under an experimental capacity.
  * @param minSdk Minimum device SDK version as found in [android.os.Build.VERSION_CODES].
  *   Null means any SDK version.
@@ -381,12 +382,15 @@ data class Compatibility internal constructor(
             "Must declare at least one app target. If any app version is supported then use NULL version"
         }
 
-        // Check for duplicate versions.
-        val seen = mutableSetOf<String?>()
-        targets.forEach { target ->
-            if (!seen.add(target.version)) {
+        // A version can repeat only as several releases: each of its targets declares version
+        // codes, and no code is declared twice.
+        targets.groupBy { it.version }.forEach { (version, sameVersion) ->
+            if (sameVersion.size == 1) return@forEach
+            val codes = sameVersion.map { it.versionCodes?.values?.toSet().orEmpty() }
+            if (codes.any { it.isEmpty() } || codes.sumOf { it.size } != codes.flatten().toSet().size) {
                 throw IllegalArgumentException(
-                    "Duplicate AppTarget for package '$packageName' of version '${target.version}'"
+                    "Duplicate AppTarget for package '$packageName' of version '$version'. A version " +
+                        "can repeat only as releases with their own version codes"
                 )
             }
         }
