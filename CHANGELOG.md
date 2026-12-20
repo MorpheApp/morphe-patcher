@@ -1,3 +1,26 @@
+## [2.9.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0...v2.9.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* Cache binary child indexes per parent ([#342](https://github.com/MorpheApp/morphe-patcher/issues/342)) ([50d1f3a](https://github.com/MorpheApp/morphe-patcher/commit/50d1f3a78e95610b494272628d10f72aba7ed0a9))
+* Check for superclass cycles with `--validate` ([#337](https://github.com/MorpheApp/morphe-patcher/issues/337)) ([69adbc5](https://github.com/MorpheApp/morphe-patcher/commit/69adbc5f33b5da4b5489bf8c2514fb7e76c8694e))
+* Count binary element index without building the children list ([#340](https://github.com/MorpheApp/morphe-patcher/issues/340)) ([8326d29](https://github.com/MorpheApp/morphe-patcher/commit/8326d29e49254ce015ed6155befcbf63cd5e13f2))
+* Ignore DEX problems of the original app when verifying with the Android SDK ([d2fab67](https://github.com/MorpheApp/morphe-patcher/commit/d2fab672720bafd6bd67c209ac8d8f3f609b8896))
+* Look up loaded values resources by name instead of scanning ([#326](https://github.com/MorpheApp/morphe-patcher/issues/326)) ([1ec0cbd](https://github.com/MorpheApp/morphe-patcher/commit/1ec0cbdad06c5f5dc6e26f85d363c888ca181c01))
+* maintain element index instead of rescanning siblings ([#335](https://github.com/MorpheApp/morphe-patcher/issues/335)) ([717f8ce](https://github.com/MorpheApp/morphe-patcher/commit/717f8cea762b8c0464dc262ebf4f7a5479dad4ba))
+* reuse whole-method analysis across free register searches ([#329](https://github.com/MorpheApp/morphe-patcher/issues/329)) ([2250089](https://github.com/MorpheApp/morphe-patcher/commit/2250089dc3186cbd54e76ea34df431609afb0022))
+* Rewrite APKs with overlapping zip entries before patching ([#194](https://github.com/MorpheApp/morphe-patcher/issues/194)) ([#351](https://github.com/MorpheApp/morphe-patcher/issues/351)) ([758cc28](https://github.com/MorpheApp/morphe-patcher/commit/758cc289b589c46d2aa65ae5a24b1968fed51e71))
+* Rewrite data descriptor entries only when the archive changed ([#338](https://github.com/MorpheApp/morphe-patcher/issues/338)) ([a356d22](https://github.com/MorpheApp/morphe-patcher/commit/a356d220ed3846e891209d36d9da0630f6482f70))
+* search free registers iteratively instead of recursing ([#333](https://github.com/MorpheApp/morphe-patcher/issues/333)) ([d9b88d1](https://github.com/MorpheApp/morphe-patcher/commit/d9b88d1b979a02f0307a97ba28154f0c0c665cd0))
+* Stop revisiting shared patch dependencies when adding patches ([#348](https://github.com/MorpheApp/morphe-patcher/issues/348)) ([5122077](https://github.com/MorpheApp/morphe-patcher/commit/5122077e5485d24e10984080fcb7a29e1667b827))
+* Stream data descriptor entries instead of reading them into memory ([f4c5ad4](https://github.com/MorpheApp/morphe-patcher/commit/f4c5ad44b18aed818d0e034be33635d6b1b4d0c5))
+* Stream patch bundle entries and cap the class index read ([#344](https://github.com/MorpheApp/morphe-patcher/issues/344)) ([fc32ade](https://github.com/MorpheApp/morphe-patcher/commit/fc32ade687873944866aa9bb8fd90f4407d9a61e))
+* Stream SDK tool output instead of holding it whole ([#346](https://github.com/MorpheApp/morphe-patcher/issues/346)) ([bbdea99](https://github.com/MorpheApp/morphe-patcher/commit/bbdea996c07f10e6e6703b8565acccb043cffbca))
+* Update ARSCLib to read APKs in parallel safely ([ed4cd67](https://github.com/MorpheApp/morphe-patcher/commit/ed4cd670a0c7a9cc2733752cb88c93ec78240801))
+* Use the local registers at index 0 without a search ([cac1879](https://github.com/MorpheApp/morphe-patcher/commit/cac18791762e9885bf89d8f43733ee3e01c20b17))
+* Warn about missing methods and fields when verifying with the Android SDK ([9398bf2](https://github.com/MorpheApp/morphe-patcher/commit/9398bf2663ab0ef3b9cd2f95c6b8e69ae0c4e237))
+
 ## [2.9.1-dev.13](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1-dev.12...v2.9.1-dev.13) (2026-12-18)
 
 
