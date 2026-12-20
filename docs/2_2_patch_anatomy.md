@@ -163,6 +163,11 @@ val complexPatch = patch(name = "Complex patch", default = true) {
 Morphe Patcher merges the classes from the extension into the app before executing the patch.
 When the patch is executed, it can reference the classes and methods from the extension.
 
+If the app already has a class of the extension, such as one of a library both include, the class of the app is kept
+and the class of the extension is left out. It is only made public if the class of the extension is.
+Extension code that uses methods or fields the class of the app does not have fails when it is run.
+Relocate the library in the extension to a different package, or add what is missing with a patch.
+
 #### Adding a variable number of extensions
 
 Sometimes the extensions to merge are not known when the patch is defined — for example, when they

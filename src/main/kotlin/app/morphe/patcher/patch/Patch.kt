@@ -60,7 +60,7 @@ open class Patch internal constructor(
     val name: String?,
     val description: String?,
     val default: Boolean,
-    val dependencies: Set<Patch>,
+    dependencies: Set<Patch>,
     val compatibility: List<Compatibility>?,
     options: Set<Option<*>>,
     private val executeBlock: (PatchContext) -> Unit,
@@ -110,6 +110,14 @@ open class Patch internal constructor(
         level = DeprecationLevel.HIDDEN
     )
     val use: Boolean get() = default
+
+    /**
+     * Other patches this patch depends on.
+     *
+     * Copied, as patch builders can still change their set after the patch is built. A patch can then only
+     * depend on patches created before it, so dependencies are never circular.
+     */
+    val dependencies: Set<Patch> = dependencies.toSet()
 
     /**
      * The options of the patch.

@@ -29,7 +29,12 @@ internal class RegisterLiveness(method: Method) {
 
     val registerCount = implementation.registerCount
 
-    private val instructions: List<Instruction> = implementation.instructions.toList()
+    /**
+     * The code offset of each instruction. Must not be changed.
+     */
+    val codeOffsets: IntArray
+
+    val instructionCount get() = codeOffsets.size
 
     /**
      * A try block as instruction indices. [endIndex] is exclusive.
@@ -41,13 +46,18 @@ internal class RegisterLiveness(method: Method) {
     private val liveIn: Array<BitSet>
 
     init {
+        val instructions = implementation.instructions.toList()
         val count = instructions.size
-        val codeOffsets = IntArray(count + 1)
+        codeOffsets = IntArray(count)
+        var codeUnitCount = 0
         for (i in 0 until count) {
-            codeOffsets[i + 1] = codeOffsets[i] + instructions[i].codeUnits
+            codeOffsets[i] = codeUnitCount
+            codeUnitCount += instructions[i].codeUnits
         }
-        val indexByCodeOffset = IntArray(codeOffsets[count] + 1) { -1 }
-        for (i in 0..count) indexByCodeOffset[codeOffsets[i]] = i
+        // The end of the code is also an index, for try blocks that end with the method.
+        val indexByCodeOffset = IntArray(codeUnitCount + 1) { -1 }
+        for (i in 0 until count) indexByCodeOffset[codeOffsets[i]] = i
+        indexByCodeOffset[codeUnitCount] = count
 
         fun indexAt(codeOffset: Int): Int {
             val index = indexByCodeOffset.getOrElse(codeOffset) { -1 }
@@ -155,10 +165,10 @@ internal class RegisterLiveness(method: Method) {
      *         Nothing is live after the last instruction.
      */
     fun liveBefore(index: Int): BitSet {
-        require(index in 0..instructions.size) {
-            "Index out of bounds: $index instruction count: ${instructions.size}"
+        require(index in 0..instructionCount) {
+            "Index out of bounds: $index instruction count: $instructionCount"
         }
-        return if (index == instructions.size) BitSet() else liveIn[index].clone() as BitSet
+        return if (index == instructionCount) BitSet() else liveIn[index].clone() as BitSet
     }
 
     /**

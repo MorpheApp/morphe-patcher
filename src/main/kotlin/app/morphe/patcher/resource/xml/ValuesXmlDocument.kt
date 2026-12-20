@@ -102,11 +102,17 @@ internal class ValuesXmlDocument(
 
     private val stringElement = edits.stringElement
 
-    /** The resources decoded so far, by name. */
+    /** The resources decoded so far, by the name they were loaded with. */
     private val loaded = HashMap<String, TreeElement>()
 
     /** The name each resource had when it was loaded, which a patch may change. */
     private val loadedNames = HashMap<TreeElement, String>()
+
+    /**
+     * Resources a patch added or renamed, by each name it gave them. A resource renamed again or removed
+     * stays listed under the names it had, so an entry is checked when it is read.
+     */
+    private val namedByPatches = HashMap<String, MutableList<TreeElement>>()
 
     private var fullyLoaded = false
 
@@ -146,13 +152,10 @@ internal class ValuesXmlDocument(
 
     override fun resourceOrNull(name: String): XmlElement? {
         checkOpen()
-        if (fullyLoaded) return root.rawNodes().firstOrNull { it is TreeElement && it.attribute("name") == name } as TreeElement?
-        loaded[name]?.let { return it.takeIf { element -> element.parentElement != null } }
-        // Added by this document, under a name it was not loaded with.
-        root.rawNodes().firstOrNull { it is TreeElement && it !in loadedNames && it.attribute("name") == name }?.let {
-            return it as TreeElement
-        }
-        if (name in edits.removed) return null
+        loaded[name]?.let { if (it.isResourceNamed(name)) return it }
+        namedByPatches[name]?.firstOrNull { it.isResourceNamed(name) }?.let { return it }
+        // The resource loaded with this name was removed or renamed.
+        if (fullyLoaded || name in loaded || name in edits.removed) return null
 
         val element = edits.elements[name]?.copyTo(this)
             ?: if (table != null && name in tableNames) table.decode(listOf(name)).firstOrNull()?.toTreeElement() else null
@@ -161,6 +164,9 @@ internal class ValuesXmlDocument(
         root.rawNodes() += element
         return element
     }
+
+    /** Whether this is a resource of the file, and has the name [name]. */
+    private fun TreeElement.isResourceNamed(name: String) = parentElement === root && attributes["name"] == name
 
     private fun load(name: String, element: TreeElement) {
         element.parentElement = root
@@ -178,9 +184,9 @@ internal class ValuesXmlDocument(
         val current = nodes.toList()
         nodes.clear()
 
-        // Resources this document added, which replace those of the table with their name.
-        val added = current.filter { it is TreeElement && it !in loadedNames }.mapNotNullTo(HashSet()) {
-            (it as TreeElement).attribute("name")
+        // Resources this document added or renamed, which replace those of the table with their name.
+        val added = current.mapNotNullTo(HashSet()) { node ->
+            (node as? TreeElement)?.attributes?.get("name")?.takeIf { it != loadedNames[node] }
         }
 
         if (table != null) {
@@ -210,7 +216,14 @@ internal class ValuesXmlDocument(
 
     override fun onChanged(element: TreeElement) {
         super.onChanged(element)
-        topLevel(element)?.let(touched::add)
+        val resource = topLevel(element) ?: return
+        touched += resource
+        // Patches name a resource by setting its attribute once it is in the root, which calls this, so
+        // every resource they add or rename is listed.
+        val name = resource.attributes["name"] ?: return
+        if (name == loadedNames[resource]) return
+        val named = namedByPatches.getOrPut(name) { ArrayList(1) }
+        if (resource !in named) named += resource
     }
 
     override fun onRemoved(element: TreeElement, parent: TreeElement) {
@@ -235,11 +248,16 @@ internal class ValuesXmlDocument(
             val name = loadedNames[element] ?: element.attributes["name"] ?: return@forEach
             removeName(name)
         }
+        // A resource renamed by a patch is removed under its old name, before any resource is kept under
+        // its current name, which may be that old name.
+        touched.forEach { element ->
+            if (element.parentElement !== root) return@forEach
+            val loadedName = loadedNames[element] ?: return@forEach
+            if (element.attributes["name"] != loadedName) removeName(loadedName)
+        }
         touched.forEach { element ->
             if (element.parentElement !== root) return@forEach
             val name = element.attributes["name"] ?: return@forEach
-            // A resource renamed by a patch is removed under its old name.
-            loadedNames[element]?.let { if (it != name) removeName(it) }
             edits.elements.remove(name)
             edits.elements[name] = element
             edits.removed.remove(name)

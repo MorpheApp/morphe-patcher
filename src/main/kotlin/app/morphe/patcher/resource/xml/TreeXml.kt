@@ -19,6 +19,14 @@ import java.io.Writer
 internal class TreeComment(val text: String)
 
 /**
+ * The nodes of a [TreeElement]. Adding or removing a node changes [version], which tells when the child
+ * elements must be indexed again. Replacing a node with `set` does not, so it only replaces text with text.
+ */
+private class NodeList : ArrayList<Any>() {
+    val version: Int get() = modCount
+}
+
+/**
  * A document held as a tree of [TreeElement], which text XML and values files are read into.
  */
 internal abstract class TreeDocument : ResourceXml {
@@ -84,7 +92,13 @@ internal open class TreeElement(
     internal val attributes = LinkedHashMap<String, String>()
 
     /** [TreeElement], [String] for text, and [TreeComment]. */
-    private val nodes = ArrayList<Any>()
+    private val nodes = NodeList()
+
+    /** The position among the child elements of the parent, as the parent last indexed them. */
+    private var indexInParent = -1
+
+    /** The version of [nodes] when the child elements were last indexed, or -1 if they never were. */
+    private var indexedVersion = -1
 
     /**
      * The children of this element, loaded first if the document loads them when they are needed.
@@ -109,7 +123,25 @@ internal open class TreeElement(
         }
 
     override val index: Int
-        get() = parentElement?.nodeList()?.asSequence()?.filterIsInstance<TreeElement>()?.indexOf(this) ?: -1
+        get() {
+            checkUsable()
+            val parent = parentElement ?: return -1
+            parent.indexChildren()
+            return indexInParent
+        }
+
+    /**
+     * Sets the index of every child element, unless no node was added or removed since they were last
+     * indexed, so that reading the index of every child takes one pass over them and not one each.
+     */
+    private fun indexChildren() {
+        // Loads the children first if the document loads them when they are needed.
+        nodeList()
+        if (indexedVersion == nodes.version) return
+        var index = 0
+        nodes.forEach { if (it is TreeElement) it.indexInParent = index++ }
+        indexedVersion = nodes.version
+    }
 
     override var text: String
         get() {

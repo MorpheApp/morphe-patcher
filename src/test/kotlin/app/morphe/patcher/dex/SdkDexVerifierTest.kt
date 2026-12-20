@@ -20,6 +20,8 @@ import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.io.FilterReader
+import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.test.Test
@@ -76,6 +78,49 @@ internal class SdkDexVerifierTest {
         assertEquals(METHOD_LIMIT, header.getInt(HeaderItem.METHOD_COUNT_OFFSET))
 
         SdkDexVerifier(sdk!!).verifyDexFile(dexFile)
+    }
+
+    @Test
+    fun `output of at most 4096 characters is unchanged`() {
+        for (length in listOf(0, 1, 2048, 2049, 3000, 4096)) {
+            val output = numberedText(length)
+            assertEquals(output, readBoundedOutput(StringReader(output)), "length $length")
+        }
+    }
+
+    @Test
+    fun `longer output keeps its first and last 2048 characters`() {
+        // Includes lengths around the size of the read buffer, and output that takes several reads.
+        for (length in listOf(4097, 6144, 8191, 8192, 8193, 10240, 100_000)) {
+            val output = numberedText(length)
+            assertEquals(truncated(output), readBoundedOutput(StringReader(output)), "length $length")
+        }
+    }
+
+    @Test
+    fun `output is the same when the reader returns a few characters at a time`() {
+        for (length in listOf(4096, 4097, 10_000)) {
+            val output = numberedText(length)
+            val expected = if (length <= 4096) output else truncated(output)
+            assertEquals(expected, readBoundedOutput(ShortReadReader(output, 3)), "length $length")
+        }
+    }
+
+    /**
+     * Text of consecutive numbers, so that characters from the wrong position are noticed.
+     */
+    private fun numberedText(length: Int) =
+        generateSequence(0) { it + 1 }.map { "$it " }.take(length).joinToString("").take(length)
+
+    private fun truncated(output: String) =
+        output.take(2048) + "\n\n... [truncated ${output.length - 4096} chars] ...\n\n" + output.takeLast(2048)
+
+    /**
+     * Returns at most [maxPerRead] characters per read, as the output of a running process can.
+     */
+    private class ShortReadReader(text: String, private val maxPerRead: Int) : FilterReader(StringReader(text)) {
+        override fun read(buffer: CharArray, offset: Int, length: Int) =
+            super.read(buffer, offset, minOf(length, maxPerRead))
     }
 
     private companion object {
