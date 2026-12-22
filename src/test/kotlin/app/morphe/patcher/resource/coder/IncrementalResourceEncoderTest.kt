@@ -452,6 +452,42 @@ internal class IncrementalResourceEncoderTest {
         }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
+    fun `the variants of a drawable keep their own aapt macros`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir)
+        val colors = mapOf("" to "#ffffffff", "-night" to "#ff000000")
+        colors.forEach { (qualifiers, color) ->
+            coder.getFile("res/drawable$qualifiers/shape.xml", null, false).apply {
+                parentFile.mkdirs()
+                writeText(
+                    """<vector xmlns:android="http://schemas.android.com/apk/res/android"
+                           xmlns:aapt="http://schemas.android.com/aapt">
+                           <path><aapt:attr name="android:fillColor"><gradient android:startColor="$color"/></aapt:attr></path>
+                       </vector>"""
+                )
+            }
+        }
+
+        val output = encode(coder, mode, tempDir)
+
+        ApkModule.loadApkFile(output).use { module ->
+            val pkg = module.tableBlock.pickOne()
+            val ids = colors.map { (qualifiers, color) ->
+                val path = $$"res/drawable$${qualifiers}/$shape__0.xml"
+                val entry = assertNotNull(pkg.getEntry(qualifiers, "drawable", $$"$shape__0"), path)
+                assertEquals(path, entry.resValue.dataAsString)
+
+                val gradient = ResXmlDocument().apply {
+                    readBytes(ByteArrayInputStream(module.getResFile(path).inputSource.openStream().readBytes()))
+                }.documentElement
+                assertEquals(color, gradient.attributes.asSequence().single().decodeValue())
+                entry.resourceId
+            }
+            assertEquals(1, ids.distinct().size, "the variants are of one resource")
+        }
+    }
+
     /**
      * Decodes on request in [directory], makes the changes patches make that need new ids, and
      * encodes.

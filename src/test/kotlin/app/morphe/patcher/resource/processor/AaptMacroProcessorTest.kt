@@ -170,6 +170,26 @@ internal object AaptMacroProcessorTest {
         assertContains(drawable.readText(Charsets.UTF_8), $$"@drawable/$test_icon__0")
     }
 
+    @Test
+    fun `process keeps the macros of files that differ only in their qualifiers apart`() {
+        val resDir = tempDir.resolve("res_${System.nanoTime()}")
+        val colors = mapOf("drawable" to "#FFFFFF", "drawable-night" to "#000000", "mipmap-anydpi-v26" to "#00FF00")
+        val sources = colors.map { (directory, color) -> writeGradientVector(resDir.resolve("$directory/icon.xml"), color) }
+
+        val modified = sources.toMutableSet()
+        AaptMacroProcessor({ path -> resDir.resolve(path.removePrefix("res/")) }, modified).process()
+
+        // aapt2 gives an extracted file the configuration of the file it was in.
+        val extracted = mapOf(
+            $$"drawable/$icon__0.xml" to "#FFFFFF",
+            $$"drawable-night/$icon__0.xml" to "#000000",
+            $$"drawable-anydpi-v26/$icon__0.xml" to "#00FF00"
+        )
+        extracted.forEach { (path, color) -> assertContains(resDir.resolve(path).readText(), color) }
+        sources.forEach { assertContains(it.readText(), $$"@drawable/$icon__0") }
+        assertEquals(sources + extracted.keys.map { resDir.resolve(it) }, modified.toList())
+    }
+
     // ==================== UTF-8 encoding tests ====================
 
     @Test
@@ -288,6 +308,22 @@ internal object AaptMacroProcessorTest {
     }
 
     // ==================== Helpers ====================
+
+    private fun writeGradientVector(file: File, color: String) = file.apply {
+        parentFile.mkdirs()
+        writeText(
+            """
+            <vector xmlns:aapt="http://schemas.android.com/aapt"
+                    xmlns:android="http://schemas.android.com/apk/res/android">
+                <path>
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:startColor="$color"/>
+                    </aapt:attr>
+                </path>
+            </vector>
+            """.trimIndent()
+        )
+    }
 
     private fun setupAndProcess(
         xmlContent: String,

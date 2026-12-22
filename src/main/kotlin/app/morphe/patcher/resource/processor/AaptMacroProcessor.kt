@@ -81,6 +81,9 @@ internal class AaptMacroProcessor(
 
     private fun processDocument(file: File): Set<File> {
         val newlyCreatedFiles = mutableSetOf<File>()
+        // Such as "-night". As with aapt2, an extracted file has the configuration of the file it was in,
+        // so that the variants of a drawable do not overwrite the macros of each other.
+        val qualifiers = file.parentFile.name.dropWhile { it != '-' }
         var aaptCounter = 0
 
         val document = file.inputStream().buffered().use { TextXmlDocument.read(it) }
@@ -101,7 +104,8 @@ internal class AaptMacroProcessor(
                 val sourceElement = element.children.firstOrNull()
                     ?: throw PatchException("aapt:attr element has no child element in ${file.name}")
 
-                val newElementFile = get("res/$resourceType/$shadowedName.xml")
+                val newElementFile = get("res/$resourceType$qualifiers/$shadowedName.xml")
+                newElementFile.parentFile.mkdirs()
                 writeElementToFile(sourceElement, newElementFile)
                 newlyCreatedFiles.add(newElementFile)
 
