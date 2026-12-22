@@ -7,8 +7,10 @@ package app.morphe.patcher.resource.processor
 
 import app.morphe.patcher.resource.*
 import app.morphe.patcher.util.FileUtils.safelyMoveTo
+import com.reandroid.arsc.coder.ReferenceString
 import com.reandroid.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlSerializer
 import java.io.File
 import java.util.logging.Logger
 
@@ -23,7 +25,23 @@ internal class PackageRenamingProcessor(
     private val newPackageName: String
 ) {
     private val logger = Logger.getLogger(PackageRenamingProcessor::class.java.name)
-    private val regex = Regex("^[@?]$originalPackageName:.*")
+
+    /**
+     * [value] with the new package name if it is a reference to the renamed package, or null if it is not.
+     */
+    private fun renameReference(value: String): String? {
+        val reference = ReferenceString.parseReference(value) ?: return null
+        if (reference.packageName != originalPackageName) return null
+        return ReferenceString(reference.prefix, newPackageName, reference.type, reference.name).toString()
+    }
+
+    /**
+     * Writes text with its carriage returns as references, as a parser reads a literal one as a line feed.
+     */
+    private fun XmlSerializer.writeText(text: String) = text.split('\r').forEachIndexed { index, part ->
+        if (index > 0) entityRef("#13")
+        text(part)
+    }
 
     /**
      * Every resource XML of every package but the renamed one. The renamed package refers to its
@@ -32,7 +50,7 @@ internal class PackageRenamingProcessor(
     fun resourceXmlFiles(): List<File> = buildList {
         otherPackageDirectories().forEach { rootDir ->
             rootDir.resolve("res").listFiles { it.isDirectory }?.forEach { dir ->
-                dir.listFiles { it.extension == "xml" && it.name != "strings.xml" }?.forEach { add(it) }
+                dir.listFiles { it.extension == "xml" }?.forEach { add(it) }
             }
         }
     }
@@ -60,7 +78,7 @@ internal class PackageRenamingProcessor(
     /**
      * @param files The resource files whose references to the package are rewritten. Compiled
      * resources reference a package by id, so only files that are encoded again need this.
-     * Files of the renamed package and strings files are ignored.
+     * Files of the renamed package are ignored.
      * @return The files this changed.
      */
     fun process(files: Collection<File> = resourceXmlFiles()): Set<File> {
@@ -69,7 +87,7 @@ internal class PackageRenamingProcessor(
         logger.info("Post-processing package name change")
         val otherPackageDirectories = otherPackageDirectories()
         return files.filterTo(mutableSetOf()) { file ->
-            file.isFile && file.extension == "xml" && file.name != "strings.xml" &&
+            file.isFile && file.extension == "xml" &&
                     otherPackageDirectories.any { file.startsWith(it) } &&
                     processFile(file)
         }
@@ -78,6 +96,9 @@ internal class PackageRenamingProcessor(
     private fun otherPackageDirectories() = packageDirectories.filter { it.key != originalPackageName }.values
 
     private fun processFile(file: File): Boolean {
+        // Most files do not name the package, and parsing large strings files is slow.
+        if (originalPackageName !in file.readText()) return false
+
         val tempFile = File(file.parentFile, file.name + ".tmp")
         var changed = false
 
@@ -93,24 +114,18 @@ internal class PackageRenamingProcessor(
                             serializer.copyNamespaces(parser)
                             serializer.startTag(parser.namespace, parser.name)
                             serializer.copyAttributes(parser, attributeMapper = { ns, name, value ->
-                                var newValue = value
-                                if (regex.matches(value)) {
-                                    newValue = value.replace(originalPackageName, newPackageName)
-                                    changed = true
-                                }
-                                Triple(ns, name, newValue)
+                                val renamed = renameReference(value)
+                                if (renamed != null) changed = true
+                                Triple(ns, name, renamed ?: value)
                             })
                         }
                         XmlPullParser.END_TAG -> {
                             serializer.endTag(parser.namespace, parser.name)
                         }
                         XmlPullParser.TEXT -> {
-                            var text = parser.text
-                            if (regex.matches(text)) {
-                                text = text.replace(originalPackageName, newPackageName)
-                                changed = true
-                            }
-                            serializer.text(text)
+                            val renamed = renameReference(parser.text)
+                            if (renamed != null) changed = true
+                            serializer.writeText(renamed ?: parser.text)
                         }
                         XmlPullParser.CDSECT -> serializer.cdsect(parser.text)
                         XmlPullParser.COMMENT -> serializer.comment(parser.text)
