@@ -5,12 +5,12 @@
 
 package app.morphe.patcher.resource.processor
 
-import app.morphe.patcher.resource.*
-import app.morphe.patcher.util.FileUtils.safelyMoveTo
+import app.morphe.patcher.resource.PublicIds
+import app.morphe.patcher.resource.PublicXmlIds
+import app.morphe.patcher.resource.PublicXmlManager
+import app.morphe.patcher.resource.writeJson
 import com.reandroid.arsc.coder.ReferenceString
 import com.reandroid.json.JSONObject
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlSerializer
 import java.io.File
 import java.util.logging.Logger
 
@@ -25,23 +25,6 @@ internal class PackageRenamingProcessor(
     private val newPackageName: String
 ) {
     private val logger = Logger.getLogger(PackageRenamingProcessor::class.java.name)
-
-    /**
-     * [value] with the new package name if it is a reference to the renamed package, or null if it is not.
-     */
-    private fun renameReference(value: String): String? {
-        val reference = ReferenceString.parseReference(value) ?: return null
-        if (reference.packageName != originalPackageName) return null
-        return ReferenceString(reference.prefix, newPackageName, reference.type, reference.name).toString()
-    }
-
-    /**
-     * Writes text with its carriage returns as references, as a parser reads a literal one as a line feed.
-     */
-    private fun XmlSerializer.writeText(text: String) = text.split('\r').forEachIndexed { index, part ->
-        if (index > 0) entityRef("#13")
-        text(part)
-    }
 
     /**
      * Every resource XML of every package but the renamed one. The renamed package refers to its
@@ -96,53 +79,56 @@ internal class PackageRenamingProcessor(
     private fun otherPackageDirectories() = packageDirectories.filter { it.key != originalPackageName }.values
 
     private fun processFile(file: File): Boolean {
-        // Most files do not name the package, and parsing large strings files is slow.
-        if (originalPackageName !in file.readText()) return false
+        val xml = file.readText(Charsets.UTF_8)
+        val renamed = renameReferences(xml)
+        if (renamed === xml) return false
+        file.writeText(renamed, Charsets.UTF_8)
+        return true
+    }
 
-        val tempFile = File(file.parentFile, file.name + ".tmp")
-        var changed = false
-
-        file.parseXml { parser ->
-            tempFile.writeXml { serializer ->
-                serializer.startDocument("UTF-8", true)
-
-                var eventType = parser.eventType
-
-                while (eventType != XmlPullParser.END_DOCUMENT) {
-                    when (eventType) {
-                        XmlPullParser.START_TAG -> {
-                            serializer.copyNamespaces(parser)
-                            serializer.startTag(parser.namespace, parser.name)
-                            serializer.copyAttributes(parser, attributeMapper = { ns, name, value ->
-                                val renamed = renameReference(value)
-                                if (renamed != null) changed = true
-                                Triple(ns, name, renamed ?: value)
-                            })
-                        }
-                        XmlPullParser.END_TAG -> {
-                            serializer.endTag(parser.namespace, parser.name)
-                        }
-                        XmlPullParser.TEXT -> {
-                            val renamed = renameReference(parser.text)
-                            if (renamed != null) changed = true
-                            serializer.writeText(renamed ?: parser.text)
-                        }
-                        XmlPullParser.CDSECT -> serializer.cdsect(parser.text)
-                        XmlPullParser.COMMENT -> serializer.comment(parser.text)
-                        XmlPullParser.IGNORABLE_WHITESPACE -> serializer.ignorableWhitespace(parser.text)
-                    }
-                    eventType = parser.next()
-                }
-
-                serializer.endDocument()
+    /**
+     * Renames the package in the text of the document instead of parsing and writing it again, which is
+     * slow on Android and fails there if a string has a control character.
+     *
+     * @return The document with every reference to the package renamed and everything else kept as it is,
+     * or the same instance if it has no such reference.
+     */
+    private fun renameReferences(xml: String): String {
+        val oldPrefix = "$originalPackageName:"
+        val result = StringBuilder()
+        // End of the document text copied to the result so far.
+        var copied = 0
+        var index = xml.indexOf(oldPrefix)
+        while (index >= 0) {
+            val end = index + oldPrefix.length
+            if (isPackageOfReference(xml, index)) {
+                result.append(xml, copied, index).append(newPackageName).append(':')
+                copied = end
             }
+            index = xml.indexOf(oldPrefix, end)
         }
+        return if (copied == 0) xml else result.append(xml, copied, xml.length).toString()
+    }
 
-        if (changed) {
-            tempFile.safelyMoveTo(file)
-        } else {
-            tempFile.delete()
+    /**
+     * Whether the package name at [index] is the package of a reference. Strings are free text that can
+     * hold anything, so the whole attribute value or text between two tags has to be a reference.
+     */
+    private fun isPackageOfReference(xml: String, index: Int): Boolean {
+        var start = index
+        while (start > 0 && xml[start - 1] in "@?+") start--
+        if (start == index || start == 0) return false
+
+        // Text can hold quotes and '>' as well, so check where the tag before the value ends.
+        val tagEnd = tagEnd(xml, xml.lastIndexOf('<', start - 1))
+        val delimiter = xml[start - 1]
+        val end = when {
+            delimiter == '>' && tagEnd == start -> xml.indexOf('<', index)
+            (delimiter == '"' || delimiter == '\'') && tagEnd > start -> xml.indexOf(delimiter, index)
+            else -> return false
         }
-        return changed
+        if (end < 0) return false
+
+        return ReferenceString.parseReference(xml.substring(start, end))?.packageName == originalPackageName
     }
 }

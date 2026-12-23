@@ -246,15 +246,24 @@ internal object PackageRenamingProcessorTest {
     @Test
     fun `process renames only the package of the strings that are references`() {
         fun strings(packageName: String) = """
+            <?xml version='1.0' encoding='utf-8'?>
             <resources>
+              <!-- Kept as it is -->
               <string name="reference">@$packageName:string/hello</string>
               <string name="new_id">@+$packageName:id/hello</string>
               <string name="dynamic">@@$packageName:string/hello</string>
               <string name="name_with_package">@$packageName:string/com.original.app.title</string>
               <string name="text">@com.original.app: hello &amp; <b>wait</b></string>
               <string name="no_type">@com.original.app:hello</string>
-              <string name="line_break">Hello&#13;
+              <string name="quoted">"@com.original.app:string/hello"</string>
+              <string name="attribute_in_text">a="@com.original.app:string/hello"</string>
+              <string name="after_bracket">a >@com.original.app:string/hello</string>
+              <string name="longer_package">@com.original.app.memo:string/hello</string>
+              <string name="control_characters">Hello&#13;&#3;
                 world</string>
+              <string name='single_quotes' value='@$packageName:string/hello'/>
+              <string name="bracket_in_attribute" value="a > b">@$packageName:string/hello</string>
+              <string name="empty" />
               <string name="escaped">\@com.original.app:string/hello</string>
               <string name="other_package">@com-original-app:string/hello</string>
             </resources>
@@ -262,7 +271,7 @@ internal object PackageRenamingProcessorTest {
 
         val result = processFile(strings("com.original.app"), "strings.xml")
 
-        assertContains(result.text, strings("com.new.app"))
+        assertEquals(strings("com.new.app"), result.text)
         assertEquals("strings.xml", result.modifiedFiles.single().name)
         assertTrue(processFile(strings("com.third.app"), "strings.xml").modifiedFiles.isEmpty())
     }
