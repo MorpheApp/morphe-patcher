@@ -25,6 +25,7 @@ import java.util.logging.LogRecord
 import java.util.logging.Logger
 import java.util.zip.CRC32
 import java.util.zip.ZipFile
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -73,8 +74,8 @@ internal class IncrementalResourceEncoderTest {
     }
 
     /** Decodes a fresh input APK with a coder on the requested path. */
-    private fun decode(mode: Mode, tempDir: File): Pair<File, ArsclibResourceCoder> {
-        val apk = ResourceTestApk.build(tempDir)
+    private fun decode(mode: Mode, tempDir: File, secondPackage: Boolean = false): Pair<File, ArsclibResourceCoder> {
+        val apk = ResourceTestApk.build(tempDir, secondPackage = secondPackage)
         val coder = ArsclibResourceCoder(
             tempDir.resolve("working").apply { mkdirs() },
             apk,
@@ -245,6 +246,31 @@ internal class IncrementalResourceEncoderTest {
             assertEquals("Hallo", pkg.string("-de", "hello"))
         }
         assertEquals(crcOf(apk, "res/drawable/icon.png"), crcOf(output, "res/drawable/icon.png"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
+    fun `a string of another package still refers to a string of the renamed package`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir, secondPackage = true)
+        val memoPackage = "com.test.app.memo"
+
+        coder.getFile("AndroidManifest.xml", null, true).edit { it.replace("\"com.test.app\"", "\"app.morphe.test\"") }
+        coder.getFile("res/values/strings.xml", memoPackage, true).edit {
+            assertContains(it, "@com.test.app:string/hello")
+            it.replace(">Memo<", ">Memo!<")
+        }
+
+        val output = encode(coder, mode, tempDir)
+
+        ApkModule.loadApkFile(output).use { module ->
+            val packages = module.tableBlock.listPackages().associateBy { it.name }
+            val memo = packages.getValue(memoPackage)
+            assertEquals("Memo!", memo.string("", "memo_text"))
+            val hello = packages.getValue("app.morphe.test").getEntry("", "string", "hello")!!
+            val reference = memo.getEntry("", "string", "memo_hello")!!.resValue
+            assertEquals(DataType.REFERENCE, reference.dataType)
+            assertEquals(hello.resourceId, reference.data)
+        }
     }
 
     @ParameterizedTest(name = "{0}")

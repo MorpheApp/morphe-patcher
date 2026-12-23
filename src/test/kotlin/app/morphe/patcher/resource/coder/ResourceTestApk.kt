@@ -24,8 +24,14 @@ internal object ResourceTestApk {
     /**
      * @param useEmbeddedDex Whether the manifest sets `android:useEmbeddedDex`.
      * @param extractNativeLibs What the manifest sets `android:extractNativeLibs` to, or null to leave it out.
+     * @param secondPackage Whether the table has a second package, with a string that refers to one of the app.
      */
-    fun build(dir: File, useEmbeddedDex: Boolean = false, extractNativeLibs: Boolean? = null): File {
+    fun build(
+        dir: File,
+        useEmbeddedDex: Boolean = false,
+        extractNativeLibs: Boolean? = null,
+        secondPackage: Boolean = false
+    ): File {
         val packageName = "com.test.app"
         val table = TableBlock()
         table.addFramework(AndroidFrameworks.getLatest().tableBlock)
@@ -81,6 +87,13 @@ internal object ResourceTestApk {
         // aapt shares one file between resources with the same content, under an obfuscated name.
         pkg.getOrCreate("", "color", "shared_a").setDataAsString("res/color/x.xml")
         pkg.getOrCreate("", "color", "shared_b").setDataAsString("res/color/x.xml")
+        if (secondPackage) {
+            val hello = pkg.getEntry("", "string", "hello")!!.resourceId
+            table.newPackage(0x7d, "$packageName.memo").apply {
+                getOrCreate("", "string", "memo_hello").setDataAsReference(hello)
+                getOrCreate("", "string", "memo_text").setDataAsString("Memo")
+            }
+        }
         table.refresh()
 
         fun binaryXml(xml: String) = ResXmlDocument().apply {
