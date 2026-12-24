@@ -1,3 +1,10 @@
+## [2.9.2-dev.3](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.2-dev.2...v2.9.2-dev.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* Keep the aapt macros of drawable variants apart ([#361](https://github.com/MorpheApp/morphe-patcher/issues/361)) ([39b3b4c](https://github.com/MorpheApp/morphe-patcher/commit/39b3b4c859b5f2bcfcd46b126d2acb17b0be9828))
+
 ## [2.9.2-dev.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.2-dev.1...v2.9.2-dev.2) (2026-12-24)
 
 
