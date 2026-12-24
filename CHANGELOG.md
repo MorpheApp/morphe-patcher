@@ -1,3 +1,10 @@
+## [2.9.2-dev.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.2-dev.1...v2.9.2-dev.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* Give new animator, navigation and nine-patch files a resource id ([6279be1](https://github.com/MorpheApp/morphe-patcher/commit/6279be1d6259e2b76aae215b7928cf23f92223ae))
+
 ## [2.9.2-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1...v2.9.2-dev.1) (2026-12-23)
 
 
