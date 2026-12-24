@@ -25,6 +25,7 @@ import java.util.logging.LogRecord
 import java.util.logging.Logger
 import java.util.zip.CRC32
 import java.util.zip.ZipFile
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -73,8 +74,8 @@ internal class IncrementalResourceEncoderTest {
     }
 
     /** Decodes a fresh input APK with a coder on the requested path. */
-    private fun decode(mode: Mode, tempDir: File): Pair<File, ArsclibResourceCoder> {
-        val apk = ResourceTestApk.build(tempDir)
+    private fun decode(mode: Mode, tempDir: File, secondPackage: Boolean = false): Pair<File, ArsclibResourceCoder> {
+        val apk = ResourceTestApk.build(tempDir, secondPackage = secondPackage)
         val coder = ArsclibResourceCoder(
             tempDir.resolve("working").apply { mkdirs() },
             apk,
@@ -249,6 +250,31 @@ internal class IncrementalResourceEncoderTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mode::class)
+    fun `a string of another package still refers to a string of the renamed package`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir, secondPackage = true)
+        val memoPackage = "com.test.app.memo"
+
+        coder.getFile("AndroidManifest.xml", null, true).edit { it.replace("\"com.test.app\"", "\"app.morphe.test\"") }
+        coder.getFile("res/values/strings.xml", memoPackage, true).edit {
+            assertContains(it, "@com.test.app:string/hello")
+            it.replace(">Memo<", ">Memo!<")
+        }
+
+        val output = encode(coder, mode, tempDir)
+
+        ApkModule.loadApkFile(output).use { module ->
+            val packages = module.tableBlock.listPackages().associateBy { it.name }
+            val memo = packages.getValue(memoPackage)
+            assertEquals("Memo!", memo.string("", "memo_text"))
+            val hello = packages.getValue("app.morphe.test").getEntry("", "string", "hello")!!
+            val reference = memo.getEntry("", "string", "memo_hello")!!.resValue
+            assertEquals(DataType.REFERENCE, reference.dataType)
+            assertEquals(hello.resourceId, reference.data)
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
     fun `deleting some files of a sparse configuration leaves no phantom entries`(mode: Mode, @TempDir tempDir: File) {
         val (_, coder) = decode(mode, tempDir)
 
@@ -393,6 +419,37 @@ internal class IncrementalResourceEncoderTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mode::class)
+    fun `a new file of every type is encoded`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir)
+        // The types Android has a directory for, besides values.
+        val types = listOf(
+            "anim", "animator", "color", "drawable", "font", "interpolator", "layout", "menu", "mipmap",
+            "navigation", "raw", "transition", "xml"
+        )
+        val files = types.associate { type -> "res/$type/added.xml" to (type to "added") } +
+                ("res/drawable/nine_patch.9.png" to ("drawable" to "nine_patch"))
+        files.keys.forEach { path ->
+            coder.getFile(path, null, false).apply {
+                parentFile.mkdirs()
+                writeText("<root/>")
+            }
+        }
+
+        val output = encode(coder, mode, tempDir)
+
+        ApkModule.loadApkFile(output).use { module ->
+            val pkg = module.tableBlock.pickOne()
+            files.forEach { (path, resource) ->
+                val (type, name) = resource
+                val entry = assertNotNull(pkg.getEntry("", type, name), "@$type/$name")
+                assertEquals(path, entry.resValue.dataAsString)
+                assertNotNull(crcOf(output, path), path)
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
     fun `values of a type new to the app get ids of a new type`(mode: Mode, @TempDir tempDir: File) {
         val (_, coder) = decode(mode, tempDir)
         // The app has types 0x01 to 0x08 and neither of these.
@@ -423,6 +480,45 @@ internal class IncrementalResourceEncoderTest {
                 assertEquals(dataType, entry.resValue.dataType)
             }
             assertEquals("Hello", pkg.string("", "hello"), "the types the app has are kept")
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
+    fun `files of the same name keep their own aapt macros`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir)
+        val colors = mapOf("drawable" to "#ffffffff", "drawable-night" to "#ff000000", "mipmap" to "#ff00ff00")
+        colors.forEach { (directory, color) ->
+            coder.getFile("res/$directory/shape.xml", null, false).apply {
+                parentFile.mkdirs()
+                writeText(
+                    """<vector xmlns:android="http://schemas.android.com/apk/res/android"
+                           xmlns:aapt="http://schemas.android.com/aapt">
+                           <path><aapt:attr name="android:fillColor"><gradient android:startColor="$color"/></aapt:attr></path>
+                       </vector>"""
+                )
+            }
+        }
+
+        val output = encode(coder, mode, tempDir)
+
+        fun rootOf(path: String) =
+            ResXmlDocument().apply { readBytes(ByteArrayInputStream(bytesOf(output, path))) }.documentElement
+        ApkModule.loadApkFile(output).use { module ->
+            val pkg = module.tableBlock.pickOne()
+            val ids = colors.mapValues { (directory, color) ->
+                val type = directory.substringBefore('-')
+                val path = $$"res/$$directory/$shape__0.xml"
+                val entry = assertNotNull(pkg.getEntry(directory.removePrefix(type), type, $$"$shape__0"), path)
+                assertEquals(path, entry.resValue.dataAsString)
+                assertEquals(color, rootOf(path).attributes.asSequence().single().decodeValue())
+
+                val pathElement = rootOf("res/$directory/shape.xml").elements.asSequence().single()
+                val fillColor = pathElement.attributes.asSequence().single()
+                assertEquals(entry.resourceId, fillColor.data, "res/$directory/shape.xml refers to its own macro")
+                entry.resourceId
+            }
+            assertEquals(ids["drawable"], ids["drawable-night"], "the variants are of one resource")
         }
     }
 

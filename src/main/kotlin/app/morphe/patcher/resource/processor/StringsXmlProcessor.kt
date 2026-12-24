@@ -29,6 +29,24 @@ internal fun stringElementOf(fileName: String): String? = when (fileName) {
 
 private const val STRING_ELEMENT = "string"
 
+/**
+ * The end of the tag that starts at [open], or -1 if it does not end. Attribute values can
+ * hold any character but the surrounding quote.
+ */
+internal fun tagEnd(xml: String, open: Int): Int {
+    var index = open + 1
+    while (index < xml.length) {
+        val ch = xml[index]
+        if (ch == '>') return index + 1
+        if (ch == '"' || ch == '\'') {
+            index = xml.indexOf(ch, index + 1)
+            if (index < 0) return -1
+        }
+        index++
+    }
+    return -1
+}
+
 internal abstract class StringsXmlProcessor(
     internal val get: (String, String) -> File,
     internal val packageDirectories: Map<String, File>,
@@ -283,24 +301,6 @@ internal abstract class StringsXmlProcessor(
             }
             val index = xml.indexOf(end, open + start.length)
             return if (index < 0) -1 else index + end.length
-        }
-
-        /**
-         * The end of the tag that starts at [open], or -1 if it does not end. Attribute values can
-         * hold any character but the surrounding quote.
-         */
-        fun tagEnd(xml: String, open: Int): Int {
-            var index = open + 1
-            while (index < xml.length) {
-                val ch = xml[index]
-                if (ch == '>') return index + 1
-                if (ch == '"' || ch == '\'') {
-                    index = xml.indexOf(ch, index + 1)
-                    if (index < 0) return -1
-                }
-                index++
-            }
-            return -1
         }
 
         /** Whether the tag that starts at [open] is a start tag or empty element of [element]. */

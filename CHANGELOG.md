@@ -1,3 +1,24 @@
+## [2.9.2-dev.3](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.2-dev.2...v2.9.2-dev.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* Keep the aapt macros of drawable variants apart ([#361](https://github.com/MorpheApp/morphe-patcher/issues/361)) ([39b3b4c](https://github.com/MorpheApp/morphe-patcher/commit/39b3b4c859b5f2bcfcd46b126d2acb17b0be9828))
+
+## [2.9.2-dev.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.2-dev.1...v2.9.2-dev.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* Give new animator, navigation and nine-patch files a resource id ([6279be1](https://github.com/MorpheApp/morphe-patcher/commit/6279be1d6259e2b76aae215b7928cf23f92223ae))
+
+## [2.9.2-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1...v2.9.2-dev.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* Rename package references in strings files ([#359](https://github.com/MorpheApp/morphe-patcher/issues/359)) ([626fca0](https://github.com/MorpheApp/morphe-patcher/commit/626fca0b80249e5f6b146089e648006a5c8a8223))
+
 ## [2.9.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.0...v2.9.1) (2026-12-20)
 
 

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -242,6 +243,39 @@ internal object PackageRenamingProcessorTest {
         assertContains(result.text, "@com.new.app:id/value")
     }
 
+    @Test
+    fun `process renames only the package of the strings that are references`() {
+        fun strings(packageName: String) = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <resources>
+              <!-- Kept as it is -->
+              <string name="reference">@$packageName:string/hello</string>
+              <string name="new_id">@+$packageName:id/hello</string>
+              <string name="dynamic">@@$packageName:string/hello</string>
+              <string name="name_with_package">@$packageName:string/com.original.app.title</string>
+              <string name="text">@com.original.app: hello &amp; <b>wait</b></string>
+              <string name="no_type">@com.original.app:hello</string>
+              <string name="quoted">"@com.original.app:string/hello"</string>
+              <string name="attribute_in_text">a="@com.original.app:string/hello"</string>
+              <string name="after_bracket">a >@com.original.app:string/hello</string>
+              <string name="longer_package">@com.original.app.memo:string/hello</string>
+              <string name="control_characters">Hello&#13;&#3;
+                world</string>
+              <string name='single_quotes' value='@$packageName:string/hello'/>
+              <string name="bracket_in_attribute" value="a > b">@$packageName:string/hello</string>
+              <string name="empty" />
+              <string name="escaped">\@com.original.app:string/hello</string>
+              <string name="other_package">@com-original-app:string/hello</string>
+            </resources>
+        """.trimIndent()
+
+        val result = processFile(strings("com.original.app"), "strings.xml")
+
+        assertEquals(strings("com.new.app"), result.text)
+        assertEquals("strings.xml", result.modifiedFiles.single().name)
+        assertTrue(processFile(strings("com.third.app"), "strings.xml").modifiedFiles.isEmpty())
+    }
+
     // ==================== Helpers ====================
 
     private fun processFileAndRead(xmlContent: String): String {
@@ -259,7 +293,7 @@ internal object PackageRenamingProcessorTest {
         val modifiedFiles: Set<File>
     )
 
-    private fun processFile(xmlContent: String): ProcessResult {
+    private fun processFile(xmlContent: String, fileName: String = "attrs.xml"): ProcessResult {
         val originalPackageName = "com.original.app"
         val newPackageName = "com.new.app"
 
@@ -270,8 +304,8 @@ internal object PackageRenamingProcessorTest {
         val resValuesDir = packageDir.resolve("res/values")
         resValuesDir.mkdirs()
 
-        // Create the XML file (not named strings.xml, because process() excludes those)
-        val xmlFile = resValuesDir.resolve("attrs.xml")
+        // Create the XML file
+        val xmlFile = resValuesDir.resolve(fileName)
         xmlFile.writeText(xmlContent, Charsets.UTF_8)
 
         // Create a minimal public.xml for the PublicXmlManager
