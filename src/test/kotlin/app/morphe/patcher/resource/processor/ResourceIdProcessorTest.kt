@@ -150,6 +150,50 @@ internal object ResourceIdProcessorTest {
     }
 
     @Test
+    fun `process creates public IDs of the type and name a file is encoded as`() {
+        val (publicXmlManager, resDir, _) = setupEnvironment(
+            publicXmlEntries = listOf(
+                Triple("anim", "existing", "0x7f010000"),
+                Triple("animator", "existing", "0x7f020000"),
+                Triple("drawable", "existing", "0x7f030000")
+            )
+        )
+        val paths = listOf(
+            "anim/slide.xml", "anim-v21/slide.xml",
+            "animator/existing.xml", "animator/fade.xml", "animator-v21/pulse.xml",
+            "drawable/existing.9.png", "drawable/button.9.png",
+            "navigation/graph.xml"
+        )
+        val files = paths.map { path ->
+            resDir.resolve("res/$path").apply {
+                parentFile.mkdirs()
+                writeText("<root/>")
+            }
+        }
+
+        publicXmlManager.use { manager ->
+            ResourceIdProcessor(
+                get = { path -> resDir.resolve(path) },
+                publicIdManager = manager,
+                modifiedResResources = files.toSet()
+            ).process()
+
+            // An animator is not an anim resource, and a nine-patch is named without .9 as well.
+            val expected = mapOf(
+                ("anim" to "existing") to 0x7f010000,
+                ("anim" to "slide") to 0x7f010001,
+                ("animator" to "existing") to 0x7f020000,
+                ("animator" to "fade") to 0x7f020001,
+                ("animator" to "pulse") to 0x7f020002,
+                ("drawable" to "existing") to 0x7f030000,
+                ("drawable" to "button") to 0x7f030001,
+                ("navigation" to "graph") to 0x7f040000
+            )
+            assertEquals(expected, manager.getDefinedIds())
+        }
+    }
+
+    @Test
     fun `process does not duplicate existing public IDs`() {
         val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
             publicXmlEntries = listOf(

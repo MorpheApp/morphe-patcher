@@ -419,6 +419,37 @@ internal class IncrementalResourceEncoderTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mode::class)
+    fun `a new file of every type is encoded`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir)
+        // The types Android has a directory for, besides values.
+        val types = listOf(
+            "anim", "animator", "color", "drawable", "font", "interpolator", "layout", "menu", "mipmap",
+            "navigation", "raw", "transition", "xml"
+        )
+        val files = types.associate { type -> "res/$type/added.xml" to (type to "added") } +
+                ("res/drawable/nine_patch.9.png" to ("drawable" to "nine_patch"))
+        files.keys.forEach { path ->
+            coder.getFile(path, null, false).apply {
+                parentFile.mkdirs()
+                writeText("<root/>")
+            }
+        }
+
+        val output = encode(coder, mode, tempDir)
+
+        ApkModule.loadApkFile(output).use { module ->
+            val pkg = module.tableBlock.pickOne()
+            files.forEach { (path, resource) ->
+                val (type, name) = resource
+                val entry = assertNotNull(pkg.getEntry("", type, name), "@$type/$name")
+                assertEquals(path, entry.resValue.dataAsString)
+                assertNotNull(crcOf(output, path), path)
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
     fun `values of a type new to the app get ids of a new type`(mode: Mode, @TempDir tempDir: File) {
         val (_, coder) = decode(mode, tempDir)
         // The app has types 0x01 to 0x08 and neither of these.
