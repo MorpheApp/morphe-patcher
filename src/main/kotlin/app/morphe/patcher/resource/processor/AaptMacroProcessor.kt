@@ -25,12 +25,6 @@ internal class AaptMacroProcessor(
 ) {
     private val logger = Logger.getLogger(AaptMacroProcessor::class.java.name)
 
-    private val aaptNameToResourceType = mapOf(
-        "android:animation" to "drawable",
-        "android:drawable" to "drawable",
-        "android:fillColor" to "drawable"
-    )
-
     /**
      * @param onProgress Called with how many of the files that can hold macros are processed.
      */
@@ -39,15 +33,14 @@ internal class AaptMacroProcessor(
 
         // Additionally, handle the process of creating new IDs here so we don't have to read the same files again.
         // (This will require refactoring of the code that handles public.xml id generation.)
-        val newlyCreatedFiles = mutableSetOf<File>()
+
         // aapt2 inlines aapt:attr only in files compiled as file resources, never in values files,
         // which are most of what patches modify, so those are not opened.
         val files = modifiedResResources.filter { it.extension == "xml" && !it.isValuesFile() && it.exists() }
-        // Few files have macros, so the files are checked on all cores first. Those that have them are
-        // processed in order, as the files their macros are extracted to can have the same name.
+        // Few files have macros, so the files are checked on all cores first.
         val hasMacros = files.mapInParallel(::declaresAaptNamespace)
         files.forEachIndexed { index, file ->
-            if (hasMacros[index]) newlyCreatedFiles += processDocument(file)
+            if (hasMacros[index]) processDocument(file)
             onProgress(index + 1, files.size)
         }
     }
@@ -79,43 +72,40 @@ internal class AaptMacroProcessor(
         return hasAaptNamespace
     }
 
-    private fun processDocument(file: File): Set<File> {
-        val newlyCreatedFiles = mutableSetOf<File>()
-        // Such as "-night". As with aapt2, an extracted file has the configuration of the file it was in,
-        // so that the variants of a drawable do not overwrite the macros of each other.
-        val qualifiers = file.parentFile.name.dropWhile { it != '-' }
-        var aaptCounter = 0
+    /**
+     * Extracts each macro of [file] to a file of its own, which the element the macro was in then refers to.
+     */
+    private fun processDocument(file: File) {
+        // As with aapt2, an extracted file has the type and the configuration of the file it was in. Files of
+        // the same name, such as the variants of a drawable, would otherwise overwrite the macros of each other.
+        val directory = file.parentFile.name
+        val resourceType = directory.substringBefore('-')
 
         val document = file.inputStream().buffered().use { TextXmlDocument.read(it) }
         document.use {
             document.root.removeAttribute("xmlns:aapt")
 
             // Nested macros are extracted first, so that the element they are in no longer has them.
-            document.root.postOrder().filter { it.tag == "aapt:attr" }.forEach { element ->
-                val shadowedName = "$${file.nameWithoutExtension}__$aaptCounter"
-                aaptCounter++
-
-                val parentElement = element.parent!!
-                val parentAttribute = element.attribute("name").orEmpty()
-                val resourceType = aaptNameToResourceType[parentAttribute]
-                    ?: throw PatchException("Unhandled XML attribute: $parentAttribute")
-                parentElement.setAttribute(parentAttribute, "@$resourceType/$shadowedName")
+            document.root.postOrder().filter { it.tag == "aapt:attr" }.forEachIndexed { index, element ->
+                val shadowedName = "$${file.nameWithoutExtension}__$index"
+                val attributeName = element.attribute("name")
+                    ?: throw PatchException("aapt:attr element has no name in $directory/${file.name}")
+                element.parent!!.setAttribute(attributeName, "@$resourceType/$shadowedName")
 
                 val sourceElement = element.children.firstOrNull()
-                    ?: throw PatchException("aapt:attr element has no child element in ${file.name}")
+                    ?: throw PatchException("aapt:attr element has no child element in $directory/${file.name}")
 
-                val newElementFile = get("res/$resourceType$qualifiers/$shadowedName.xml")
-                newElementFile.parentFile.mkdirs()
-                writeElementToFile(sourceElement, newElementFile)
-                newlyCreatedFiles.add(newElementFile)
+                // Only new resources of the app's own package are given an id, so the macros of a file of
+                // another package are extracted there as well, where the directory may not exist.
+                val extractedFile = get("res/$directory/$shadowedName.xml")
+                extractedFile.parentFile.mkdirs()
+                writeElementToFile(sourceElement, extractedFile)
 
                 // Removes the macro, and the element it holds, from the source document.
                 element.remove()
             }
             file.utf8Writer().use { document.root.writeDocument(it) }
         }
-
-        return newlyCreatedFiles
     }
 
     /**
