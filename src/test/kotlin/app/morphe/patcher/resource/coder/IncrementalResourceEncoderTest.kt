@@ -483,6 +483,45 @@ internal class IncrementalResourceEncoderTest {
         }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
+    fun `files of the same name keep their own aapt macros`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir)
+        val colors = mapOf("drawable" to "#ffffffff", "drawable-night" to "#ff000000", "mipmap" to "#ff00ff00")
+        colors.forEach { (directory, color) ->
+            coder.getFile("res/$directory/shape.xml", null, false).apply {
+                parentFile.mkdirs()
+                writeText(
+                    """<vector xmlns:android="http://schemas.android.com/apk/res/android"
+                           xmlns:aapt="http://schemas.android.com/aapt">
+                           <path><aapt:attr name="android:fillColor"><gradient android:startColor="$color"/></aapt:attr></path>
+                       </vector>"""
+                )
+            }
+        }
+
+        val output = encode(coder, mode, tempDir)
+
+        fun rootOf(path: String) =
+            ResXmlDocument().apply { readBytes(ByteArrayInputStream(bytesOf(output, path))) }.documentElement
+        ApkModule.loadApkFile(output).use { module ->
+            val pkg = module.tableBlock.pickOne()
+            val ids = colors.mapValues { (directory, color) ->
+                val type = directory.substringBefore('-')
+                val path = $$"res/$$directory/$shape__0.xml"
+                val entry = assertNotNull(pkg.getEntry(directory.removePrefix(type), type, $$"$shape__0"), path)
+                assertEquals(path, entry.resValue.dataAsString)
+                assertEquals(color, rootOf(path).attributes.asSequence().single().decodeValue())
+
+                val pathElement = rootOf("res/$directory/shape.xml").elements.asSequence().single()
+                val fillColor = pathElement.attributes.asSequence().single()
+                assertEquals(entry.resourceId, fillColor.data, "res/$directory/shape.xml refers to its own macro")
+                entry.resourceId
+            }
+            assertEquals(ids["drawable"], ids["drawable-night"], "the variants are of one resource")
+        }
+    }
+
     /**
      * Decodes on request in [directory], makes the changes patches make that need new ids, and
      * encodes.
