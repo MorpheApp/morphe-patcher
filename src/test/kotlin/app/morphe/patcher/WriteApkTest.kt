@@ -460,6 +460,35 @@ internal class WriteApkTest {
         assertSigns(written)
     }
 
+    @Test
+    fun `stripping native libraries with a raw resource patch writes what applyTo writes`() {
+        val input = inputApk {
+            add("assets/data.txt", "data ".repeat(50))
+            addStored("lib/arm64-v8a/libfoo.so", ByteArray(5000) { it.toByte() })
+            addStored("lib/x86/libfoo.so", ByteArray(3000) { it.toByte() })
+            addStored("lib/x86_64/libfoo.so", ByteArray(3000) { it.toByte() })
+        }
+        val patches = {
+            setOf(
+                rawResourcePatch("Change raw files") {
+                    execute {
+                        get("assets/data.txt").writeText("changed ".repeat(50))
+                        get("lib/arm64-v8a/libfoo.so").writeBytes(ByteArray(4000) { 1 })
+                        // Changed, but the architecture is not kept.
+                        get("lib/x86/libfoo.so").writeBytes(ByteArray(4000) { 2 })
+                    }
+                }
+            )
+        }
+
+        val (applied, written) = patchBothWays(input, Config(setOf(CpuArchitecture.ARM64_V8A)), patches)
+
+        val entries = assertSameApk(applied, written)
+        assertEquals(setOf("lib/arm64-v8a/libfoo.so"), entries.keys.filter { it.startsWith("lib/") }.toSet())
+        assertContentEquals(ByteArray(4000) { 1 }, read(written, "lib/arm64-v8a/libfoo.so"))
+        assertSigns(written)
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["on request", "up front", "full rebuild", "raw"])
     fun `a native library a patch adds is stored when the app maps its libraries from the APK`(decoding: String) {

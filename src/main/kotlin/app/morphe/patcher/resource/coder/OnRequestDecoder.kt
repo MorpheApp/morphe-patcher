@@ -90,6 +90,14 @@ internal class DecodablePackage(val name: String, val id: Int, val directory: Fi
             paths.asSequence().filter(matcher.matcherIn(directory))
         }
 
+    /** The paths in [directory] and in the directories below it. */
+    fun pathsBelow(directory: String): Sequence<String> {
+        val parent = directory.trimEnd('/')
+        return pathsByDirectory.asSequence()
+            .filter { (name, _) -> name == parent || name.startsWith("$parent/") }
+            .flatMap { (_, paths) -> paths }
+    }
+
     operator fun contains(path: String) =
         path in resourceFiles || path in valuesFiles || path == PUBLIC_XML || (hasOverlayables && path == OVERLAYABLE_XML)
 

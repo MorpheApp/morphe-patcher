@@ -827,7 +827,7 @@ internal class ArsclibResourceCoder(
                 "${keepArchitectures.joinToString(", ") { it.arch }})")
 
         // Libraries are not staged on disk, so mark them for deletion from the rebuilt APK
-        // instead of deleting extracted copies. This is what NONE mode already does.
+        // instead of deleting extracted copies.
         for (name in apkEntryNames) {
             val parts = name.split("/")
             if (name.startsWith("$NATIVE_LIBRARY_DIRECTORY/") && parts.size > 1 &&
@@ -1610,6 +1610,8 @@ internal class ArsclibResourceCoder(
 
         // Add all touched files to the other files list in raw only mode since we won't be creating a resources.apk.
         if (resourceMode == ResourceMode.RAW_ONLY) {
+            stripNativeLibraries()
+
             // Detect which files were added or modified since decoding.
             detectFileChanges()
 
@@ -1812,30 +1814,12 @@ internal class ArsclibResourceCoder(
      * independent snapshot instead of a live reference to [deletedFiles] `.close()` clears the
      * backing field, and `applyTo` typically runs after the [Patcher] `.use` block exits.
      */
-    override fun getDeletedFiles(resourceMode: ResourceMode): Set<String> =
-        if (resourceMode == ResourceMode.NONE && keepArchitectures.isNotEmpty()) {
-            // When no resource patches are provided, stripNativeLibs() never got a chance to run
-            // so do the filtering here
-            buildSet {
-                logger.info(
-                    "Stripping libs (keeping architectures " +
-                            "${keepArchitectures.joinToString(", ") { it.arch }})"
-                )
-                var strippedLibCount = 0
-                for (name in apkEntryNames) {
-                    val parts = name.split("/")
-                    if (name.startsWith("$NATIVE_LIBRARY_DIRECTORY/") && parts.size > 1 &&
-                        CpuArchitecture.valueOfOrNull(parts[1]) !in keepArchitectures
-                    ) {
-                        add(name)
-                        strippedLibCount++
-                    }
-                }
-                logger.info("Stripped $strippedLibCount lib files")
-            } + deletedFiles + strippedLibraries + deletedArchiveEntries
-        } else {
-            deletedFiles + strippedLibraries + deletedArchiveEntries
-        }
+    override fun getDeletedFiles(resourceMode: ResourceMode): Set<String> {
+        // Without resource patches nothing was encoded or collected, which strips them otherwise.
+        if (resourceMode == ResourceMode.NONE) stripNativeLibraries()
+
+        return deletedFiles + strippedLibraries + deletedArchiveEntries
+    }
 
     /**
      * Get a file from the working directory.
@@ -2209,13 +2193,22 @@ internal class ArsclibResourceCoder(
             val file = resolveInside(packageDirectory, alias)
                 ?: throw PatchException("Refusing to delete \"$path\": it escapes the working directory")
             xmlStore.forget(alias, pkgName)
-            Files.deleteIfExists(file.toPath())
+
+            // A directory stands for every file below it. The directory itself stays, as those of resources
+            // that were never decoded exist as well, for patches to write files to.
+            if (file.isDirectory) {
+                file.walkTopDown().filter { it.isFile }.toList().forEach { Files.delete(it.toPath()) }
+            } else {
+                Files.deleteIfExists(file.toPath())
+            }
 
             // A resource that was never decoded has no copy whose removal the snapshot diff would notice,
             // so it is recorded as one that was decoded and then deleted.
-            val decodablePackage = onRequestDecoder?.packages?.get(pkgName)
-            if (decodablePackage != null && alias in decodablePackage && pathKey(file) !in fileSnapshotCache) {
-                fileSnapshotCache[pathKey(file)] = UNDECODED_SNAPSHOT
+            onRequestDecoder?.packages?.get(pkgName)?.let { decodablePackage ->
+                val deleted = if (alias in decodablePackage) sequenceOf(alias) else decodablePackage.pathsBelow(alias)
+                deleted.forEach {
+                    fileSnapshotCache.putIfAbsent(pathKey(packageDirectory.resolve(it)), UNDECODED_SNAPSHOT)
+                }
             }
             return
         }

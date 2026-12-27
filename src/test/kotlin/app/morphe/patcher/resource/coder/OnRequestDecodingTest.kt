@@ -13,6 +13,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import java.util.zip.ZipFile
 import kotlin.test.assertContentEquals
@@ -296,6 +298,51 @@ internal class OnRequestDecodingTest {
 
         // Decoding everything later does not bring them back.
         assertFalse("res/values-de/strings.xml" in coder.decode(listOf("**")))
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `deleting a directory deletes every resource below it`(onRequest: Boolean) {
+        val coder = decodedCoder(onRequest = onRequest)
+        // One of the files was decoded, the others were not.
+        coder.getFile("res/drawable-hdpi/sparse_a.png", null, true)
+
+        coder.deleteFile("res/drawable-hdpi/")
+        coder.deleteFile("res/values-de")
+
+        val output = encode(coder)
+        ApkModule.loadApkFile(output).use { module ->
+            val pkg = module.tableBlock.pickOne()
+            assertNull(pkg.string("-de", "hello"))
+            assertNull(pkg.string("-de", "keep"))
+            assertEquals("Hello", pkg.string("", "hello"))
+            for (name in listOf("sparse_a", "sparse_b", "sparse_c")) {
+                assertTrue(pkg.getEntry("-hdpi", "drawable", name)?.isNull ?: true, name)
+            }
+        }
+        assertEquals(
+            listOf("res/drawable-xxhdpi/icon.png", "res/drawable/icon.png"),
+            ZipFile(output).use { zip ->
+                zip.entries().asSequence().map { it.name }.filter { it.startsWith("res/drawable") }.sorted().toList()
+            }
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a file can be written to a directory that was deleted`(onRequest: Boolean) {
+        val coder = decodedCoder(onRequest = onRequest)
+
+        coder.deleteFile("res/values-de/")
+        coder.getFile("res/values-de/strings.xml", null, false).writeText(
+            """<?xml version="1.0" encoding="utf-8"?><resources><string name="hello">Servus</string></resources>"""
+        )
+
+        ApkModule.loadApkFile(encode(coder)).use { module ->
+            val pkg = module.tableBlock.pickOne()
+            assertEquals("Servus", pkg.string("-de", "hello"))
+            assertNull(pkg.string("-de", "keep"))
+        }
     }
 
     @Test
