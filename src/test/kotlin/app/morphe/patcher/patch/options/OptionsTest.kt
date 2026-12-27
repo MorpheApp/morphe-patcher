@@ -34,7 +34,7 @@ internal object OptionsTest {
     fun `should not allow setting custom value with validation`() = options {
         // Getter validation on incorrect value.
         assertThrows<OptionException.ValueValidationException> {
-            set("validated", get("validated"))
+            get("validated").value
         }
 
         // Setter validation on incorrect value.
@@ -53,6 +53,15 @@ internal object OptionsTest {
         assertThrows<OptionException.InvalidValueTypeException> {
             set("bool", "not a boolean")
         }
+    }
+
+    @Test
+    fun `should name the expected type of an option without a value`() = options {
+        val exception = assertThrows<OptionException.InvalidValueTypeException> {
+            set("resettable", 1)
+        }
+
+        assertEquals("Type kotlin.String was expected but received type java.lang.Integer", exception.message)
     }
 
     @Test

@@ -85,7 +85,7 @@ private fun Patch.setOptions(values: Map<OptionKey, OptionValue>) = values.forEa
     val option = options[optionKey]
     val value = optionValue?.let {
         coerceOptionValue(option.type, it) ?: return@setOption logger.warning(
-            "Could not set option \"$optionKey\" of the \"$name\" patch, as it does not take \"$it\" as ${option.type}"
+            "Could not set option \"$optionKey\" of the \"$name\" patch, as it does not take \"$it\" as ${option.typeName}"
         )
     }
 
