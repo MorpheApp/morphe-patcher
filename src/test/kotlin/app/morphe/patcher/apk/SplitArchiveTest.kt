@@ -2,6 +2,8 @@ package app.morphe.patcher.apk
 
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
@@ -154,6 +156,15 @@ internal class SplitArchiveTest {
         assertEquals(
             setOf("split_config.de.apk"),
             unneeded(device(locales = listOf("uk-UA", "en-US")), "split_config.uk.apk", "split_config.en.apk", "split_config.de.apk")
+        )
+    }
+
+    @ParameterizedTest
+    @CsvSource("id-ID, in", "id-ID, id", "in-ID, in", "he-IL, iw", "he-IL, he", "iw-IL, he", "yi, ji", "fil-PH, tl", "tl-PH, fil")
+    fun `a language is needed under its obsolete code too`(locale: String, split: String) {
+        assertEquals(
+            setOf("split_config.de.apk"),
+            unneeded(device(locales = listOf(locale)), "split_config.$split.apk", "split_config.de.apk")
         )
     }
 

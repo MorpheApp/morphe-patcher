@@ -74,6 +74,11 @@ class TargetDevice @JvmOverloads constructor(
             480 to "xxhdpi"
         )
 
+        // Language codes that were replaced, to the current ones. Config splits are named after the old
+        // codes, as resource directories are, while Locale has either, depending on the platform. Android
+        // takes Tagalog and Filipino for the same language
+        val OBSOLETE_LANGUAGES = mapOf("in" to "id", "iw" to "he", "ji" to "yi", "tl" to "fil")
+
         fun bucketOf(dpi: Int) = DENSITY_BUCKETS.firstOrNull { (maxDpi, _) -> dpi <= maxDpi }?.second ?: "xxxhdpi"
 
         fun configQualifiers(moduleName: String): List<String> {
@@ -91,12 +96,14 @@ class TargetDevice @JvmOverloads constructor(
             val region = parts.getOrNull(1)
                 ?.removePrefix("r")
                 ?.takeIf { it.length in 2..3 && it.all(Char::isLetterOrDigit) }
-            return LocaleQualifier(language, region)
+            return LocaleQualifier(currentLanguage(language), region)
         }
+
+        fun currentLanguage(language: String) = OBSOLETE_LANGUAGES[language] ?: language
 
         // Language, language with region and language with script, in every spelling a split name uses
         fun tokensOf(locale: Locale): Set<String> {
-            val language = locale.language.lowercase(Locale.ROOT).ifBlank { return emptySet() }
+            val language = currentLanguage(locale.language.lowercase(Locale.ROOT).ifBlank { return emptySet() })
             val region = locale.country.lowercase(Locale.ROOT)
             val script = locale.script.lowercase(Locale.ROOT)
             return buildSet {
