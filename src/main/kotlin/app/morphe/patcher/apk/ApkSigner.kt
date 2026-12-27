@@ -12,8 +12,10 @@ import com.android.apksig.apk.ApkSigningBlockNotFoundException
 import com.android.apksig.util.DataSources
 import org.bouncycastle.asn1.ASN1Encoding
 import org.bouncycastle.asn1.DERBMPString
+import org.bouncycastle.asn1.DERUTF8String
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
-import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x500.X500NameBuilder
+import org.bouncycastle.asn1.x500.style.BCStyle
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
 import org.bouncycastle.cert.X509v3CertificateBuilder
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
@@ -33,6 +35,7 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.math.BigInteger
 import java.nio.ByteBuffer
+import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -154,7 +157,10 @@ object ApkSigner {
      *
      * @return The keystore.
      *
-     * @throws IllegalArgumentException If the keystore format is not recognized or its password is invalid.
+     * @throws IllegalArgumentException If the keystore format is not recognized or the password of a JKS
+     * keystore is invalid.
+     * @throws IOException If the keystore is damaged or the password of a PKCS12 or BKS keystore is invalid,
+     * which BouncyCastle does not tell apart.
      *
      * @see KeyStore
      */
@@ -177,7 +183,7 @@ object ApkSigner {
                 load(data.inputStream(), keyStorePassword?.toCharArray())
             } catch (exception: IOException) {
                 if (exception.cause is UnrecoverableKeyException) {
-                    throw IllegalArgumentException("Invalid keystore password")
+                    throw IllegalArgumentException("Invalid keystore password", exception)
                 } else {
                     throw exception
                 }
@@ -206,21 +212,26 @@ object ApkSigner {
             initialize(4096)
         }.generateKeyPair()
 
+        return PrivateKeyCertificatePair(keyPair.private, newCertificate(keyPair, commonName, validUntil))
+    }
+
+    internal fun newCertificate(keyPair: KeyPair, commonName: String, validUntil: Date): X509Certificate {
         val contentSigner = JcaContentSignerBuilder("SHA256withRSA").build(keyPair.private)
 
-        val name = X500Name("CN=$commonName")
+        // Built from the plain text, as a comma or another special character would end the name otherwise.
+        val name = X500NameBuilder().addRDN(BCStyle.CN, DERUTF8String(commonName)).build()
         val certificateHolder = X509v3CertificateBuilder(
             name,
-            BigInteger.valueOf(SecureRandom().nextLong()),
+            // A serial number has to be positive.
+            BigInteger(Long.SIZE_BITS, SecureRandom()).max(BigInteger.ONE),
             Date(System.currentTimeMillis()),
             validUntil,
             Locale.ENGLISH,
             name,
             SubjectPublicKeyInfo.getInstance(keyPair.public.encoded)
         ).build(contentSigner)
-        val certificate = JcaX509CertificateConverter().getCertificate(certificateHolder)
 
-        return PrivateKeyCertificatePair(keyPair.private, certificate)
+        return JcaX509CertificateConverter().getCertificate(certificateHolder)
     }
 
     /**
@@ -253,8 +264,8 @@ object ApkSigner {
         val privateKey =
             try {
                 keyStore.getKey(keyStoreEntryAlias, keyStoreEntryPassword.toCharArray()) as PrivateKey
-            } catch (_: UnrecoverableKeyException) {
-                throw IllegalArgumentException("Invalid password for keystore entry $keyStoreEntryAlias")
+            } catch (exception: UnrecoverableKeyException) {
+                throw IllegalArgumentException("Invalid password for keystore entry $keyStoreEntryAlias", exception)
             }
 
         val certificate = keyStore.getCertificate(keyStoreEntryAlias) as X509Certificate
