@@ -1253,12 +1253,13 @@ sealed class PatchLoader(
 
         /**
          * The binary names of the classes [patchesFile] holds as class files. Classes under
-         * META-INF/versions/ are never loaded, so they are left out.
+         * META-INF/versions/ are never loaded, and a module-info is no class, so they are left out.
          */
         private fun classFileNames(patchesFile: File): List<String> = JarFile(patchesFile).use { jar ->
             jar.entries().asSequence()
                 .filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/versions/") }
                 .map { it.name.substringBeforeLast('.').replace('/', '.') }
+                .filter { it != "module-info" }
                 .toList()
         }
 
@@ -1321,27 +1322,31 @@ sealed class PatchLoader(
             }
 
             val binaryClassNames = index?.classNames ?: getBinaryClassNames(patchesFile)
-            binaryClassNames.asSequence().distinct().mapNotNull {
-                try {
-                    loadClass(it)
-                } catch (e: NoClassDefFoundError) {
-                    // Can happen under certain conditions, like loading classes with no base version.
-                    // Should be caught by filtering out classes under META-INF, but check again here
-                    // just in case.
-                    null
+            binaryClassNames.asSequence().distinct().mapNotNull { name ->
+                // An error can be of a class this one needs, such as a superclass only a newer patcher has.
+                val failure = try {
+                    return@mapNotNull loadClass(name)
                 } catch (e: ClassNotFoundException) {
-                    // An index that names a missing class is out of date, so the patches it should hold
-                    // would be missing without notice.
-                    if (index != null) {
-                        throw PatchException(
-                            "Patch bundle $bundle (${bundle.file}) names the class $it in its patch class index, " +
-                                "but has no such class",
-                            e
-                        )
-                    }
-                    // The DEX of the bundle can lack a class listed among its class files
-                    null
+                    e
+                } catch (e: NoClassDefFoundError) {
+                    e
                 }
+                // The patches the class should hold would be missing without notice. An index names only
+                // classes that hold patches, while any other class of the bundle may hold none.
+                if (index != null) {
+                    throw PatchException(
+                        "Patch bundle $bundle (${bundle.file}) names the class $name in its patch class index, " +
+                            "but the class cannot be loaded",
+                        failure
+                    )
+                }
+                logger.log(
+                    Level.WARNING,
+                    "Cannot load the class $name of patch bundle $bundle (${bundle.file}), " +
+                        "so any patches it holds are missing",
+                    failure
+                )
+                null
             }.flatMap { patchClass ->
                 (patchClass.patchFields + patchClass.patchMethods).also { patches ->
                     if (patches.isNotEmpty()) patchClass.nameUnnamedPatches()
