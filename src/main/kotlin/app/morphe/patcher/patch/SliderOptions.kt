@@ -8,7 +8,8 @@
 package app.morphe.patcher.patch
 
 import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.round
+import kotlin.math.ulp
 import kotlin.reflect.typeOf
 
 /**
@@ -16,7 +17,14 @@ import kotlin.reflect.typeOf
  * floating point options, expressed in steps. Float arithmetic makes exact multiples
  * unreachable, so a value one part in ten thousand off the scale still counts as on it.
  */
-private const val FLOAT_STEP_TOLERANCE = 1e-4f
+private const val FLOAT_STEP_TOLERANCE = 1e-4
+
+/**
+ * Largest rounding error of a value on the scale, expressed in the distance between two adjacent
+ * floats of its size. The minimum, the step, their product and their sum are each rounded. With a
+ * fine step this is more than [FLOAT_STEP_TOLERANCE] of a step.
+ */
+private const val FLOAT_ROUNDING_ULPS = 4
 
 /**
  * Whether [value] lies within `[min, max]` and on the discrete scale defined by [step].
@@ -32,8 +40,9 @@ private fun onScale(value: Float, min: Float, max: Float, step: Float?): Boolean
     if (value.isNaN() || value < min || value > max) return false
     if (step == null) return true
 
-    val steps = (value - min) / step
-    return abs(steps - steps.roundToInt()) <= FLOAT_STEP_TOLERANCE
+    val nearest = min + round((value.toDouble() - min) / step) * step
+    val rounding = FLOAT_ROUNDING_ULPS * maxOf(abs(min), abs(value)).ulp
+    return abs(value - nearest) <= maxOf(step * FLOAT_STEP_TOLERANCE, rounding.toDouble())
 }
 
 /**
