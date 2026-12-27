@@ -135,11 +135,12 @@ class FreeRegisterProvider internal constructor(
      * @throws IllegalStateException if no free 4-bit registers are available.
      */
     fun getFreeRegister4Bit(): Int {
-        val register = getFreeRegister()
-        if (register >= 16) {
+        // The 4-bit registers are first.
+        val register = freeRegisters.firstOrNull()
+        if (register != null && register >= 16) {
             throw IllegalStateException("Lowest free register is: $register")
         }
-        return register
+        return getFreeRegister()
     }
 
     /**

@@ -38,6 +38,7 @@ import org.antlr.runtime.tree.CommonTreeNodeStream
 import java.io.StringReader
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -545,6 +546,27 @@ class FreeRegisterProviderTest {
         // Every case writes v2, and the first case writes it before v1, so v2 comes first.
         assertEquals(2, method.findFreeRegister(1))
         assertEquals(listOf(2, 1, 3, 4), method.freeRegistersInOrder(1))
+    }
+
+    @Test
+    fun `a provider keeps track of the registers it provides`() {
+        val provider = method(18, "nop\nreturn-void").getFreeRegisterProvider(0, 1, (1..15).toList())
+
+        assertEquals(3, provider.availableCount())
+        assertEquals((1..15).toSet(), provider.getUsedAndUnAvailableRegisters().toSet())
+
+        assertEquals(0, provider.getFreeRegister4Bit())
+        // The registers that are left do not fit in 4 bits, and stay available.
+        assertFailsWith<IllegalStateException> { provider.getFreeRegister4Bit() }
+        assertEquals(2, provider.availableCount())
+        assertEquals(listOf(0), provider.getAllocatedFreeRegisters())
+
+        assertEquals(16, provider.getFreeRegister())
+        assertEquals(17, provider.getFreeRegister())
+        assertEquals(listOf(0, 16, 17), provider.getAllocatedFreeRegisters())
+        assertEquals((0..17).toSet(), provider.getUsedAndUnAvailableRegisters().toSet())
+        assertFailsWith<IllegalStateException> { provider.getFreeRegister() }
+        assertFailsWith<IllegalStateException> { provider.getFreeRegister4Bit() }
     }
 
     @Test
