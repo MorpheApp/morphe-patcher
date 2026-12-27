@@ -10,6 +10,7 @@ package app.morphe.patcher
 
 import app.morphe.patcher.dex.DexReadWrite
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.BytecodePatch
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.Patch
@@ -2238,6 +2239,36 @@ internal object PatcherTest {
             }
 
             assertTrue(patchClasses.classMap.values.none { it.classDef is MutableClass })
+        }
+    }
+
+    @Test
+    fun `matching all methods keeps the match of the class fingerprint`() {
+        val patchClasses = PatchClasses(
+            dexBackedClasses(
+                "Lclass1;" to listOf(
+                    dexBackedMethod("Lclass1;", "method1", "const-string v0, \"unique\"\nreturn-void"),
+                    dexBackedMethod("Lclass1;", "method2", "return-void")
+                )
+            )
+        )
+        every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
+
+        with(patcher.context.bytecodeContext) {
+            val classFingerprint = Fingerprint(strings = listOf("unique"))
+            val fingerprint = Fingerprint(classFingerprint = classFingerprint, returnType = "V")
+
+            val classMatch = classFingerprint.match()
+            assertEquals(2, fingerprint.matchAll().size)
+            assertEquals(2, fingerprint.matchAll(classDefBy("Lclass1;")).size)
+            assertSame(classMatch, classFingerprint.match())
+            // Nothing was changed, so the class did not have to become mutable.
+            assertFalse(classDefBy("Lclass1;") is MutableClass)
+
+            // The class is still known after a patch removes what the class fingerprint matched.
+            classFingerprint.method.replaceInstruction(0, "const-string v0, \"changed\"")
+            assertEquals(2, fingerprint.matchAll().size)
+            assertNotNull(fingerprint.matchOrNull())
         }
     }
 

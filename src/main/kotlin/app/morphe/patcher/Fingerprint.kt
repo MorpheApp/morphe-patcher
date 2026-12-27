@@ -1323,11 +1323,18 @@ open class Fingerprint private constructor(
      * and the prior match indexes are no longer correct.
      */
     fun clearMatch() {
+        clearOwnMatch()
+        classFingerprint?.clearMatch()
+    }
+
+    /**
+     * Same as [clearMatch], but [classFingerprint] keeps its match.
+     */
+    private fun clearOwnMatch() {
         _matchOrNull = null
         if (!valuesAreConstant) evaluatedValues = null
         filters?.forEach { filter -> filter.clearEvaluatedValues() }
         stringFilters?.forEach { filter -> filter.clearEvaluatedValues() }
-        classFingerprint?.clearMatch()
     }
 
     /**
@@ -1341,7 +1348,7 @@ open class Fingerprint private constructor(
                 val classFingerprintLocal = classFingerprint
                 val matches = if (classFingerprintLocal != null) {
                     classFingerprintLocal.classFingerprintClasses().flatMap { classDef ->
-                        matchAllInClassOrNull(classDef) ?: emptyList()
+                        matchAllOrNull(classDef) ?: emptyList()
                     }.ifEmpty { null }
                 } else {
                     matchAllOrNullUntimed()
@@ -1478,7 +1485,7 @@ open class Fingerprint private constructor(
         if (_matchOrNull != null) return _matchOrNull
 
         if (validate) {
-            return singleMatchOrNull(matchAllInClassOrNull(classDef))
+            return singleMatchOrNull(matchAllOrNull(classDef))
         }
 
         if (!classMatches(classDef)) return null
@@ -1531,23 +1538,8 @@ open class Fingerprint private constructor(
     }
 
     /**
-     * All methods of [classDef] that match, or null if none match.
-     * Unlike [matchAllOrNull], this does not clear the match of [classFingerprint].
-     */
-    private fun matchAllInClassOrNull(classDef: ClassDef): List<Match>? {
-        if (!classMatches(classDef)) return null
-
-        val matches = methodsOf(classDef).mapNotNull { method ->
-            matchMethodOrNull(method, classDef)
-        }
-        _matchOrNull = null
-
-        return matches.ifEmpty { null }
-    }
-
-    /**
      * The first method of [classDef] that matches, or null if none match.
-     * Like [matchAllInClassOrNull], this does not clear the match of [classFingerprint].
+     * Like [matchAllOrNull], this does not keep the match.
      */
     private fun firstMatchInClassOrNull(classDef: ClassDef): Match? {
         if (!classMatches(classDef)) return null
@@ -2005,17 +1997,12 @@ open class Fingerprint private constructor(
     fun matchAllOrNull(classDef: ClassDef): List<Match>? {
         if (!classMatches(classDef)) return null
 
-        val matches = mutableListOf<Match>()
+        val matches = methodsOf(classDef).mapNotNull { method ->
+            matchMethodOrNull(method, classDef)
+        }.ifEmpty { return null }
 
-        for (method in methodsOf(classDef)) {
-            val match = matchMethodOrNull(method, classDef)
-            if (match != null) {
-                matches += match
-                clearMatch()
-            }
-        }
-
-        return matches.ifEmpty { null }
+        clearOwnMatch()
+        return matches
     }
 
     /**
@@ -2037,7 +2024,8 @@ open class Fingerprint private constructor(
 
     private fun matchAllOrNullUntimed(firstPerClass: Boolean = false): List<Match>? {
         // matchAll is an independent search, not an extension of a cached match.
-        clearMatch()
+        // The class fingerprint may no longer match, if a patch changed the method it matched.
+        clearOwnMatch()
 
         if (classFingerprint != null) {
             if (!currentBytecode.validate) {
@@ -2045,7 +2033,7 @@ open class Fingerprint private constructor(
                 return if (firstPerClass) {
                     firstMatchInClassOrNull(classDef)?.let(::listOf)
                 } else {
-                    matchAllInClassOrNull(classDef)
+                    matchAllOrNull(classDef)
                 }
             }
 
@@ -2054,7 +2042,7 @@ open class Fingerprint private constructor(
                 if (firstPerClass) {
                     firstMatchInClassOrNull(classDef)?.let(::listOf)
                 } else {
-                    matchAllInClassOrNull(classDef)
+                    matchAllOrNull(classDef)
                 }
             }
             if (matchesByClass.size > 1) {
@@ -2083,7 +2071,7 @@ open class Fingerprint private constructor(
                 val match = matchMethodOrNull(method, classDef)
                 if (match != null) {
                     matches += match
-                    clearMatch()
+                    _matchOrNull = null
                     if (firstPerClass) return
                 }
             }
