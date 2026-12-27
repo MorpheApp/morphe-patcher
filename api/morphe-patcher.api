@@ -1414,6 +1414,7 @@ public final class app/morphe/patcher/patch/PatchUtilsKt {
 	public static final fun formFactorsOf (Ljava/lang/Iterable;Ljava/lang/String;)Ljava/util/Set;
 	public static final fun mostCommonCompatibleVersions (Ljava/util/Set;Ljava/util/Set;Z)Ljava/util/Map;
 	public static synthetic fun mostCommonCompatibleVersions$default (Ljava/util/Set;Ljava/util/Set;ZILjava/lang/Object;)Ljava/util/Map;
+	public static final fun namedDependencies (Lapp/morphe/patcher/patch/Patch;)Ljava/util/Set;
 	public static final fun narrowingFormFactor (Ljava/lang/Iterable;Ljava/lang/String;Ljava/io/File;)Lapp/morphe/patcher/patch/FormFactor;
 	public static final fun setOptions (Ljava/util/Set;Ljava/util/Map;)V
 	public static final fun supports (Lapp/morphe/patcher/patch/Patch;Ljava/lang/String;Ljava/lang/String;)Z

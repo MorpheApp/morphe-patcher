@@ -1,4 +1,4 @@
-@file:Suppress("DEPRECATION_ERROR")
+@file:Suppress("DEPRECATION")
 
 package app.morphe.patcher.patch
 
@@ -44,6 +44,18 @@ internal object PatchTest {
         builder.dependsOn(dependant)
 
         assertEquals(emptySet(), patch.dependencies)
+    }
+
+    @Test
+    fun `named dependencies include the ones behind unnamed patches`() {
+        val indirect = patch("Indirect") {}
+        val direct = patch("Direct") { dependsOn(indirect) }
+        val unnamed = patch { dependsOn(indirect) }
+        val dependant = patch("Dependant") { dependsOn(unnamed, direct) }
+
+        assertEquals(setOf(indirect, direct), dependant.namedDependencies())
+        assertEquals(setOf(indirect), unnamed.namedDependencies())
+        assertEquals(emptySet(), indirect.namedDependencies())
     }
 
     @Test

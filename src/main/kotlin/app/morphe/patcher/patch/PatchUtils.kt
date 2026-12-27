@@ -97,6 +97,14 @@ private fun Patch.setOptions(values: Map<OptionKey, OptionValue>) = values.forEa
 }
 
 /**
+ * The patches with a name that this patch depends on, directly or through other patches. They are
+ * executed together with this patch, even if they are not selected themselves.
+ */
+fun Patch.namedDependencies(): Set<Patch> = buildSet {
+    dependencies.forEachRecursively { if (it.name != null) add(it) }
+}
+
+/**
  * Whether the patch applies to [packageName] at any version, in the build narrowed to [formFactor].
  * A universal patch applies to every package.
  */
