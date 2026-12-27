@@ -5,6 +5,7 @@
 
 package app.morphe.patcher.dex
 
+import app.morphe.patcher.apk.ApkUtils
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
@@ -17,19 +18,30 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.writer.io.FileDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
+import com.reandroid.apk.ApkModule
+import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FilterReader
+import java.io.RandomAccessFile
 import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 internal class SdkDexVerifierTest {
     @TempDir
     lateinit var temporaryDirectory: File
+
+    /** The Android SDK of the tests that run its tools, which are skipped without one. */
+    private fun androidSdk(): File {
+        val sdk = System.getenv("MORPHE_TEST_ANDROID_SDK")?.let(::File)
+        assumeTrue(sdk?.resolve("build-tools")?.isDirectory == true, "MORPHE_TEST_ANDROID_SDK is not set to an Android SDK")
+        return sdk!!
+    }
 
     /**
      * For a DEX file of version 035, d8 defaults to API level 1. There the whole file must fit in a
@@ -40,9 +52,7 @@ internal class SdkDexVerifierTest {
      */
     @Test
     fun `d8 verifies a DEX file at the method limit`() {
-        val sdk = System.getenv("MORPHE_TEST_ANDROID_SDK")?.let(::File)
-        assumeTrue(sdk?.resolve("build-tools")?.isDirectory == true, "MORPHE_TEST_ANDROID_SDK is not set to an Android SDK")
-
+        val sdk = androidSdk()
         val dexPool = DexPool(Opcodes.forDexVersion(35))
 
         val interfaceType = "Lapp/morphe/test/Defaults;"
@@ -77,7 +87,38 @@ internal class SdkDexVerifierTest {
         assertEquals(35, HeaderItem.getVersion(header.array(), 0))
         assertEquals(METHOD_LIMIT, header.getInt(HeaderItem.METHOD_COUNT_OFFSET))
 
-        SdkDexVerifier(sdk!!).verifyDexFile(dexFile)
+        SdkDexVerifier(sdk).verifyDexFile(dexFile)
+    }
+
+    /**
+     * apksigner checks every Android version the APK declares, and those older than Android 7 need the
+     * v1 scheme, which Morphe does not sign with.
+     */
+    @Test
+    fun `an APK that declares an older Android version than Morphe supports is verified`() {
+        val sdk = androidSdk()
+        val apkFile = temporaryDirectory.resolve("app.apk")
+        ApkModule().use { module ->
+            val manifest = AndroidManifestBlock()
+            manifest.packageName = "com.test.app"
+            manifest.versionCode = 1
+            manifest.setMinSdkVersion(23)
+            module.setManifest(manifest)
+            module.writeApk(apkFile)
+        }
+        val keyStore = temporaryDirectory.resolve("test.keystore")
+        ApkUtils.signApk(apkFile, apkFile, "Morphe", ApkUtils.KeyStoreDetails(keyStore, null, "alias", "password"))
+
+        SdkDexVerifier(sdk).verifyApkFile(apkFile)
+
+        // A file changed after signing is still found.
+        RandomAccessFile(apkFile, "rw").use { file ->
+            file.seek(40)
+            val byte = file.read()
+            file.seek(40)
+            file.write(byte xor 1)
+        }
+        assertFailsWith<DexVerificationException> { SdkDexVerifier(sdk).verifyApkFile(apkFile) }
     }
 
     @Test

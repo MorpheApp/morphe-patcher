@@ -300,6 +300,19 @@ object ApkSigner {
         val certificate: X509Certificate
     )
 
+    /**
+     * The lowest API level [apkFile] is signed for, which is the minimum it declares, but not one older than
+     * the oldest release Morphe supports.
+     */
+    internal fun lowestSdkVersion(apkFile: File): Int = RandomAccessFile(apkFile, "r").use { file ->
+        ApkSigUtils.getMinSdkVersionFromBinaryAndroidManifest(
+            ApkSigUtils.getAndroidManifest(DataSources.asDataSource(file))
+        )
+    }.coerceAtLeast(MIN_SDK_VERSION)
+
+    // Android 8.0, the oldest release Morphe supports, which verifies APK Signature Scheme v2
+    private const val MIN_SDK_VERSION = 26
+
     class Signer internal constructor(
         private val name: String,
         privateKeyCertificatePair: PrivateKeyCertificatePair
@@ -346,11 +359,7 @@ object ApkSigner {
                 }
             )
 
-            val lowestSdkVersion = RandomAccessFile(inputApkFile, "r").use { file ->
-                ApkSigUtils.getMinSdkVersionFromBinaryAndroidManifest(
-                    ApkSigUtils.getAndroidManifest(DataSources.asDataSource(file))
-                )
-            }.coerceAtLeast(maxOf(minSdkVersion, MIN_SDK_VERSION))
+            val lowestSdkVersion = lowestSdkVersion(inputApkFile).coerceAtLeast(minSdkVersion)
             if (retainedV2Signature != null && lowestSdkVersion < V3_MIN_SDK_VERSION) {
                 logger.warning(
                     "The APK is signed with v3 to keep its original v2 signature, so it installs only on " +
@@ -415,9 +424,6 @@ object ApkSigner {
         }
 
         private companion object {
-            // Android 8.0, the oldest release Morphe supports, which verifies APK Signature Scheme v2
-            private const val MIN_SDK_VERSION = 26
-
             // Android 9, the first release that verifies APK Signature Scheme v3
             private const val V3_MIN_SDK_VERSION = 28
         }

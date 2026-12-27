@@ -9,6 +9,7 @@
 
 package app.morphe.patcher.dex
 
+import app.morphe.patcher.apk.ApkSigner
 import app.morphe.patcher.apk.ApkUtils
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.MethodHandleType
@@ -539,12 +540,20 @@ class SdkDexVerifier(
     }
 
     /**
-     * `apksigner verify --verbose <apk>` — validates APK signature schemes and ZIP integrity.
+     * `apksigner verify --min-sdk-version <level> --verbose <apk>` - validates APK signature schemes and
+     * ZIP integrity.
+     *
+     * Without `--min-sdk-version`, an APK is verified for the oldest version it declares. Versions before
+     * Android 7 only know the v1 scheme, which Morphe does not sign with, as it does not support them.
      */
     private fun verifyWithApksigner(apkFile: File) {
         logger.fine { "Running apksigner verify on ${apkFile.name}" }
         exec(
-            listOf(apksigner.absolutePath, "verify", "--verbose", apkFile.absolutePath),
+            listOf(
+                apksigner.absolutePath, "verify",
+                "--min-sdk-version", ApkSigner.lowestSdkVersion(apkFile).toString(),
+                "--verbose", apkFile.absolutePath
+            ),
             toolName = "apksigner",
             targetName = apkFile.name
         )
