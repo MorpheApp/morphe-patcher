@@ -17,6 +17,7 @@ import app.morphe.patcher.resource.xml.TextXmlDocument
 import app.morphe.patcher.resource.xml.writeDocument
 import app.morphe.patcher.util.mapInParallel
 import app.morphe.patcher.xml.ResourceXml
+import com.reandroid.apk.xmlencoder.EncodeUtil
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.util.logging.Logger
@@ -104,11 +105,13 @@ internal class ResourceIdProcessor(
         // resources which are not initially present in public.xml, so every file is enumerated, not only
         // the ones patches changed. Their names start with '$', which sorts before any name a patch adds.
         for (type in fileResourceTypes) {
-            val directories = resDirectories.filter { it.name.startsWith(type) }
+            // The whole type is compared, as the name of an animator directory starts with anim as well.
+            val directories = resDirectories.filter { it.name.substringBefore('-') == type }
             for (dir in directories) {
                 val files = listFiles(dir) ?: continue
                 for (file in files.filter { it.isFile }.sortedBy { it.name }) {
-                    publicIdManager.createPublicId(type, file.nameWithoutExtension)
+                    // The encoder looks a file up by this name, which leaves out the .9 of a nine-patch as well.
+                    publicIdManager.createPublicId(type, EncodeUtil.getEntryNameFromResFile(file))
                 }
             }
         }

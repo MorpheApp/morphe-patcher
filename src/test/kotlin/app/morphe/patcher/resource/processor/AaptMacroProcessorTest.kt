@@ -170,6 +170,77 @@ internal object AaptMacroProcessorTest {
         assertContains(drawable.readText(Charsets.UTF_8), $$"@drawable/$test_icon__0")
     }
 
+    @Test
+    fun `process keeps the macros of files of the same name apart`() {
+        val resDir = tempDir.resolve("res_${System.nanoTime()}")
+        val files = listOf(
+            Triple("drawable", "#FFFFFF", $$"@drawable/$icon__0"),
+            Triple("drawable-night", "#000000", $$"@drawable/$icon__0"),
+            Triple("drawable-anydpi-v26", "#FF0000", $$"@drawable/$icon__0"),
+            Triple("mipmap-anydpi-v26", "#00FF00", $$"@mipmap/$icon__0")
+        )
+        val sources = files.map { (directory, color) -> writeGradientVector(resDir.resolve("$directory/icon.xml"), color) }
+
+        val modified = sources.toMutableSet()
+        AaptMacroProcessor({ path -> resDir.resolve(path.removePrefix("res/")) }, modified).process()
+
+        // aapt2 gives an extracted file the type and the configuration of the file it was in.
+        val extracted = files.map { (directory) -> resDir.resolve($$"$$directory/$icon__0.xml") }
+        files.forEachIndexed { index, (_, color, reference) ->
+            assertContains(extracted[index].readText(), color)
+            assertContains(sources[index].readText(), "android:fillColor=\"$reference\"")
+        }
+        assertEquals(sources + extracted, modified.toList())
+    }
+
+    @Test
+    fun `process extracts nested macros of any attribute`() {
+        val xmlContent = """
+            <animated-vector xmlns:aapt="http://schemas.android.com/aapt"
+                    xmlns:android="http://schemas.android.com/apk/res/android">
+                <aapt:attr name="android:drawable">
+                    <vector android:width="24dp"/>
+                </aapt:attr>
+                <target android:name="path">
+                    <aapt:attr name="android:animation">
+                        <objectAnimator android:duration="100">
+                            <aapt:attr name="android:interpolator">
+                                <pathInterpolator android:pathData="M 0,0 L 1,1"/>
+                            </aapt:attr>
+                        </objectAnimator>
+                    </aapt:attr>
+                </target>
+            </animated-vector>
+        """.trimIndent()
+
+        val (sourceFile, resDir) = setupAndProcess(xmlContent, mutableSetOf())
+
+        // The interpolator comes before the animator it is nested in.
+        val source = sourceFile.readText()
+        val (vector, interpolator, animator) = (0..2).map { resDir.resolve($$"drawable/$test_icon__$$it.xml").readText() }
+        assertContains(source, $$"android:drawable=\"@drawable/$test_icon__0\"")
+        assertContains(source, $$"android:animation=\"@drawable/$test_icon__2\"")
+        assertContains(vector, "<vector")
+        assertContains(interpolator, "<pathInterpolator")
+        assertContains(animator, "<objectAnimator")
+        assertContains(animator, $$"android:interpolator=\"@drawable/$test_icon__1\"")
+        listOf(source, animator).forEach { assertFalse(it.contains("aapt:attr"), "Expected no macro to be left, got: $it") }
+    }
+
+    @Test
+    fun `process extracts the macros of another package to the package of the app`() {
+        val packagesDir = tempDir.resolve("packages_${System.nanoTime()}")
+        val source = writeGradientVector(packagesDir.resolve("other/res/drawable-night/icon.xml"), "#000000")
+
+        val modified = mutableSetOf(source)
+        AaptMacroProcessor({ path -> packagesDir.resolve("app/$path") }, modified).process()
+
+        val extracted = packagesDir.resolve($$"app/res/drawable-night/$icon__0.xml")
+        assertContains(extracted.readText(), "#000000")
+        assertContains(source.readText(), $$"@drawable/$icon__0")
+        assertEquals(listOf(source, extracted), modified.toList())
+    }
+
     // ==================== UTF-8 encoding tests ====================
 
     @Test
@@ -288,6 +359,22 @@ internal object AaptMacroProcessorTest {
     }
 
     // ==================== Helpers ====================
+
+    private fun writeGradientVector(file: File, color: String) = file.apply {
+        parentFile.mkdirs()
+        writeText(
+            """
+            <vector xmlns:aapt="http://schemas.android.com/aapt"
+                    xmlns:android="http://schemas.android.com/apk/res/android">
+                <path>
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:startColor="$color"/>
+                    </aapt:attr>
+                </path>
+            </vector>
+            """.trimIndent()
+        )
+    }
 
     private fun setupAndProcess(
         xmlContent: String,
