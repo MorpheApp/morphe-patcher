@@ -49,15 +49,10 @@ import java.util.logging.Logger
  * Registers are only added to the method for code with temporary registers.
  */
 internal object TemporaryRegisters {
-    /**
-     * The API level the inline smali compiler uses.
-     */
-    private const val API_LEVEL = 15
-
     private val temporaryRegister = Regex("^t[0-9]+$")
     private val maybeTemporaryRegister = Regex("\\bt[0-9]")
 
-    private val opcodes = Opcodes.getDefault()
+    private val opcodes = Opcodes.forApi(SMALI_API_LEVEL)
 
     private val logger = Logger.getLogger(TemporaryRegisters::class.java.name)
 
@@ -192,7 +187,7 @@ internal object TemporaryRegisters {
     private fun temporaryRegisterTokens(smali: String): List<CommonToken> {
         if (!maybeTemporaryRegister.containsMatchIn(smali)) return emptyList()
 
-        val lexer = smaliFlexLexer(StringReader(smali), API_LEVEL)
+        val lexer = smaliFlexLexer(StringReader(smali), SMALI_API_LEVEL)
         val tokens = mutableListOf<CommonToken>()
         var previousType = Token.INVALID_TOKEN_TYPE
         while (true) {
@@ -311,7 +306,7 @@ internal object TemporaryRegisters {
                 temporaryStarts.forEach { chars[it] = 'v' }
 
                 val source = PREFIX + String(chars) + SUFFIX
-                val lexer = smaliFlexLexer(StringReader(source), API_LEVEL)
+                val lexer = smaliFlexLexer(StringReader(source), SMALI_API_LEVEL)
                 val tokens = CommonTokenStream(lexer)
                 val parser = smaliParser(tokens)
                 val tree = parser.smali_file().tree as CommonTree
@@ -405,7 +400,8 @@ internal object TemporaryRegisters {
                         }
 
                         smaliParser.I_REGISTER_LIST -> {
-                            // invoke-custom and invoke-polymorphic have no range call this code can change to.
+                            // The arguments of invoke-custom and invoke-polymorphic are not copied to other
+                            // registers, so these can only be a range call if the registers are consecutive.
                             val canUseRange = opcode.format == Format.Format35c &&
                                     opcode.referenceType != ReferenceType.CALL_SITE
                             list = child.registerTokens().map { token ->

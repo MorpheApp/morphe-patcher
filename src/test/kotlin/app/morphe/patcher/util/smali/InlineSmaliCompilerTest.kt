@@ -29,6 +29,27 @@ internal object InlineSmaliCompilerTest {
     }
 
     @Test
+    fun `compiles instructions added in newer Android versions`() {
+        val proto = "(I)V"
+        mapOf(
+            Opcode.INVOKE_POLYMORPHIC to
+                    "invoke-polymorphic { v0, v1 }, " +
+                    "Ljava/lang/invoke/MethodHandle;->invoke([Ljava/lang/Object;)Ljava/lang/Object;, $proto",
+            Opcode.INVOKE_POLYMORPHIC_RANGE to
+                    "invoke-polymorphic/range { v0 .. v1 }, " +
+                    "Ljava/lang/invoke/MethodHandle;->invoke([Ljava/lang/Object;)Ljava/lang/Object;, $proto",
+            Opcode.INVOKE_CUSTOM to
+                    "invoke-custom { v0 }, call_site_0(\"name\", $proto)@LFoo;->bootstrap(" +
+                    "Ljava/lang/invoke/MethodHandles\$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;" +
+                    ")Ljava/lang/invoke/CallSite;",
+            Opcode.CONST_METHOD_HANDLE to "const-method-handle v0, invoke-static@LFoo;->a(I)V",
+            Opcode.CONST_METHOD_TYPE to "const-method-type v0, $proto"
+        ).forEach { (opcode, smali) ->
+            assertEquals(opcode, smali.toInstruction().opcode)
+        }
+    }
+
+    @Test
     fun `supports branching with own branches`() {
         val method = createMethod()
         val instructionCount = 8

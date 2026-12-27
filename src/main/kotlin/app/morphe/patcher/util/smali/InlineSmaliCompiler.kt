@@ -25,6 +25,12 @@ import org.antlr.runtime.tree.CommonTreeNodeStream
 import java.io.InputStreamReader
 import java.util.*
 
+/**
+ * The API level smali code is compiled for. This is the newest level that has its own DEX version,
+ * so the code can use every instruction, such as `invoke-polymorphic` and `invoke-custom`.
+ */
+internal const val SMALI_API_LEVEL = 35
+
 private const val METHOD_TEMPLATE = """
     .class LInlineCompiler;
     .super Ljava/lang/Object;
@@ -81,7 +87,7 @@ class InlineSmaliCompiler {
                     instructions
                 )
             val reader = InputStreamReader(input.byteInputStream(), Charsets.UTF_8)
-            val lexer: LexerErrorInterface = smaliFlexLexer(reader, 15)
+            val lexer: LexerErrorInterface = smaliFlexLexer(reader, SMALI_API_LEVEL)
             val tokens = CommonTokenStream(lexer as TokenSource)
             val parser = smaliParser(tokens)
             val result = parser.smali_file()
@@ -107,7 +113,8 @@ class InlineSmaliCompiler {
                     errors += msg
                 }
             }
-            dexGen.setDexBuilder(DexBuilder(Opcodes.getDefault()))
+            dexGen.setApiLevel(SMALI_API_LEVEL)
+            dexGen.setDexBuilder(DexBuilder(Opcodes.forApi(SMALI_API_LEVEL)))
             val classDef = dexGen.smali_file()
             if (errors.isNotEmpty()) {
                 throw UncompilableInstructionsException(

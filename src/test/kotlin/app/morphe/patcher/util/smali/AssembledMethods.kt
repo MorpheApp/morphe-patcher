@@ -17,12 +17,14 @@ import org.antlr.runtime.CommonTokenStream
 import org.antlr.runtime.tree.CommonTreeNodeStream
 import java.io.StringReader
 
+private const val API_LEVEL = 34
+
 /**
  * Assembles a smali file. Unlike code added with `addInstructions()`,
  * this does not depend on any code of the patcher.
  */
 internal fun assembleClass(smali: String): ClassDef {
-    val lexer = smaliFlexLexer(StringReader(smali), 34)
+    val lexer = smaliFlexLexer(StringReader(smali), API_LEVEL)
     val tokens = CommonTokenStream(lexer)
     val parser = smaliParser(tokens)
     val tree = parser.smali_file().tree
@@ -32,8 +34,12 @@ internal fun assembleClass(smali: String): ClassDef {
 
     val nodes = CommonTreeNodeStream(tree)
     nodes.tokenStream = tokens
-    val walker = smaliTreeWalker(nodes)
-    walker.setDexBuilder(DexBuilder(Opcodes.forApi(34)))
+    val walker = object : smaliTreeWalker(nodes) {
+        // An instruction that cannot be assembled is otherwise left out.
+        override fun emitErrorMessage(message: String) = error("$message\n$smali")
+    }
+    walker.setApiLevel(API_LEVEL)
+    walker.setDexBuilder(DexBuilder(Opcodes.forApi(API_LEVEL)))
 
     return walker.smali_file()
 }

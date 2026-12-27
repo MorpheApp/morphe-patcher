@@ -12,6 +12,7 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
+import app.morphe.patcher.util.smali.SMALI_API_LEVEL
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
@@ -124,7 +125,7 @@ internal fun MutableClass.addMethod(
 internal fun localRegisterCount(smali: String): Int {
     // A regular expression is not used because obfuscated classes, fields and methods
     // can have the name of a register, such as: La;->v20()V
-    val lexer = smaliFlexLexer(StringReader(smali), 15)
+    val lexer = smaliFlexLexer(StringReader(smali), SMALI_API_LEVEL)
     var highestRegister = -1
     var previousType = Token.EOF
     while (true) {
