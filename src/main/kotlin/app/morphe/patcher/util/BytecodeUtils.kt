@@ -782,6 +782,11 @@ private fun MutableMethod.overrideReturnValue(value: String?, returnLate: Boolea
             addInstructionsAtControlFlowLabel(index, instructions)
         }
     } else {
+        // A method that only throws can have fewer registers than the value it is declared to return.
+        val missingRegisters = 2 - implementation!!.registerCount
+        if (missingRegisters > 0 && (returnType == "J" || returnType == "D")) {
+            addRegistersBeforeParameters(missingRegisters)
+        }
         addInstructions(0, instructions)
     }
 }
@@ -790,7 +795,7 @@ private fun MutableMethod.overrideReturnValue(value: String?, returnLate: Boolea
  * Remove the given AccessFlags from the field.
  */
 fun MutableField.removeFlags(vararg flags: AccessFlags) {
-    val bitField = flags.map { it.value }.reduce { acc, flag -> acc or flag }
+    val bitField = flags.fold(0) { acc, flag -> acc or flag.value }
     this.accessFlags = this.accessFlags and bitField.inv()
 }
 
