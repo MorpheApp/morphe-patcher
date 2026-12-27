@@ -218,7 +218,7 @@ fun Method.cloneParameters() = cloneParameters(
  */
 internal fun Method.cloneParameters(mutableClass : MutableClass) : MutableMethod {
     check (!AccessFlags.STATIC.isSet(accessFlags) || parameters.isNotEmpty()) {
-        "Static method has no no parameter registers to preserve"
+        "Static method has no parameter registers to preserve"
     }
 
     val clonedMethod = cloneMutable(
@@ -341,9 +341,12 @@ fun Method.cloneMutable(
             var destReg = oldFirstParameterRegister
             var pReg = 0
 
+            // The destination register of /from16 is at most v255.
+            fun moveFormat() = if (destReg > 255) "/16" else "/from16"
+
             // Handle `this`.
             if (isNotStatic) {
-                addInstructions(insertIndex++, "move-object/from16 v$destReg, p0")
+                addInstructions(insertIndex++, "move-object${moveFormat()} v$destReg, p0")
                 addedInstructions++
                 destReg += 1
                 pReg += 1
@@ -352,20 +355,20 @@ fun Method.cloneMutable(
             // Handle method parameters.
             for (parameter in parameters) {
                 val opcode = when (parameter.type) {
-                    "J", "D" -> "move-wide/from16"
+                    "J", "D" -> "move-wide"
                     else -> {
                         if (parameter.type.startsWith('L') || parameter.type.startsWith('[')) {
-                            "move-object/from16"
+                            "move-object"
                         } else {
-                            "move/from16"
+                            "move"
                         }
                     }
                 }
 
-                addInstructions(insertIndex++, "$opcode v$destReg, p$pReg")
+                addInstructions(insertIndex++, "$opcode${moveFormat()} v$destReg, p$pReg")
                 addedInstructions++
 
-                val width = if (opcode.startsWith("move-wide")) 2 else 1
+                val width = if (opcode == "move-wide") 2 else 1
                 destReg += width
                 pReg += width
             }

@@ -142,6 +142,25 @@ class BytecodeUtilsTest {
     }
 
     @Test
+    fun `copies parameter registers above v255`() {
+        val mutableClass = mutableClass(
+            registers = 257,
+            parameters = "JLjava/lang/String;I",
+            body = "return-void"
+        )
+        val method = mutableClass.methods.first()
+
+        val (clonedMethod, addedInstructions) = method.addFreeRegisters(2, mutableClass)
+
+        // Original: p0 = v252, p1-p2 = v253-v254 (wide), p3 = v255, p4 = v256.
+        assertEquals(4, addedInstructions)
+        clonedMethod.assertMove(0, Opcode.MOVE_OBJECT_FROM16, 252, 254)
+        clonedMethod.assertMove(1, Opcode.MOVE_WIDE_FROM16, 253, 255)
+        clonedMethod.assertMove(2, Opcode.MOVE_OBJECT_FROM16, 255, 257)
+        clonedMethod.assertMove(3, Opcode.MOVE_16, 256, 258)
+    }
+
+    @Test
     fun `adds no instructions to static method without parameters`() {
         val mutableClass = mutableClass(
             registers = 1,
