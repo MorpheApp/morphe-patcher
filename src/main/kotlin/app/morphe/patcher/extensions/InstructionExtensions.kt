@@ -20,6 +20,7 @@ import com.android.tools.smali.dexlib2.builder.BuilderInstruction
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.builder.Label
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
+import com.android.tools.smali.dexlib2.builder.SwitchLabelElement
 import com.android.tools.smali.dexlib2.builder.instruction.*
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.MethodImplementation
@@ -257,24 +258,37 @@ object InstructionExtensions {
             // The instructions of the method must not be read before all labels are replaced. Reading them adds
             // or removes the nop that aligns a payload, and then the instructions after it have other indices.
             addedInstructions.forEachIndexed { addedIndex, instruction ->
-                if (instruction !is BuilderOffsetInstruction) return@forEachIndexed
+                val withMethodLabels = when (instruction) {
+                    is BuilderOffsetInstruction -> instruction.withTarget(methodLabel(instruction.target))
 
-                val label = methodLabel(instruction.target)
-                val withMethodLabel = when (instruction) {
-                    is BuilderInstruction10t -> BuilderInstruction10t(instruction.opcode, label)
-                    is BuilderInstruction20t -> BuilderInstruction20t(instruction.opcode, label)
-                    is BuilderInstruction21t ->
-                        BuilderInstruction21t(instruction.opcode, instruction.registerA, label)
-                    is BuilderInstruction22t ->
-                        BuilderInstruction22t(instruction.opcode, instruction.registerA, instruction.registerB, label)
-                    is BuilderInstruction30t -> BuilderInstruction30t(instruction.opcode, label)
-                    is BuilderInstruction31t ->
-                        BuilderInstruction31t(instruction.opcode, instruction.registerA, label)
-                    else -> throw IllegalStateException("Unknown offset instruction: ${instruction.opcode}")
+                    is BuilderPackedSwitchPayload -> BuilderPackedSwitchPayload(
+                        // The keys are consecutive numbers. A switch without cases has no first key.
+                        instruction.switchElements.firstOrNull()?.key ?: 0,
+                        instruction.switchElements.map { methodLabel(it.target) }
+                    )
+
+                    is BuilderSparseSwitchPayload -> BuilderSparseSwitchPayload(
+                        instruction.switchElements.map { SwitchLabelElement(it.key, methodLabel(it.target)) }
+                    )
+
+                    else -> return@forEachIndexed
                 }
-                replaceInstruction(index + addedIndex, withMethodLabel)
+                replaceInstruction(index + addedIndex, withMethodLabels)
             }
         }
+    }
+
+    /**
+     * @return The same instruction, but with the label [target].
+     */
+    private fun BuilderOffsetInstruction.withTarget(target: Label): BuilderOffsetInstruction = when (this) {
+        is BuilderInstruction10t -> BuilderInstruction10t(opcode, target)
+        is BuilderInstruction20t -> BuilderInstruction20t(opcode, target)
+        is BuilderInstruction21t -> BuilderInstruction21t(opcode, registerA, target)
+        is BuilderInstruction22t -> BuilderInstruction22t(opcode, registerA, registerB, target)
+        is BuilderInstruction30t -> BuilderInstruction30t(opcode, target)
+        is BuilderInstruction31t -> BuilderInstruction31t(opcode, registerA, target)
+        else -> throw IllegalStateException("Unknown offset instruction: $opcode")
     }
 
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)

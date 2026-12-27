@@ -16,6 +16,7 @@ import com.android.tools.smali.dexlib2.builder.BuilderInstruction
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.SwitchPayload
 import com.android.tools.smali.dexlib2.iface.instruction.formats.ArrayPayload
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import kotlin.test.Test
@@ -92,5 +93,94 @@ internal class AddedLabelsTest {
                 }
             }
         }
+    }
+
+    /**
+     * The key of each case of the only switch instruction, with the instruction it jumps to.
+     */
+    private fun MutableMethod.switchCases(): List<Pair<Int, BuilderInstruction>> {
+        val switch = instructions.single { it.opcode == Opcode.PACKED_SWITCH || it.opcode == Opcode.SPARSE_SWITCH }
+        return (targetOf(switch) as SwitchPayload).switchElements.map { element ->
+            // The offsets of the cases are from the switch instruction, not from the payload.
+            val codeAddress = switch.location.codeAddress + element.offset
+            element.key to instructions.single { it.location.codeAddress == codeAddress }
+        }
+    }
+
+    @Test
+    fun `cases of an added switch jump to the added code and to external labels`() {
+        val packedSwitch = """
+            .packed-switch 0x5
+                :first
+                :external
+                :first
+                :continue
+            .end packed-switch
+        """
+        val sparseSwitch = """
+            .sparse-switch
+                -0x9 -> :first
+                0x2 -> :external
+                0x3 -> :first
+                0x70 -> :continue
+            .end sparse-switch
+        """
+
+        for (codeUnitsBefore in 0..3) {
+            mapOf(
+                "packed-switch v0, :data" to packedSwitch to listOf(5, 6, 7, 8),
+                "sparse-switch v0, :data" to sparseSwitch to listOf(-9, 2, 3, 0x70)
+            ).forEach { (code, keys) ->
+                val (switch, payload) = code
+                val method = method(
+                    4,
+                    "const/4 v0, 0x0\n".repeat(codeUnitsBefore) + "const/4 v0, 0x7\nconst/4 v0, 0x6\nreturn-void"
+                )
+                method.addInstructions(
+                    codeUnitsBefore,
+                    """
+                        $switch
+                        const/4 v1, 0x1
+                        goto :continue
+                        :first
+                        const/4 v1, 0x2
+                        goto :continue
+                        :data
+                        $payload
+                        :continue
+                    """,
+                    ExternalLabel("external", codeUnitsBefore + 1)
+                )
+
+                with(method) {
+                    val cases = switchCases()
+                    assertEquals(keys, cases.map { it.first })
+                    assertEquals(
+                        listOf(2, 6, 2, 7),
+                        cases.map { it.second.literal },
+                        "$switch code units before: $codeUnitsBefore"
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a switch without cases can be added`() {
+        val method = method(2, "const/4 v0, 0x0\nreturn-void")
+
+        method.addInstructions(
+            1,
+            """
+                packed-switch v0, :data
+                goto :continue
+                :data
+                .packed-switch 0x0
+                .end packed-switch
+                :continue
+            """
+        )
+
+        assertEquals(emptyList(), method.switchCases())
     }
 }
