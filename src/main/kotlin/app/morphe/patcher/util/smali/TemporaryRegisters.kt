@@ -135,6 +135,8 @@ internal object TemporaryRegisters {
      *                     registers do not fit its instructions. Registers are not added to the method
      *                     for such code, so the register numbers of its parameters stay the same.
      * @param canAddInstructions If registers can be copied with instructions added to the code.
+     * @param asOriginalInstruction If the code takes the place of the instruction at [index], and is then
+     *                              in the same try blocks, instead of going before it.
      * @return The prepared code, or null if [smali] has no temporary registers and either [fitRegisters]
      *         is false or all of its registers fit its instructions.
      * @throws PatchException If the temporary registers cannot be replaced or the registers cannot be fit.
@@ -145,7 +147,8 @@ internal object TemporaryRegisters {
         smali: String,
         externalLabelIndices: List<Int> = emptyList(),
         fitRegisters: Boolean = false,
-        canAddInstructions: Boolean = true
+        canAddInstructions: Boolean = true,
+        asOriginalInstruction: Boolean = false
     ): Prepared? {
         val tokens = temporaryRegisterTokens(smali)
         val hasTemporaryRegisters = tokens.isNotEmpty()
@@ -168,6 +171,7 @@ internal object TemporaryRegisters {
                     snippet,
                     externalLabelIndices,
                     canAddRegisters = hasTemporaryRegisters,
+                    asOriginalInstruction = asOriginalInstruction,
                     copies = copies
                 )
 
@@ -742,6 +746,7 @@ internal object TemporaryRegisters {
 
     /**
      * @param canAddRegisters If registers can be added to the method when not enough registers are free.
+     * @param asOriginalInstruction If the code takes the place of the instruction at [index].
      * @param copies The copies of v and p registers added to the code, if any.
      */
     private class Allocation(
@@ -750,6 +755,7 @@ internal object TemporaryRegisters {
         private val snippet: Snippet,
         private val externalLabelIndices: List<Int>,
         private val canAddRegisters: Boolean,
+        private val asOriginalInstruction: Boolean,
         private val copies: Copies?
     ) {
         private val registerCount = method.implementation!!.registerCount
@@ -901,6 +907,7 @@ internal object TemporaryRegisters {
                 index = index,
                 numberOfFreeRegistersNeeded = blocks.sumOf { it.size },
                 registersToExclude = excluded,
+                asOriginalInstruction = asOriginalInstruction,
                 includeLiveBefore = snippet.fallsThrough,
                 alsoLiveAt = externalLabelIndices,
                 localsAtStart = localsAtStart

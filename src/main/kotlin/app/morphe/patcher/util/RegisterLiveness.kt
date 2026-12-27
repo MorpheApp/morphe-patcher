@@ -72,9 +72,8 @@ internal class RegisterLiveness(method: Method) {
          */
         fun targetIndex(index: Int): Int {
             val instruction = instructions[index]
-            // addInstructionsAtControlFlowLabel adds the same instruction a second time for a moment,
-            // and the code offset of a builder instruction is from the location it was added at last.
-            // The label of the target is right for both.
+            // The code offset of a builder instruction is from the location it was added at last,
+            // so the label of the target is used, which is also right for an instruction added twice.
             if (instruction is BuilderOffsetInstruction) return instruction.target.location.index
             return indexAt(codeOffsets[index] + (instruction as OffsetInstruction).codeOffset)
         }

@@ -184,11 +184,28 @@ object InstructionExtensions {
         index: Int,
         smaliInstructions: String,
         vararg externalLabels: ExternalLabel
+    ) = addInstructions(index, smaliInstructions, externalLabels, atLabel = false)
+
+    /**
+     * @param atLabel If the labels of the instruction at [index] are moved to the first added instruction,
+     *                so code that jumps to the instruction also runs the added instructions.
+     *                The added instructions are then also in the try blocks the instruction is in.
+     */
+    internal fun MutableMethod.addInstructions(
+        index: Int,
+        smaliInstructions: String,
+        externalLabels: Array<out ExternalLabel>,
+        atLabel: Boolean
     ) {
+        // Fails before anything is changed if there is no instruction with labels.
+        if (atLabel) getInstruction(index)
+
         // Resolve the external label indices before any instructions are added.
         val externalLabelIndices = externalLabels.map { externalLabelIndex(it) }
 
-        var prepared = TemporaryRegisters.prepare(this, index, smaliInstructions, externalLabelIndices)
+        var prepared = TemporaryRegisters.prepare(
+            this, index, smaliInstructions, externalLabelIndices, asOriginalInstruction = atLabel
+        )
 
         // Add the end instruction and a dummy instruction for each external label.
         fun nopSmali(smali: String) =
@@ -204,14 +221,15 @@ object InstructionExtensions {
         } catch (e: UncompilableInstructionsException) {
             // Registers that do not fit their instructions are changed the same as in code with temporary registers.
             prepared = TemporaryRegisters.prepare(
-                this, index, smaliInstructions, externalLabelIndices, fitRegisters = true
+                this, index, smaliInstructions, externalLabelIndices, fitRegisters = true,
+                asOriginalInstruction = atLabel
             ) ?: throw e
             prepared.compile(nopSmali(prepared.smali))
         }
 
         // Nothing can fail after this, so a failure leaves the method unchanged.
         prepared?.addRegisters(this)
-        addCompiledInstructions(index, compiledInstructions, externalLabelIndices)
+        addCompiledInstructions(index, compiledInstructions, externalLabelIndices, atLabel)
     }
 
     /**
@@ -227,17 +245,28 @@ object InstructionExtensions {
      * @param compiledInstructions The compiled instructions, followed by the instruction of
      * [END_INSTRUCTION_SMALI] and a dummy instruction for each of the [externalLabelIndices].
      * @param externalLabelIndices The indices of the instructions of the method the dummy instructions are for.
+     * @param atLabel If the labels of the instruction at [index] are moved to the first added instruction.
      */
     private fun MutableMethod.addCompiledInstructions(
         index: Int,
         compiledInstructions: List<BuilderInstruction>,
-        externalLabelIndices: List<Int>
+        externalLabelIndices: List<Int>,
+        atLabel: Boolean = false
     ) {
         val addedCount = compiledInstructions.size - externalLabelIndices.size - 1
         val addedInstructions = compiledInstructions.subList(0, addedCount)
+        if (addedInstructions.isEmpty()) return
 
         implementation!!.apply {
-            addInstructions(index, addedInstructions)
+            if (atLabel) {
+                // Labels are kept by the location of an instruction. The first added instruction takes the
+                // location of the instruction at the index, which is added again after the added instructions.
+                val original = newLabelForIndex(index).location.instruction as BuilderInstruction
+                replaceInstruction(index, addedInstructions.first())
+                addInstructions(index + 1, addedInstructions.drop(1) + original)
+            } else {
+                addInstructions(index, addedInstructions)
+            }
 
             // Creates a label for the instruction of the method that a compiled label points to.
             fun methodLabel(compiledLabel: Label): Label {

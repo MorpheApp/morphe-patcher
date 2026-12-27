@@ -30,12 +30,8 @@ package app.morphe.patcher.util
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.InstructionFilter
-import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.externalLabelIndex
-import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.extensions.InstructionExtensions.removeInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.PatchException
@@ -153,26 +149,7 @@ fun MutableMethod.addInstructionsAtControlFlowLabel(
     instructions: String,
     vararg externalLabels: ExternalLabel
 ) {
-    // Resolve the label indices before the original instruction is duplicated,
-    // and move labels at or after the insert index past the duplicated instruction.
-    // A label for the original instruction then points to the duplicate, which is kept.
-    val adjustedLabels = externalLabels.map { label ->
-        val targetIndex = externalLabelIndex(label)
-        ExternalLabel(label.name, if (targetIndex >= insertIndex) targetIndex + 1 else targetIndex)
-    }.toTypedArray()
-
-    // Duplicate original instruction and add to +1 index.
-    addInstruction(insertIndex + 1, getInstruction(insertIndex))
-
-    // Add patch code at same index as duplicated instruction,
-    // so it uses the original instruction control flow label.
-    addInstructions(insertIndex + 1, instructions, *adjustedLabels)
-
-    // Remove original non duplicated instruction.
-    removeInstruction(insertIndex)
-
-    // Original instruction is now after the inserted patch instructions,
-    // and the original control flow label is on the first instruction of the patch code.
+    addInstructions(insertIndex, instructions, externalLabels, atLabel = true)
 }
 
 /**

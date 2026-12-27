@@ -505,7 +505,6 @@ class TemporaryRegistersTest {
             returnType = "I"
         )
 
-        // The if-eqz is added twice for a moment, and its target must still be found.
         method.addInstructionsAtControlFlowLabel(
             2,
             """
