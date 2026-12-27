@@ -1123,6 +1123,9 @@ open class Fingerprint private constructor(
 
     // Holds a reference to all constructed fingerprints so that they can be later cleared.
     internal companion object {
+        /**
+         * Guarded by itself, since patch bundles can be loaded on several threads at a time.
+         */
         private val fingerprintList = mutableListOf<WeakReference<Fingerprint>>()
 
         private val logger = Logger.getLogger(Fingerprint::class.java.name)
@@ -1168,12 +1171,14 @@ open class Fingerprint private constructor(
             value?.let(::ConstantValue)
 
         fun clearFingerprints() {
-            // Fingerprints declared as objects are used again if the same patches are applied again,
-            // so only references to fingerprints that no longer exist are removed.
-            fingerprintList.removeAll { reference ->
-                val fingerprint = reference.get()
-                fingerprint?.clearMatch()
-                fingerprint == null
+            synchronized(fingerprintList) {
+                // Fingerprints declared as objects are used again if the same patches are applied again,
+                // so only references to fingerprints that no longer exist are removed.
+                fingerprintList.removeAll { reference ->
+                    val fingerprint = reference.get()
+                    fingerprint?.clearMatch()
+                    fingerprint == null
+                }
             }
         }
     }
@@ -1309,7 +1314,7 @@ open class Fingerprint private constructor(
             throw IllegalArgumentException("Cannot specify both definingClass and classFingerprint")
         }
 
-        fingerprintList.add(WeakReference(this))
+        synchronized(fingerprintList) { fingerprintList += WeakReference(this) }
     }
 
     @Suppress("ktlint:standard:backing-property-naming")

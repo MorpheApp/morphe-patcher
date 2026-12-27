@@ -9,6 +9,8 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -248,6 +250,33 @@ internal object FingerprintTest {
         }
 
         assertNotNull(fingerprint.filters)
+    }
+
+    @Test
+    fun `clearFingerprints clears fingerprints declared on several threads`() {
+        var value = "first"
+        val threadCount = 8
+        val started = CountDownLatch(threadCount)
+        val executor = Executors.newFixedThreadPool(threadCount)
+        val filters = try {
+            (1..threadCount).map {
+                executor.submit<List<Pair<Fingerprint, NewInstanceFilter>>> {
+                    started.countDown()
+                    started.await()
+                    List(2000) {
+                        val filter = newInstance(type = { "Lcom/test/$value;" })
+                        Fingerprint(filters = listOf(filter)) to filter
+                    }
+                }
+            }.flatMap { it.get() }
+        } finally {
+            executor.shutdown()
+        }
+
+        assertTrue(filters.all { (_, filter) -> filter.typeValue == "Lcom/test/first;" })
+        value = "second"
+        Fingerprint.clearFingerprints()
+        assertEquals(0, filters.count { (_, filter) -> filter.typeValue != "Lcom/test/second;" })
     }
 
     @Test
