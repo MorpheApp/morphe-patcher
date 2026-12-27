@@ -6,6 +6,8 @@
 package app.morphe.patcher
 
 import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.iface.ClassDef
+import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -768,5 +770,37 @@ internal object FingerprintBuilderTest {
         assertEquals(2, fp.parameters?.size)
         assertEquals(1, fp.strings?.size)
         assertNotNull(fp.custom)
+    }
+
+    @Test
+    fun `every constructor with string filters keeps what is declared`() {
+        val type = { "La;" }
+        val types = { listOf("La;") }
+        val flags = listOf(AccessFlags.PUBLIC)
+        val filters = listOf(string("filter"))
+        val strings = listOf(string("text"))
+        val custom = { _: Method, _: ClassDef -> true }
+
+        // The lambda each constructor takes, the same for all others that are declared.
+        listOf(
+            Fingerprint(definingClass = type, superclass = "Ls;", interfaces = listOf("Li;"), name = "name", accessFlags = flags, returnType = "Lr;", parameters = listOf("Lp;"), filters = filters, strings = strings, custom = custom) to "La; Ls; [Li;] Lr; [Lp;]",
+            Fingerprint(definingClass = "Ld;", superclass = type, interfaces = listOf("Li;"), name = "name", accessFlags = flags, returnType = "Lr;", parameters = listOf("Lp;"), filters = filters, strings = strings, custom = custom) to "Ld; La; [Li;] Lr; [Lp;]",
+            Fingerprint(definingClass = "Ld;", superclass = "Ls;", interfaces = types, name = "name", accessFlags = flags, returnType = "Lr;", parameters = listOf("Lp;"), filters = filters, strings = strings, custom = custom) to "Ld; Ls; [La;] Lr; [Lp;]",
+            Fingerprint(definingClass = "Ld;", superclass = "Ls;", interfaces = listOf("Li;"), name = "name", accessFlags = flags, returnType = type, parameters = listOf("Lp;"), filters = filters, strings = strings, custom = custom) to "Ld; Ls; [Li;] La; [Lp;]",
+            Fingerprint(definingClass = "Ld;", superclass = "Ls;", interfaces = listOf("Li;"), name = "name", accessFlags = flags, returnType = "Lr;", parameters = types, filters = filters, strings = strings, custom = custom) to "Ld; Ls; [Li;] Lr; [La;]",
+            Fingerprint(definingClass = { "Ld;" }, superclass = { "Ls;" }, interfaces = { listOf("Li;") }, name = "name", accessFlags = flags, returnType = { "Lr;" }, parameters = { listOf("Lp;") }, filters = filters, strings = strings, custom = custom) to "Ld; Ls; [Li;] Lr; [Lp;]",
+            Fingerprint(superclass = { "Ls;" }, interfaces = { listOf("Li;") }, name = "name", accessFlags = flags, returnType = { "Lr;" }, parameters = { listOf("Lp;") }, filters = filters, strings = strings, custom = custom) to "null Ls; [Li;] Lr; [Lp;]",
+            Fingerprint(interfaces = { listOf("Li;") }, name = "name", accessFlags = flags, returnType = { "Lr;" }, parameters = { listOf("Lp;") }, filters = filters, strings = strings, custom = custom) to "null null [Li;] Lr; [Lp;]",
+            Fingerprint(name = "name", accessFlags = flags, returnType = { "Lr;" }, parameters = { listOf("Lp;") }, filters = filters, strings = strings, custom = custom) to "null null null Lr; [Lp;]"
+        ).forEachIndexed { index, (fingerprint, expected) ->
+            fingerprint.apply {
+                assertEquals(expected, "$definingClass $superclass $interfaces $returnType $parameters", "$index")
+                assertEquals("name", name, "$index")
+                assertEquals(AccessFlags.PUBLIC.value, accessFlags, "$index")
+                assertEquals(filters, this.filters, "$index")
+                assertEquals(listOf("text"), this.strings, "$index")
+                assertEquals<Any?>(custom, this.custom, "$index")
+            }
+        }
     }
 }

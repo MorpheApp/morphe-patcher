@@ -27,6 +27,11 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableArrayEncodedValue
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableStringEncodedValue
 import com.android.tools.smali.dexlib2.AnnotationVisibility
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11n
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11x
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableTypeReference
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -846,5 +851,37 @@ internal object MutableAnnotationElementTest {
         mutableElement.setName("newName")
 
         assertEquals("newName", mutableElement.name)
+    }
+
+    @Test
+    fun `swapped instructions and added catch blocks of a method are written`() {
+        val method = ImmutableMethod(
+            "LTest;", "test", null, "V", AccessFlags.PUBLIC.value or AccessFlags.STATIC.value, null, null,
+            ImmutableMethodImplementation(
+                1,
+                listOf(
+                    ImmutableInstruction10x(Opcode.NOP),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ImmutableInstruction11x(Opcode.MOVE_EXCEPTION, 0),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID)
+                ),
+                null, null
+            )
+        ).toMutable()
+        val implementation = method.implementation!!
+
+        implementation.swapInstructions(0, 1)
+        assertEquals(listOf(Opcode.CONST_4, Opcode.NOP), implementation.instructions.take(2).map { it.opcode })
+
+        val (start, middle, end, handler) = listOf(0, 1, 2, 3).map(implementation::newLabelForIndex)
+        implementation.addCatch("Ljava/lang/Exception;", start, middle, handler)
+        implementation.addCatch(ImmutableTypeReference("Ljava/lang/Error;"), start, middle, handler)
+        implementation.addCatch(middle, end, handler)
+
+        assertEquals(
+            listOf("0 Ljava/lang/Exception;", "0 Ljava/lang/Error;", "1 null"),
+            implementation.tryBlocks.map { "${it.startCodeAddress} ${it.exceptionHandlers.single().exceptionType}" }
+        )
     }
 }

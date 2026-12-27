@@ -6,7 +6,11 @@
 package app.morphe.patcher.util.proxy.mutableTypes.encodedValue
 
 import app.morphe.patcher.util.proxy.mutableTypes.encodedValue.MutableEncodedValue.Companion.toMutable
+import com.android.tools.smali.dexlib2.MethodHandleType
+import com.android.tools.smali.dexlib2.ValueType
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodHandleReference
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodProtoReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableTypeReference
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableAnnotationEncodedValue
@@ -21,6 +25,8 @@ import com.android.tools.smali.dexlib2.immutable.value.ImmutableFloatEncodedValu
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableIntEncodedValue
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableLongEncodedValue
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableMethodEncodedValue
+import com.android.tools.smali.dexlib2.immutable.value.ImmutableMethodHandleEncodedValue
+import com.android.tools.smali.dexlib2.immutable.value.ImmutableMethodTypeEncodedValue
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableNullEncodedValue
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableShortEncodedValue
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableStringEncodedValue
@@ -349,5 +355,46 @@ internal object MutableEncodedValueTest {
 
         val elements = mutable.elements
         assertTrue(elements is MutableSet)
+    }
+
+    @Test
+    fun `values that hold a reference can be changed`() {
+        val field = ImmutableFieldReference("LTest;", "field", "I")
+        val otherField = ImmutableFieldReference("LOther;", "other", "J")
+        val method = ImmutableMethodReference("LTest;", "method", listOf("I"), "V")
+        val otherMethod = ImmutableMethodReference("LOther;", "other", emptyList(), "I")
+        val proto = ImmutableMethodProtoReference(listOf("I"), "V")
+        val otherProto = ImmutableMethodProtoReference(emptyList(), "J")
+        val handle = ImmutableMethodHandleReference(MethodHandleType.INVOKE_STATIC, method)
+        val otherHandle = ImmutableMethodHandleReference(MethodHandleType.STATIC_GET, otherField)
+
+        (ImmutableFieldEncodedValue(field).toMutable() as MutableFieldEncodedValue).apply {
+            assertEquals(ValueType.FIELD, valueType)
+            assertEquals<Any>(field, value)
+            value = otherField
+            assertEquals<Any>(ImmutableFieldEncodedValue(otherField), this)
+        }
+        (ImmutableEnumEncodedValue(field).toMutable() as MutableEnumEncodedValue).apply {
+            value = otherField
+            assertEquals<Any>(ImmutableEnumEncodedValue(otherField), this)
+        }
+        (ImmutableMethodEncodedValue(method).toMutable() as MutableMethodEncodedValue).apply {
+            value = otherMethod
+            assertEquals<Any>(ImmutableMethodEncodedValue(otherMethod), this)
+        }
+        (ImmutableMethodTypeEncodedValue(proto).toMutable() as MutableMethodTypeEncodedValue).apply {
+            assertEquals<Any>(proto, value)
+            value = otherProto
+            assertEquals<Any>(ImmutableMethodTypeEncodedValue(otherProto), this)
+        }
+        (ImmutableMethodHandleEncodedValue(handle).toMutable() as MutableMethodHandleEncodedValue).apply {
+            assertEquals<Any>(handle, value)
+            value = otherHandle
+            assertEquals<Any>(ImmutableMethodHandleEncodedValue(otherHandle), this)
+        }
+        (ImmutableAnnotationEncodedValue("LTest;", emptySet()).toMutable() as MutableAnnotationEncodedValue).apply {
+            type = "LOther;"
+            assertEquals<Any>(ImmutableAnnotationEncodedValue("LOther;", emptySet()), this)
+        }
     }
 }

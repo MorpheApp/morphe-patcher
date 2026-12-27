@@ -11,6 +11,7 @@ import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -703,5 +704,36 @@ internal object CompatibilityTest {
         assertDoesNotThrow {
             AppTarget(version = null, versionCodes = mapOf())
         }
+    }
+
+    @Test
+    fun `the copy function of old patch bundles keeps the form factor`() {
+        val compatibility = Compatibility(
+            packageName = "com.example",
+            name = "Example app",
+            appIconColor = 0xFF0000,
+            targets = listOf(AppTarget(version = "1.0.0")),
+            formFactor = FormFactor.WEARABLE
+        )
+        val targets = listOf(AppTarget(version = "2.0.0"))
+        val signature = "ab".repeat(32)
+
+        val copy = Compatibility::class.java.getMethod(
+            "copy", String::class.java, String::class.java, String::class.java, ApkFileType::class.java,
+            Int::class.javaObjectType, Set::class.java, List::class.java
+        ).invoke(
+            compatibility, "com.other", "Other app", "Description", ApkFileType.APKM, 0x00FF00, setOf(signature), targets
+        ) as Compatibility
+
+        assertEquals("com.other", copy.packageName)
+        assertEquals("Other app", copy.name)
+        assertEquals("Description", copy.description)
+        assertEquals(ApkFileType.APKM, copy.apkFileType)
+        assertEquals(0x00FF00, copy.appIconColor)
+        assertEquals(setOf(signature), copy.signatures)
+        assertEquals(targets, copy.targets)
+        assertEquals(FormFactor.WEARABLE, copy.formFactor)
+        assertTrue(copy.supports("2.0.0"))
+        assertFalse(copy.supports("1.0.0"))
     }
 }

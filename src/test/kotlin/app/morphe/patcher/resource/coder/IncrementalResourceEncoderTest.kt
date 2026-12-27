@@ -8,6 +8,7 @@ package app.morphe.patcher.resource.coder
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.ByteInputSource
 import com.reandroid.arsc.chunk.PackageBlock
+import com.reandroid.arsc.chunk.PolicyFlag
 import com.reandroid.arsc.chunk.xml.ResXmlDocument
 import com.reandroid.arsc.value.ResConfig
 import com.reandroid.arsc.value.DataType
@@ -19,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.StringReader
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.logging.Handler
@@ -421,6 +423,80 @@ internal class IncrementalResourceEncoderTest {
             assertNotNull(overlayable)
             assertEquals(1, pkg.overlayableList.size())
         }
+    }
+
+    /** The test app with two overlayables, of which only the first has an actor. */
+    private fun apkWithOverlayables(tempDir: File): File {
+        val apk = tempDir.resolve("overlayables.apk")
+        ApkModule.loadApkFile(ResourceTestApk.build(tempDir)).use { module ->
+            module.tableBlock.pickOne().overlayableList.parse(
+                XMLFactory.newPullParser(
+                    StringReader(
+                        """<resources><overlayable name="Theme" actor="overlay://theme"><policy type="public">""" +
+                                """<item type="color" name="accent"/></policy></overlayable>""" +
+                                """<overlayable name="Texts"><policy type="system|vendor">""" +
+                                """<item type="string" name="app_name"/></policy></overlayable></resources>"""
+                    )
+                )
+            )
+            module.tableBlock.refreshFull()
+            module.writeApk(apk)
+        }
+        return apk
+    }
+
+    /** The overlayables of the app: the name, the actor, and the resources by the policies they are for. */
+    private fun overlayablesOf(apk: File) = ApkModule.loadApkFile(apk).use { module ->
+        val pkg = module.tableBlock.pickOne()
+        (0 until pkg.overlayableList.size()).map { pkg.overlayableList.get(it) }.map { overlayable ->
+            Triple(
+                overlayable.name,
+                overlayable.actor.orEmpty(),
+                overlayable.policies().asSequence().associate { policy ->
+                    PolicyFlag.toString(policy.flags) to
+                            (0 until policy.size()).map { pkg.tableBlock.getResource(policy.get(it).get()).name }
+                }
+            )
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
+    fun `overlayables of the app can be changed`(mode: Mode, @TempDir tempDir: File) {
+        val (apk, coder) = decode(mode, tempDir, apk = apkWithOverlayables(tempDir))
+        val theme = Triple("Theme", "overlay://theme", mapOf("public" to listOf("accent")))
+        val texts = Triple("Texts", "", mapOf("system|vendor" to listOf("app_name")))
+        assertEquals(listOf(theme, texts), overlayablesOf(apk))
+
+        assertTrue("res/values/overlayable.xml" in coder.listDecodableFiles("res/values/*.xml"))
+        coder.getFile("res/values/overlayable.xml", null, true).edit { it.replace("overlay://theme", "overlay://other") }
+
+        val output = encode(coder, mode, tempDir)
+
+        assertEquals(listOf(theme.copy(second = "overlay://other"), texts), overlayablesOf(output))
+    }
+
+    @Test
+    fun `overlayables a patch declares are merged into those of the app`(@TempDir tempDir: File) {
+        val (_, coder) = decode(Mode.ON_REQUEST, tempDir, apk = apkWithOverlayables(tempDir))
+
+        // Written without reading what the app declares.
+        coder.getFile("res/values/overlayable.xml", null, false).apply { parentFile.mkdirs() }.writeText(
+            """<resources><overlayable name="Theme"><policy type="odm">""" +
+                    """<item type="string" name="app_name"/></policy></overlayable></resources>"""
+        )
+
+        val output = encode(coder, Mode.ON_REQUEST, tempDir)
+
+        assertEquals(
+            listOf(
+                Triple(
+                    "Theme", "overlay://theme", mapOf("public" to listOf("accent"), "odm" to listOf("app_name"))
+                ),
+                Triple("Texts", "", mapOf("system|vendor" to listOf("app_name")))
+            ),
+            overlayablesOf(output)
+        )
     }
 
     @ParameterizedTest(name = "{0}")

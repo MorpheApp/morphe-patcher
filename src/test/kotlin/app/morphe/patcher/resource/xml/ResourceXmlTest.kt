@@ -5,6 +5,7 @@
 
 package app.morphe.patcher.resource.xml
 
+import app.morphe.patcher.patch.readXml
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.resource.coder.ArsclibResourceCoder
 import app.morphe.patcher.resource.coder.ResourceTestApk
@@ -23,6 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.w3c.dom.Element
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -810,6 +812,143 @@ internal class ResourceXmlTest {
         assertEquals(0, a.index)
         assertEquals(1, b.index)
         assertEquals(0, b.children.single().index)
+    }
+
+    /** Everything in the element: the attributes, and the text and elements in document order. */
+    private fun XmlElement.describeContent(): String = buildString {
+        append("<$tag")
+        attributeNames.filter { !it.startsWith("xmlns") }.sorted().forEach { append(" $it=\"${attribute(it)}\"") }
+        append(">")
+        (this@describeContent as ElementBase).contentNodes().forEach { node ->
+            append(if (node is XmlElement) node.describeContent() else node)
+        }
+        append("</$tag>")
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [1, 2, 3, 4, 5, 6, 7, 8])
+    fun `a compiled file changes as a text file does`(seed: Int) {
+        val coder = coder()
+        val random = Random(seed)
+        val attributes = mapOf(
+            "android:text" to listOf("text", "@string/hello", "@string/keep"),
+            "android:visibility" to listOf("gone", "invisible"),
+            "android:layout_width" to listOf("fill_parent", "wrap_content"),
+            "android:id" to listOf("@id/existing_view", "@id/added_view"),
+            "style" to listOf("@style/S"),
+            "class" to listOf("com.test.View", "com.test.Other")
+        )
+        val tags = listOf("View", "TextView", "com.test.View")
+        val text = readXml(
+            """<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                android:id="@id/existing_view" android:text="@string/hello"/>""".byteInputStream()
+        )
+        // Declares the id that nothing has yet.
+        coder.xml("res/values/ids.xml").use { it.root.appendChild("item") { setAttribute("type", "id"); setAttribute("name", "added_view") } }
+
+        coder.xml("res/layout/main.xml").use { compiled ->
+            val documents = listOf(compiled, text)
+            repeat(300) { step ->
+                val elements = documents.map { it.elements().toList() }
+                assertEquals(elements[1].size, elements[0].size)
+                val position = random.nextInt(elements[1].size)
+                val other = random.nextInt(elements[1].size)
+                val childCount = elements[1][position].children.size
+                val index = random.nextInt(childCount + 1)
+                val tag = tags.random(random)
+                val (name, values) = attributes.entries.random(random)
+                val value = values.random(random)
+                val action = random.nextInt(if (elements[1].size > 60) 5 else 11)
+
+                elements.forEach { list ->
+                    val element = list[position]
+                    when (action) {
+                        0 -> if (element.parent != null) element.remove()
+                        1 -> if (step % 5 == 0) element.removeChildren()
+                        2 -> element.removeAttribute(name)
+                        3 -> if (element.children.isEmpty()) element.text = value
+                        4 -> element.tag = tag
+                        5, 6 -> element.setAttribute(name, value)
+                        7 -> element.appendChild(tag) { setAttribute(name, value) }
+                        8 -> element.insertChild(index, tag) { this.text = value }
+                        9 -> element.insertCopy(index, list[other])
+                        10 -> element.copyAttributesFrom(list[other])
+                    }
+                }
+                assertEquals(text.root.describeContent(), compiled.root.describeContent(), "step $step action $action")
+                assertEquals(
+                    text.elements().map { it.index }.toList(), compiled.elements().map { it.index }.toList(), "step $step"
+                )
+            }
+        }
+
+        encodeAndReopen(coder).xml("res/layout/main.xml").use { written ->
+            assertEquals(text.root.describeContent(), written.root.describeContent())
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [1, 2, 3, 4, 5, 6, 7, 8])
+    fun `any order of changes to a values file gives the expected resources`(seed: Int) {
+        val coder = coder()
+        val random = Random(seed)
+        val path = "res/values/strings.xml"
+        fun ResourceXml.texts() = root.children.associate { it.attribute("name")!! to it.text }
+
+        // What the file must hold: the text of each resource by its name.
+        val expected = coder.xml(path).use { it.texts() }.toMutableMap()
+        val names = expected.keys + (1..6).map { "added_$it" }
+
+        var step = 0
+        repeat(12) {
+            coder.xml(path).use { xml ->
+                repeat(random.nextInt(8)) {
+                    step++
+                    val name = names.random(random)
+                    val text = "text $step"
+                    val existing = xml.resourceOrNull(name)
+                    val message = "step $step $name"
+                    assertEquals(expected[name], existing?.text, message)
+                    if (existing == null) {
+                        // Added before or after its name is set, and maybe removed again.
+                        // Only inserting loads the other resources.
+                        val added = if (random.nextInt(4) == 0) xml.root.insertChild(0, "string") else xml.root.appendChild("string")
+                        added.text = text
+                        added.setAttribute("name", name)
+                        if (random.nextInt(4) == 0) added.remove() else expected[name] = text
+                        return@repeat
+                    }
+
+                    when (random.nextInt(5)) {
+                        0 -> {
+                            existing.text = text
+                            expected[name] = text
+                        }
+                        1 -> {
+                            existing.remove()
+                            expected -= name
+                        }
+                        2 -> names.firstOrNull { it !in expected }?.let { newName ->
+                            existing.setAttribute("name", newName)
+                            expected[newName] = expected.remove(name)!!
+                        }
+                        3 -> {
+                            existing.remove()
+                            xml.root.appendChild("string") {
+                                setAttribute("name", name)
+                                this.text = text
+                            }
+                            expected[name] = text
+                        }
+                        4 -> if (random.nextInt(3) == 0) assertEquals(expected, xml.texts(), message)
+                    }
+                }
+                if (random.nextInt(3) == 0) assertEquals(expected, xml.texts(), "step $step")
+            }
+        }
+
+        coder.xml(path).use { assertEquals(expected, it.texts()) }
+        encodeAndReopen(coder).xml(path).use { assertEquals(expected, it.texts()) }
     }
 
     @Test

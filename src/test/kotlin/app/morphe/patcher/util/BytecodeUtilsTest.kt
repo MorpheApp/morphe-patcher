@@ -29,6 +29,8 @@ import app.morphe.patcher.PatcherContext
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.fieldAccess
+import app.morphe.patcher.methodCall
 import app.morphe.patcher.opcode
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
@@ -43,6 +45,7 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.iface.ClassDef
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
@@ -68,6 +71,7 @@ import org.antlr.runtime.tree.CommonTreeNodeStream
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.StringReader
+import java.lang.reflect.InvocationTargetException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -748,5 +752,69 @@ class BytecodeUtilsTest {
         val mutableClass = mutableClass(registers = 1, modifiers = "public static", body = "return-void")
 
         assertFailsWith<IllegalStateException> { mutableClass.methods.first().cloneParameters(mutableClass) }
+    }
+
+    @Test
+    fun `what an instruction match refers to is found`() = patching(
+        classWithMethods(
+            "LA;",
+            "caller" to """
+                const-string v0, "text"
+                invoke-virtual { p0, p1 }, LA;->called(I)V
+                sget v0, LFields;->value:I
+                return-void
+            """,
+            "called" to "return-void"
+        ),
+        ImmutableClassDef(
+            "LFields;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;", null, null, null,
+            listOf("other" to "I", "value" to "J", "value" to "I").map { (name, type) ->
+                ImmutableField("LFields;", name, type, AccessFlags.STATIC.value, null, null, null)
+            },
+            null
+        )
+    ) {
+        val fingerprint = Fingerprint(
+            name = "caller",
+            filters = listOf(string("text"), methodCall(name = "called"), fieldAccess(name = "value"))
+        )
+        val (text, call, field) = fingerprint.instructionMatches
+
+        assertEquals("LA;->called(I)V", call.methodReference.toString())
+        assertEquals("LFields;->value:I", field.fieldReference.toString())
+        assertSame(mutableClassDefBy("LA;").methods.single { it.name == "called" }, call.getMethodCalled())
+        assertSame(mutableClassDefBy("LFields;").fields.single { it.toString() == "LFields;->value:I" }, field.getFieldAccessed())
+        listOf(text, field).forEach { assertFailsWith<IllegalArgumentException> { it.methodReference } }
+        listOf(text, call).forEach { assertFailsWith<IllegalArgumentException> { it.fieldReference } }
+        assertTrue("LA;->caller(I)V" in fingerprint.match().toString(), fingerprint.match().toString())
+        assertTrue("index=1" in call.toString(), call.toString())
+    }
+
+    @Suppress("DEPRECATION_ERROR")
+    @Test
+    fun `a compiled patch can navigate from method to method`() = patching(
+        classWithMethods(
+            "LA;",
+            "start" to "nop\ninvoke-virtual { p0, p1 }, LA;->middle(I)V\nreturn-void",
+            "middle" to "const-string v0, \"\"\ninvoke-virtual { p0, p1 }, LA;->end(I)V\nreturn-void",
+            "end" to "return-void"
+        )
+    ) {
+        val type = Class.forName("app.morphe.patcher.util.MethodNavigator")
+        fun navigator() = BytecodePatchContext::class.java.getMethod("navigate", MethodReference::class.java)
+            .invoke(PatcherContext.current!!.bytecodeContext, ImmutableMethodReference("LA;", "start", listOf("I"), "V"))
+        fun Any.to(vararg index: Int) = type.getMethod("to", IntArray::class.java).invoke(this, index)
+        fun Any.original() = type.getMethod("original").invoke(this).toString()
+
+        assertEquals("LA;->start(I)V", navigator().original())
+        assertEquals("LA;->middle(I)V", navigator().to(1).original())
+        assertEquals("LA;->end(I)V", navigator().to(1, 1).original())
+        val isInvoke = { instruction: Instruction -> instruction.opcode == Opcode.INVOKE_VIRTUAL }
+        val byPredicate = type.getMethod("to", Int::class.java, Function1::class.java).invoke(navigator(), 0, isInvoke)
+        assertEquals("LA;->middle(I)V", byPredicate.original())
+
+        val method = type.getMethod("stop").invoke(navigator().to(1))
+        assertSame<Any?>(mutableClassDefBy("LA;").methods.single { it.name == "middle" }, method)
+        assertFailsWith<InvocationTargetException> { navigator().to(0) }
     }
 }
