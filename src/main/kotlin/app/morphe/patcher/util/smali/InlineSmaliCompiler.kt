@@ -15,12 +15,11 @@ import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.writer.builder.DexBuilder
-import com.android.tools.smali.smali.LexerErrorInterface
+import com.android.tools.smali.smali.InvalidToken
 import com.android.tools.smali.smali.smaliFlexLexer
 import com.android.tools.smali.smali.smaliParser
 import com.android.tools.smali.smali.smaliTreeWalker
 import org.antlr.runtime.CommonTokenStream
-import org.antlr.runtime.TokenSource
 import org.antlr.runtime.tree.CommonTreeNodeStream
 import java.io.InputStreamReader
 import java.util.*
@@ -87,9 +86,17 @@ class InlineSmaliCompiler {
                     instructions
                 )
             val reader = InputStreamReader(input.byteInputStream(), Charsets.UTF_8)
-            val lexer: LexerErrorInterface = smaliFlexLexer(reader, SMALI_API_LEVEL)
-            val tokens = CommonTokenStream(lexer as TokenSource)
-            val parser = smaliParser(tokens)
+            // Errors are part of the exception, instead of being printed where nobody reads them.
+            val errors = mutableListOf<String>()
+            fun describeErrors() = errors.joinToString("\n") + "\n" + instructions.trimIndent()
+
+            val lexer = smaliFlexLexer(reader, SMALI_API_LEVEL).apply { setSuppressErrors(true) }
+            val tokens = CommonTokenStream(lexer)
+            val parser = object : smaliParser(tokens) {
+                override fun emitErrorMessage(msg: String) {
+                    errors += msg
+                }
+            }
             val result = parser.smali_file()
             if (parser.numberOfSyntaxErrors > 0 || lexer.numberOfSyntaxErrors > 0) {
                 val temporaryRegisters = if (TemporaryRegisters.contains(instructions)) {
@@ -98,16 +105,18 @@ class InlineSmaliCompiler {
                 } else {
                     ""
                 }
+                tokens.tokens.filterIsInstance<InvalidToken>().forEach { token ->
+                    errors += "${lexer.getErrorHeader(token)} Error for input '${token.text}': ${token.message}"
+                }
                 throw IllegalStateException(
                     "Encountered ${parser.numberOfSyntaxErrors} parser syntax errors and ${lexer.numberOfSyntaxErrors} lexer syntax errors!" +
-                            temporaryRegisters
+                            "$temporaryRegisters\n${describeErrors()}"
                 )
             }
             val treeStream = CommonTreeNodeStream(result.tree)
             treeStream.tokenStream = tokens
             // The tree walker skips an instruction it cannot compile, such as one with a register
             // that does not fit its register field, so its errors must fail the compilation.
-            val errors = mutableListOf<String>()
             val dexGen = object : smaliTreeWalker(treeStream) {
                 override fun emitErrorMessage(msg: String) {
                     errors += msg
@@ -117,9 +126,7 @@ class InlineSmaliCompiler {
             dexGen.setDexBuilder(DexBuilder(Opcodes.forApi(SMALI_API_LEVEL)))
             val classDef = dexGen.smali_file()
             if (errors.isNotEmpty()) {
-                throw UncompilableInstructionsException(
-                    "Could not compile the instructions:\n" + errors.joinToString("\n") + "\n" + instructions.trimIndent()
-                )
+                throw UncompilableInstructionsException("Could not compile the instructions:\n${describeErrors()}")
             }
             return classDef.methods.first()
         }
