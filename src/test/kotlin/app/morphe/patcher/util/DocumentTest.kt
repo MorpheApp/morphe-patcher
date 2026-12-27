@@ -129,13 +129,31 @@ internal object DocumentTest {
         tempFile.writeText(simpleXml)
 
         val document1 = Document(tempFile)
-        @Suppress("UNUSED_VARIABLE")
         val document2 = Document(tempFile)
+        document1.documentElement.setAttribute("from", "1")
+        document2.documentElement.setAttribute("from", "2")
 
         // First close should fail because another instance is reading
         assertThrows<IllegalStateException> {
             document1.close()
         }
+
+        // The file is not blocked for the other instance, nor for one a later patch opens.
+        document2.close()
+        Document(tempFile).use { assertEquals("2", it.documentElement.getAttribute("from")) }
+    }
+
+    @Test
+    fun `Document is written once when it is closed twice`() {
+        val tempFile = File(tempDir, "closed.xml")
+        tempFile.writeText(simpleXml)
+
+        Document(tempFile).use { document ->
+            document.close()
+            tempFile.writeText("<later/>")
+        }
+
+        assertEquals("<later/>", tempFile.readText())
     }
 
     @Test

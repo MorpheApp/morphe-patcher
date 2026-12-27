@@ -196,11 +196,30 @@ internal open class TreeElement(
     /**
      * Inserts an element that is not in any document yet at a position among the child elements.
      */
-    internal fun insertNode(index: Int, element: TreeElement) {
+    private fun insertNode(index: Int, element: TreeElement) {
         val list = nodeList()
         val position = nodePosition(list, index)
         element.parentElement = this
         list.add(position, element)
+        owner.onChanged(this)
+    }
+
+    // The default inserts at the number of children, which counts them all for every one that is added.
+    override fun appendChild(tag: String, init: XmlElement.() -> Unit): XmlElement {
+        checkUsable()
+        val element = owner.createElement(tag)
+        appendNode(element)
+        element.init()
+        return element
+    }
+
+    /**
+     * Adds an element that is not in any document yet after the other children.
+     */
+    internal open fun appendNode(element: TreeElement) {
+        val list = nodeList()
+        element.parentElement = this
+        list.add(element)
         owner.onChanged(this)
     }
 
@@ -235,8 +254,12 @@ internal open class TreeElement(
 
     private fun removeAllNodes() {
         val list = nodeList()
-        list.forEach { if (it is TreeElement) it.parentElement = null }
+        val elements = list.filterIsInstance<TreeElement>()
         list.clear()
+        elements.forEach { element ->
+            element.parentElement = null
+            owner.onRemoved(element, this)
+        }
     }
 
     override fun contentNodes(): List<Any> = nodeList().filter { it !is TreeComment }

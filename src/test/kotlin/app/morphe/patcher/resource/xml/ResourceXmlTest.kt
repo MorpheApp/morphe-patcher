@@ -13,6 +13,7 @@ import app.morphe.patcher.xml.ResourceXml
 import app.morphe.patcher.xml.XmlElement
 import com.reandroid.apk.ApkModule
 import com.reandroid.arsc.chunk.xml.ResXmlDocument
+import com.reandroid.arsc.value.DataType
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -24,6 +25,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -121,6 +123,41 @@ internal class ResourceXmlTest {
         output.xml("res/values/strings.xml").use { strings ->
             assertEquals("Added", strings.resourceOrNull("added")?.text)
             assertEquals("Hello", strings.resourceOrNull("hello")?.text)
+        }
+    }
+
+    /** Attributes that take any type of value, only strings, and none that Android knows. */
+    @ParameterizedTest
+    @ValueSource(strings = ["android:value", "android:name", "plain"])
+    fun `text that looks like another value stays text`(attribute: String) {
+        val texts = listOf("1234567890", "true", "1.5", "#fff", "@word", "?word", "@string/hello", "\\", "\\n", "a\\b")
+        val coder = coder()
+        coder.xml("AndroidManifest.xml").use { manifest ->
+            texts.forEachIndexed { index, text ->
+                manifest.root.appendChild("meta-data") {
+                    setAttribute("id", "original$index")
+                    setAttribute(attribute, if (text[0].isLetter() && text != "true") text else "\\$text")
+                }
+            }
+            // Setting what was read changes nothing, however often that is done.
+            texts.indices.forEach { index ->
+                val original = manifest.elementByAttribute("id", "original$index")
+                manifest.root.appendCopy(original).setAttribute("id", "copy$index")
+            }
+        }
+        // Writes the manifest out as text, which is encoded again.
+        coder.getFile("AndroidManifest.xml")
+
+        val output = coder.encodeResources(tempDir.resolve("out").apply { mkdirs() })
+        val encoded = ApkModule.loadApkFile(output).use { module ->
+            module.androidManifest.manifestElement.getElements("meta-data").asSequence().associate { element ->
+                val value = element.attributes.asSequence().single { it.getName(false) != "id" }
+                element.searchAttributeByName("id").dataAsString to (value.dataType to value.dataAsString)
+            }
+        }
+        texts.forEachIndexed { index, text ->
+            assertEquals(DataType.STRING to text, encoded["original$index"])
+            assertEquals(DataType.STRING to text, encoded["copy$index"])
         }
     }
 
@@ -268,6 +305,28 @@ internal class ResourceXmlTest {
         output.xml("res/values/arrays.xml").use { arrays ->
             assertEquals("string-array name=arr [item text=three]", arrays.resourceOrNull("arr")?.describe())
         }
+    }
+
+    @Test
+    fun `removing every child of the root removes the resources`() {
+        val coder = coder()
+        coder.xml("res/values/strings.xml").use { strings ->
+            strings.root.removeChildren()
+            strings.root.appendChild("string") {
+                setAttribute("name", "hello")
+                text = "Hi"
+            }
+        }
+
+        coder.xml("res/values/strings.xml").use { strings ->
+            assertEquals(listOf("hello" to "Hi"), strings.root.children.map { it.attribute("name") to it.text })
+        }
+        val written = Document(coder.getFile("res/values/strings.xml")).use { document ->
+            document.getElementsByTagName("string").let { nodes ->
+                (0 until nodes.length).map { (nodes.item(it) as Element).getAttribute("name") }
+            }
+        }
+        assertEquals(listOf("hello"), written)
     }
 
     /** @param loadAll Whether every resource of the file is loaded before they are looked up. */
@@ -516,6 +575,44 @@ internal class ResourceXmlTest {
         val root = document.root
         document.close()
         assertFailsWith<IllegalStateException> { root.tag }
+    }
+
+    @Test
+    fun `a file that cannot be read can be opened once it is fixed`() {
+        val coder = coder()
+        val file = coder.packageDirectory.resolve("res/xml/added.xml")
+        file.parentFile.mkdirs()
+        file.writeText("<broken>")
+        assertFails { coder.openXml("res/xml/added.xml", null, true) }
+
+        file.writeText("<fixed/>")
+        coder.xml("res/xml/added.xml").use { assertEquals("fixed", it.root.tag) }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a values file is only created to add resources`(onRequest: Boolean) {
+        val coder = coder(onRequest = onRequest)
+        val path = "res/values-ja/strings.xml"
+        assertNull(coder.openXml(path, null, true))
+        assertFalse(coder.packageDirectory.resolve(path).exists())
+        assertNotNull(coder.openXml(path, null, false)).use { assertTrue(it.root.children.isEmpty()) }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["res/layout/main.xml", "res/xml/added.xml"])
+    fun `an element is copied into itself`(path: String) {
+        val coder = coder()
+        coder.packageDirectory.resolve("res/xml/added.xml").apply { parentFile.mkdirs() }.writeText("<a/>")
+        coder.xml(path).use { xml ->
+            val child = xml.root.appendChild("child") { setAttribute("name", "1") }
+            child.appendChild("grandchild").insertCopy(0, child)
+            child.appendCopy(child)
+
+            val copy = "child name=1 [grandchild text=]"
+            val first = "grandchild [$copy]"
+            assertEquals("child name=1 [$first] [child name=1 [$first]]", child.describe())
+        }
     }
 
     @Test
