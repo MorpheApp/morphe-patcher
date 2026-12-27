@@ -90,10 +90,41 @@ internal class SplitArchiveTest {
         assertEquals(
             setOf("split_config.armeabi_v7a.apk", "split_config.x86_64.apk"),
             unneeded(
-                device(abi = "arm64-v8a"),
+                device("arm64-v8a"),
                 "base.apk", "split_config.arm64_v8a.apk", "split_config.armeabi_v7a.apk", "split_config.x86_64.apk"
             )
         )
+    }
+
+    @Test
+    fun `an ABI is not taken for one whose name contains it`() {
+        assertEquals(
+            setOf("split_config.x86_64.apk"),
+            unneeded(device("x86"), "split_config.x86.apk", "split_config.x86_64.apk")
+        )
+        assertEquals(
+            setOf("split_config.x86.apk"),
+            unneeded(device("x86_64", "x86"), "split_config.x86.apk", "split_config.x86_64.apk")
+        )
+    }
+
+    @Test
+    fun `the native libraries of the next ABI are needed if the archive lacks the preferred one`() {
+        val device = device("arm64-v8a", "armeabi-v7a", "armeabi")
+
+        assertEquals(
+            setOf("split_config.x86.apk"),
+            unneeded(device, "base.apk", "split_config.armeabi_v7a.apk", "split_config.x86.apk")
+        )
+        assertEquals(
+            setOf("split_config.armeabi.apk"),
+            unneeded(device, "split_config.armeabi.apk", "split_config.armeabi_v7a.apk")
+        )
+    }
+
+    @Test
+    fun `native libraries are all kept if the device runs none of them`() {
+        assertEquals(emptySet(), unneeded(device("arm64-v8a"), "split_config.x86.apk", "split_config.x86_64.apk"))
     }
 
     @Test
@@ -158,8 +189,11 @@ internal class SplitArchiveTest {
         )
     }
 
-    private fun device(abi: String = "arm64-v8a", locales: List<String> = listOf("en-US"), densityDpi: Int = 420) =
-        TargetDevice(listOf(abi), locales, densityDpi)
+    private fun device(
+        vararg abis: String = arrayOf("arm64-v8a"),
+        locales: List<String> = listOf("en-US"),
+        densityDpi: Int = 420
+    ) = TargetDevice(abis.toList(), locales, densityDpi)
 
     /** The modules [device] has no use for in an archive of [names], none a base unless given. */
     private fun unneeded(device: TargetDevice, vararg names: String, base: String? = null): Set<String> {
