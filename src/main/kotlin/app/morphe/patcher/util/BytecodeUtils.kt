@@ -57,6 +57,7 @@ import com.android.tools.smali.dexlib2.iface.reference.Reference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.util.MethodUtil
+import com.android.tools.smali.util.StringUtils
 
 /**
  * Iterate across all method indexes that match an [InstructionFilter].
@@ -740,7 +741,7 @@ fun MutableMethod.returnLate(value: Void?) {
 private fun MutableMethod.overrideReturnValue(value: String?, returnLate: Boolean) {
     val instructions = if (value != null && (returnType == "Ljava/lang/String;" || returnType == "Ljava/lang/CharSequence;")) {
         """
-            const-string v0, "$value"
+            const-string v0, "${StringUtils.escapeString(value)}"
             return-object v0
         """
     } else when (returnType.first()) {

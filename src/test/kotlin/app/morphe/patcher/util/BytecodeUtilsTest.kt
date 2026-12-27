@@ -32,8 +32,10 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.writer.builder.DexBuilder
 import com.android.tools.smali.smali.smaliFlexLexer
 import com.android.tools.smali.smali.smaliParser
@@ -312,6 +314,37 @@ class BytecodeUtilsTest {
         }
         listOf(0.0, -1.5, Double.MAX_VALUE, Double.MIN_VALUE, Double.POSITIVE_INFINITY, Double.NaN).forEach { value ->
             assertReturnsConstant("D", value.toRawBits(), { returnEarly(value) }, { returnLate(value) })
+        }
+    }
+
+    @Test
+    fun `returnEarly and returnLate return any string`() {
+        fun MutableMethod.stringAt(index: Int) =
+            (getInstruction<ReferenceInstruction>(index).reference as StringReference).string
+
+        listOf("Ljava/lang/String;", "Ljava/lang/CharSequence;").forEach { returnType ->
+            listOf(
+                "",
+                "text",
+                "a \"quoted\" word",
+                "it's",
+                "C:\\new\\table",
+                "not a line break: \\n",
+                "two\r\nlines\tand a tab",
+                "50% of \$value",
+                "é 日本語 😀"
+            ).forEach { value ->
+                methodWithReturns(returnType).apply {
+                    returnEarly(value)
+                    assertEquals(value, stringAt(0))
+                    assertEquals(Opcode.RETURN_OBJECT, getInstruction(1).opcode)
+                }
+                methodWithReturns(returnType).apply {
+                    returnLate(value)
+                    assertEquals(value, stringAt(2))
+                    assertEquals(value, stringAt(5))
+                }
+            }
         }
     }
 }
