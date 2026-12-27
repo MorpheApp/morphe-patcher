@@ -23,6 +23,9 @@ object SplitArchive {
 
     private const val MANIFEST = "AndroidManifest.xml"
 
+    /** The conventional names of a base module, lowercase. A module named "database" is none. */
+    private val BASE_NAME = Regex("""(?<![a-z0-9])base(?:\.apk$|-master|-main)""")
+
     /** Whether [file] is a split archive: one of [EXTENSIONS], or another archive holding modules. */
     @JvmStatic
     fun isSplitArchive(file: File): Boolean =
@@ -69,9 +72,7 @@ object SplitArchive {
         if (entries.isEmpty()) return null
 
         val lowered = entries.associateWith { it.name.lowercase(Locale.ROOT) }
-        val baseEntry = lowered.entries.firstOrNull { (_, name) ->
-            name.endsWith("base.apk") || "base-master" in name || "base-main" in name
-        }?.key
+        val baseEntry = lowered.entries.firstOrNull { (_, name) -> BASE_NAME.containsMatchIn(name) }?.key
         if (baseEntry != null) return baseEntry
 
         // Past the conventional names the base is told apart by its manifest. An .xapk names it

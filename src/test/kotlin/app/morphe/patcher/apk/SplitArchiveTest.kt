@@ -52,6 +52,17 @@ internal class SplitArchiveTest {
         assertEquals("base.apk", base)
     }
 
+    @ParameterizedTest
+    @CsvSource("split_database.apk, base.apk", "split_database.apk, com.example.app.apk", "database-master.apk, base-master.apk")
+    fun `a module whose name ends with base is not the base`(feature: String, base: String) {
+        val found = withArchive(
+            feature to module(MANIFEST to manifest(split = "database")),
+            base to module(MANIFEST to manifest(split = null))
+        ) { SplitArchive.baseModule(it)?.name }
+
+        assertEquals(base, found)
+    }
+
     @Test
     fun `past the conventional names the base goes by its manifest`() {
         val base = withArchive(
