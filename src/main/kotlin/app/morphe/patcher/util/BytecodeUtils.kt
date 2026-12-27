@@ -756,21 +756,22 @@ private fun MutableMethod.overrideReturnValue(value: String?, returnLate: Boolea
             "return-void"
         }
 
-        'B', 'Z' -> {
+        'Z' -> {
             """
                 const/4 v0, $value
                 return v0
             """
         }
 
-        'S', 'C' -> {
+        'B', 'S' -> {
             """
                 const/16 v0, $value
                 return v0
             """
         }
 
-        'I', 'F' -> {
+        // A char is unsigned, and const/16 changes a char above 0x7fff to a negative number.
+        'C', 'I', 'F' -> {
             """
                 const v0, $value
                 return v0

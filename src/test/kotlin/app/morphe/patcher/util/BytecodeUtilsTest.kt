@@ -33,6 +33,7 @@ import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.writer.builder.DexBuilder
 import com.android.tools.smali.smali.smaliFlexLexer
 import com.android.tools.smali.smali.smaliParser
@@ -225,5 +226,92 @@ class BytecodeUtilsTest {
         assertEquals(3, ifInstruction.target.location.index)
         val targetInstruction = ifInstruction.target.location.instruction as OneRegisterInstruction
         assertEquals(1, targetInstruction.registerA)
+    }
+
+    /**
+     * A method that returns [returnType] from two places, the first of which is a branch target.
+     */
+    private fun methodWithReturns(returnType: String): MutableMethod {
+        val (zero, returnOpcode) = when (returnType.first()) {
+            'J', 'D' -> "const-wide/16 v0, 0x0" to "return-wide"
+            'L', '[' -> "const/4 v0, 0x0" to "return-object"
+            else -> "const/4 v0, 0x0" to "return"
+        }
+
+        return mutableClass(
+            registers = 3,
+            modifiers = "public static",
+            parameters = "Z",
+            returnType = returnType,
+            body = """
+                $zero
+                if-eqz p0, :end
+                $returnOpcode v0
+                :end
+                $returnOpcode v0
+            """
+        ).methods.first()
+    }
+
+    /**
+     * Checks a constant is returned before any of the original code, and from each original return.
+     */
+    private fun assertReturnsConstant(
+        returnType: String,
+        literal: Long,
+        returnEarly: MutableMethod.() -> Unit,
+        returnLate: MutableMethod.() -> Unit
+    ) {
+        val returnOpcode = if (returnType == "J" || returnType == "D") Opcode.RETURN_WIDE else Opcode.RETURN
+
+        fun MutableMethod.assertConstant(index: Int) {
+            assertEquals(literal, getInstruction<WideLiteralInstruction>(index).wideLiteral, returnType)
+            assertEquals(0, getInstruction<OneRegisterInstruction>(index).registerA)
+            assertEquals(returnOpcode, getInstruction(index + 1).opcode)
+        }
+
+        methodWithReturns(returnType).apply {
+            returnEarly()
+            assertEquals(6, instructions.size)
+            assertConstant(0)
+        }
+
+        methodWithReturns(returnType).apply {
+            returnLate()
+            assertEquals(8, instructions.size)
+            assertConstant(2)
+            assertConstant(5)
+            // The branch to the last return also returns the constant.
+            assertEquals(5, getInstruction<BuilderOffsetInstruction>(1).target.location.index)
+        }
+    }
+
+    @Test
+    fun `returnEarly and returnLate return the largest and smallest numbers of each type`() {
+        listOf(true, false).forEach { value ->
+            assertReturnsConstant("Z", if (value) 1 else 0, { returnEarly(value) }, { returnLate(value) })
+        }
+        listOf(0, 7, 8, -8, -9, Byte.MAX_VALUE, Byte.MIN_VALUE).forEach { value ->
+            assertReturnsConstant("B", value.toLong(), { returnEarly(value) }, { returnLate(value) })
+        }
+        listOf(0, Short.MAX_VALUE, Short.MIN_VALUE).forEach { value ->
+            assertReturnsConstant("S", value.toLong(), { returnEarly(value) }, { returnLate(value) })
+        }
+        // A char is unsigned, so a literal of a large char is not negative.
+        listOf('a', Char.MIN_VALUE, Char(0x7FFF), Char(0x8000), Char.MAX_VALUE).forEach { value ->
+            assertReturnsConstant("C", value.code.toLong(), { returnEarly(value) }, { returnLate(value) })
+        }
+        listOf(0, Int.MAX_VALUE, Int.MIN_VALUE).forEach { value ->
+            assertReturnsConstant("I", value.toLong(), { returnEarly(value) }, { returnLate(value) })
+        }
+        listOf(0, Long.MAX_VALUE, Long.MIN_VALUE).forEach { value ->
+            assertReturnsConstant("J", value, { returnEarly(value) }, { returnLate(value) })
+        }
+        listOf(0f, -1.5f, Float.MAX_VALUE, Float.MIN_VALUE, Float.NEGATIVE_INFINITY, Float.NaN).forEach { value ->
+            assertReturnsConstant("F", value.toRawBits().toLong(), { returnEarly(value) }, { returnLate(value) })
+        }
+        listOf(0.0, -1.5, Double.MAX_VALUE, Double.MIN_VALUE, Double.POSITIVE_INFINITY, Double.NaN).forEach { value ->
+            assertReturnsConstant("D", value.toRawBits(), { returnEarly(value) }, { returnLate(value) })
+        }
     }
 }
