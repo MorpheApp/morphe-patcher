@@ -2273,6 +2273,60 @@ internal object PatcherTest {
     }
 
     @Test
+    fun `unordered strings match no matter the order they are declared in`() {
+        val patchClasses = PatchClasses(
+            dexBackedClasses(
+                "Lclass1;" to listOf(
+                    dexBackedMethod(
+                        "Lclass1;",
+                        "method1",
+                        """
+                            const-string v0, "abc"
+                            const-string v0, "other"
+                            const-string v0, "ab"
+                            const-string v0, "a"
+                            return-void
+                        """
+                    ),
+                    dexBackedMethod("Lclass1;", "method2", "const-string v0, \"abcd\"\nreturn-void")
+                )
+            )
+        )
+        every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
+
+        with(patcher.context.bytecodeContext) {
+            // Each filter can only match one of the strings, if all the filters match.
+            val a = "a" to StringComparisonType.STARTS_WITH
+            val ab = "ab" to StringComparisonType.CONTAINS
+            val abc = "abc" to StringComparisonType.EQUALS
+
+            listOf(
+                listOf(a, ab, abc), listOf(a, abc, ab), listOf(ab, a, abc),
+                listOf(ab, abc, a), listOf(abc, a, ab), listOf(abc, ab, a)
+            ).forEach { strings ->
+                val match = Fingerprint(strings = strings.map { (value, comparison) -> string(value, comparison) }).match()
+
+                assertEquals("method1", match.originalMethod.name)
+                assertEquals(strings.map { it.first }, match.stringMatches.map { it.string })
+                val indexes = mapOf("abc" to 0, "ab" to 2, "a" to 3)
+                assertEquals(strings.map { indexes[it.first] }, match.stringMatches.map { it.index })
+            }
+
+            // Both filters match the only string of method2, but each filter must match a different string.
+            assertNull(Fingerprint(name = "method2", strings = listOf(string("abcd"), string("a", a.second))).matchOrNull())
+
+            // Raw strings of patches built for an old version are still matched the way they were.
+            Fingerprint.rawStringComparison = StringComparisonType.CONTAINS
+            try {
+                assertNotNull(Fingerprint(strings = listOf("abc", "ab", "a")).matchOrNull())
+                assertNull(Fingerprint(strings = listOf("a", "ab", "abc")).matchOrNull())
+            } finally {
+                Fingerprint.rawStringComparison = StringComparisonType.EQUALS
+            }
+        }
+    }
+
+    @Test
     fun `fingerprint matches methods with empty string filters`() {
         val patchClasses = PatchClasses(
             dexBackedClasses(

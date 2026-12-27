@@ -1701,37 +1701,10 @@ open class Fingerprint private constructor(
 
         // Unordered string declarations.
         val stringFiltersLocal = stringFilters
-        val stringMatches: List<Match.StringMatch>? = if (stringFiltersLocal == null) {
+        val stringMatches = if (stringFiltersLocal == null) {
             null
         } else {
-            val instructions = method.instructionsOrNull ?: return null
-
-            // Indexed by the declared string filter, so the results are in the declared order.
-            val matches = arrayOfNulls<Match.StringMatch>(stringFiltersLocal.size)
-            var remaining = matches.size
-
-            for ((instructionIndex, instruction) in instructions.withIndex()) {
-                if (remaining == 0) break
-
-                if (
-                    instruction.opcode != Opcode.CONST_STRING &&
-                    instruction.opcode != Opcode.CONST_STRING_JUMBO
-                ) {
-                    continue
-                }
-
-                val string = ((instruction as ReferenceInstruction).reference as StringReference).string
-                val index = stringFiltersLocal.indices.firstOrNull { index ->
-                    val filter = stringFiltersLocal[index]
-                    matches[index] == null && filter.comparison.compare(string, filter.stringValue)
-                } ?: continue
-
-                matches[index] = Match.StringMatch(string, instructionIndex)
-                remaining--
-            }
-
-            if (remaining > 0) return null
-            matches.map { it!! }
+            matchUnorderedStrings(method, stringFiltersLocal) ?: return null
         }
 
         val filtersLocal = filters
@@ -1755,6 +1728,84 @@ open class Fingerprint private constructor(
         )
 
         return _matchOrNull
+    }
+
+    /**
+     * Matches each filter with a different string instruction, in any order.
+     *
+     * @return The matches in the order the filters are declared, or null if the filters do not match.
+     */
+    private fun matchUnorderedStrings(method: Method, filters: List<StringFilter>): List<Match.StringMatch>? {
+        val instructions = method.instructionsOrNull ?: return null
+
+        // Indexed by the declared string filter, so the results are in the declared order.
+        val matches = arrayOfNulls<Match.StringMatch>(filters.size)
+        var remaining = matches.size
+
+        for ((instructionIndex, instruction) in instructions.withIndex()) {
+            if (remaining == 0) break
+
+            val string = instruction.constStringOrNull() ?: continue
+            val index = filters.indices.firstOrNull { index ->
+                val filter = filters[index]
+                matches[index] == null && filter.comparison.compare(string, filter.stringValue)
+            } ?: continue
+
+            matches[index] = Match.StringMatch(string, instructionIndex)
+            remaining--
+        }
+
+        if (remaining == 0) return matches.map { it!! }
+
+        // A string that more than one filter matches was used for the filter declared first,
+        // and that filter may also match a string that no other filter matches.
+        // Patches built for an old version compare raw strings differently, and are matched the way they were.
+        if (remaining == matches.size || rawStringComparison != StringComparisonType.EQUALS ||
+            filters.all { it.comparison == StringComparisonType.EQUALS }
+        ) {
+            return null
+        }
+        return matchAmbiguousStrings(instructions, filters)
+    }
+
+    /**
+     * Same as [matchUnorderedStrings], but if a filter only matches strings that are used for
+     * other filters, then the other filters are changed to use different strings.
+     */
+    private fun matchAmbiguousStrings(
+        instructions: Iterable<Instruction>,
+        filters: List<StringFilter>
+    ): List<Match.StringMatch>? {
+        val strings = instructions.mapIndexedNotNull { index, instruction ->
+            instruction.constStringOrNull()?.let { Match.StringMatch(it, index) }
+        }
+        // The index of the string each filter uses, or -1.
+        val used = IntArray(filters.size) { -1 }
+
+        fun useString(filterIndex: Int, tried: BitSet): Boolean {
+            val filter = filters[filterIndex]
+            strings.forEachIndexed { stringIndex, match ->
+                if (tried[stringIndex] || !filter.comparison.compare(match.string, filter.stringValue)) {
+                    return@forEachIndexed
+                }
+                tried.set(stringIndex)
+
+                val usedBy = used.indexOf(stringIndex)
+                if (usedBy < 0 || useString(usedBy, tried)) {
+                    used[filterIndex] = stringIndex
+                    return true
+                }
+            }
+            return false
+        }
+
+        return if (filters.indices.all { useString(it, BitSet()) }) used.map { strings[it] } else null
+    }
+
+    private fun Instruction.constStringOrNull(): String? {
+        if (opcode != Opcode.CONST_STRING && opcode != Opcode.CONST_STRING_JUMBO) return null
+
+        return ((this as ReferenceInstruction).reference as StringReference).string
     }
 
     /**
