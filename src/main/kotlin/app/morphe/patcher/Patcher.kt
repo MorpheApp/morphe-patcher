@@ -148,8 +148,8 @@ class Patcher(private val config: PatcherConfig) : Closeable {
                 }
 
                 PatchResult(this)
-            } catch (exception: Exception) {
-                PatchResult(this, exception.toPatchException())
+            } catch (throwable: Throwable) {
+                PatchResult(this, throwable.toPatchException())
             }.also { executedPatches[this] = it }
         }
 
@@ -193,8 +193,8 @@ class Patcher(private val config: PatcherConfig) : Closeable {
                     patch.finalize(context)
 
                     executionResult
-                } catch (exception: Exception) {
-                    PatchResult(patch, exception.toPatchException())
+                } catch (throwable: Throwable) {
+                    PatchResult(patch, throwable.toPatchException())
                 }
 
             if (result.exception != null || patch in context.executablePatches) {
@@ -380,10 +380,15 @@ class Patcher(private val config: PatcherConfig) : Closeable {
         )
 
         /**
-         * Trim the stack trace of an exception raised by a patch, and wrap it in a [PatchException]
-         * if it is not one already.
+         * Trim the stack trace of what a patch threw, and wrap it in a [PatchException] if it is not one already.
+         *
+         * An [Error] fails the patch too, such as the [NoSuchMethodError] of a patch that was built for another
+         * version of the patcher. Only errors of the virtual machine are thrown again, such as running out of
+         * memory, which the next patch would run into as well.
          */
-        fun Exception.toPatchException(): PatchException {
+        fun Throwable.toPatchException(): PatchException {
+            if (this is VirtualMachineError && this !is StackOverflowError) throw this
+
             trimToPatch()
 
             // The frames of the wrapper are only of the patcher and its caller.

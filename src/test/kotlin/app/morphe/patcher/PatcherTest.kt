@@ -222,6 +222,30 @@ internal object PatcherTest {
     }
 
     @Test
+    fun `errors of a patch are failures of the patch`() {
+        val executed = mutableListOf<String>()
+        val results = setOf<Patch>(
+            bytecodePatch("a") { execute { throw NoSuchMethodError("missing") } },
+            bytecodePatch("b") { execute { TODO("not done") } },
+            bytecodePatch("c") {
+                execute { executed += "c" }
+                finalize { throw StackOverflowError() }
+            },
+            bytecodePatch("d") { execute { executed += "d" } }
+        )().associateBy { it.patch.name }
+
+        assertEquals(listOf("c", "d"), executed)
+        assertEquals("missing", results.getValue("a").exception!!.message)
+        assertTrue(results.getValue("a").exception!!.cause is NoSuchMethodError)
+        assertTrue(results.getValue("b").exception!!.cause is NotImplementedError)
+        assertTrue(results.getValue("c").exception!!.cause is StackOverflowError)
+        assertNull(results.getValue("d").exception)
+
+        // Running out of memory is not a failure of the patch that was running.
+        assertThrows<OutOfMemoryError> { bytecodePatch { execute { throw OutOfMemoryError() } }() }
+    }
+
+    @Test
     fun `stack traces of patch exceptions are trimmed to the patch`() {
         fun fail(): Nothing = throw IllegalStateException("Failure")
 
