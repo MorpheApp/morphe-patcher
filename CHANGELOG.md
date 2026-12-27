@@ -1,3 +1,25 @@
+# [2.10.0-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.2...v2.10.0-dev.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* Add code at the control flow label of a switch or a distant goto ([8ed03f7](https://github.com/MorpheApp/morphe-patcher/commit/8ed03f7edfe7eb2e28dc0998e7d7c993f9c1c0d0))
+* Add the try blocks of added code ([e25f728](https://github.com/MorpheApp/morphe-patcher/commit/e25f728f6dfc39e936f65a87fd955e0bd3d29d09))
+* Compare a string with a type reference as equal if the text is the same ([0abec49](https://github.com/MorpheApp/morphe-patcher/commit/0abec492732e4b02b37a75f6363cf7cb742e2385))
+* Do not use up a register if getFreeRegister4Bit fails ([a4300b0](https://github.com/MorpheApp/morphe-patcher/commit/a4300b012b25230406b1d23ebd0938631340ec5d))
+* Jump to the added code from the cases of an added switch ([ce44121](https://github.com/MorpheApp/morphe-patcher/commit/ce441219c8a23beb5f4abc37ba39b9f8c8047cfc))
+* Keep the labels of added code if a payload is aligned differently ([2012dc7](https://github.com/MorpheApp/morphe-patcher/commit/2012dc7c73af857dd30054f469a4bfe9240e59a7))
+* Keep the labels of instructions replaced with replaceInstructions ([0f97f81](https://github.com/MorpheApp/morphe-patcher/commit/0f97f81fad82d5d8311a288eb60b40cb7cf060e2))
+* Match instance-of with the old instanceOf functions ([02db189](https://github.com/MorpheApp/morphe-patcher/commit/02db189d42df5b9c4df68e42db3878c3d7f562e0))
+* Return any byte or char value with returnEarly and returnLate ([9c07ad9](https://github.com/MorpheApp/morphe-patcher/commit/9c07ad952abc650287b2293063dd36f12d31f469))
+* Return strings with special characters with returnEarly and returnLate ([cbb489a](https://github.com/MorpheApp/morphe-patcher/commit/cbb489a3f8bffdc58b15fdcb6d7f0461b820d401))
+* Support invoke-polymorphic and invoke-custom in added code ([cef69f3](https://github.com/MorpheApp/morphe-patcher/commit/cef69f38da4a4fc7a3ca6499ca720670bad30ae8))
+
+
+### Features
+
+* Add `namedDependencies` to list the patches applied with a patch ([a4aee43](https://github.com/MorpheApp/morphe-patcher/commit/a4aee433b4be3f68c6e06890a3a9685f5dd3cee5))
+
 ## [2.9.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1...v2.9.2) (2026-12-27)
 
 
