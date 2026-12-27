@@ -778,11 +778,8 @@ class SdkDexVerifier(
             Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE
         )
 
-        private val INVOKE_INSTANCE_OPCODES = setOf(
-            Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE,
-            Opcode.INVOKE_SUPER, Opcode.INVOKE_SUPER_RANGE,
-            Opcode.INVOKE_DIRECT, Opcode.INVOKE_DIRECT_RANGE,
-            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE
+        private val INVOKE_SUPER_OPCODES = setOf(
+            Opcode.INVOKE_SUPER, Opcode.INVOKE_SUPER_RANGE
         )
 
         private fun validateMethodRef(
@@ -827,25 +824,17 @@ class SdkDexVerifier(
                 }
             }
 
-            // For instance method invocations, the defining class of the method reference
-            // must be a supertype of (or the same as) the caller's class. Otherwise, the
-            // 'this' argument would fail ART's assignability check at runtime.
-            if (opcode in INVOKE_INSTANCE_OPCODES &&
-                definingClass != callerType &&
-                !isFrameworkType(callerType)
-            ) {
-                val isAssignable = isSupertypeCached(definingClass, callerType, classMap, cache)
-                if (!isAssignable) {
-                    errors.add(
-                        HierarchyIssue(
-                            "INVOKE_BAD_RECEIVER", caller.signature, methodTarget(ref),
-                            "In $caller: ${opcode.name} targets " +
-                                "${definingClass}->${ref.name}, but $definingClass is not " +
-                                "a supertype of $callerType. The 'this' argument would fail " +
-                                "ART's assignability check at runtime."
-                        )
+            // invoke-super: the defining class must be a supertype of the class of the caller. Any
+            // other invoke can be of an unrelated object.
+            if (opcode in INVOKE_SUPER_OPCODES && !isSupertype(definingClass, callerType, classMap)) {
+                errors.add(
+                    HierarchyIssue(
+                        "INVOKE_SUPER_NOT_SUPER", caller.signature, methodTarget(ref),
+                        "In $caller: ${opcode.name} targets " +
+                            "${definingClass}->${ref.name}, but $definingClass is not " +
+                            "a supertype of $callerType. ART rejects the class at runtime."
                     )
-                }
+                )
             }
 
             // Check method existence.
@@ -1039,7 +1028,6 @@ class SdkDexVerifier(
         private class HierarchyCache {
             val methods = HashMap<String, HashMap<String, Boolean>>(1024, 0.5f)
             val fields = HashMap<String, HashMap<String, Boolean>>(1024, 0.5f)
-            val supertypes = HashMap<String, HashMap<String, Boolean>>(1024, 0.5f)
         }
 
         private fun findMethodInHierarchyCached(
@@ -1070,20 +1058,6 @@ class SdkDexVerifier(
             val found = findFieldInHierarchy(startType, signature, classMap, fieldIndex)
             bySignature[signature] = found
             return found
-        }
-
-        private fun isSupertypeCached(
-            candidateSupertype: String,
-            subtype: String,
-            classMap: Map<String, ClassDef>,
-            cache: HierarchyCache
-        ): Boolean {
-            val bySubtype = cache.supertypes.getOrPut(subtype) { HashMap() }
-            bySubtype[candidateSupertype]?.let { return it }
-
-            val result = isSupertype(candidateSupertype, subtype, classMap)
-            bySubtype[candidateSupertype] = result
-            return result
         }
 
         /**
@@ -1134,9 +1108,9 @@ class SdkDexVerifier(
         }
 
         /**
-         * Returns `true` if [candidateSupertype] is in the supertype hierarchy of [subtype]
-         * (i.e., [subtype] is assignable to [candidateSupertype]). Walks superclasses and
-         * interfaces. Returns `true` for framework types that we can't inspect (conservative).
+         * Returns `true` if [candidateSupertype], a class of the app, is in the supertype hierarchy
+         * of [subtype]. Walks superclasses and interfaces. No type of the framework extends a class of
+         * the app, so the walk ends there. Returns `true` if a class is missing, which is another problem.
          */
         private fun isSupertype(
             candidateSupertype: String,
@@ -1153,10 +1127,7 @@ class SdkDexVerifier(
 
                 if (current == candidateSupertype) return true
 
-                // If we reach a framework type, assume the hierarchy is valid.
-                if (current !in classMap && isFrameworkType(current)) return true
-
-                val classDef = classMap[current] ?: continue
+                val classDef = classMap[current] ?: if (isFrameworkType(current)) continue else return true
 
                 classDef.superclass?.let { sup ->
                     if (sup !in visited) queue.add(sup)
