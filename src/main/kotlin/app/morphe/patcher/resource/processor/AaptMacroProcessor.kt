@@ -6,6 +6,7 @@
 package app.morphe.patcher.resource.processor
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.resource.isRawResource
 import app.morphe.patcher.resource.parseXml
 import app.morphe.patcher.resource.utf8Writer
 import app.morphe.patcher.resource.xml.ANDROID_NAMESPACE
@@ -34,9 +35,11 @@ internal class AaptMacroProcessor(
         // Additionally, handle the process of creating new IDs here so we don't have to read the same files again.
         // (This will require refactoring of the code that handles public.xml id generation.)
 
-        // aapt2 inlines aapt:attr only in files compiled as file resources, never in values files,
-        // which are most of what patches modify, so those are not opened.
-        val files = modifiedResResources.filter { it.extension == "xml" && !it.isValuesFile() && it.exists() }
+        // aapt2 inlines aapt:attr only in files compiled as file resources, never in raw files, nor in
+        // values files, which are most of what patches modify, so those are not opened.
+        val files = modifiedResResources.filter {
+            it.extension == "xml" && !it.isValuesFile() && !it.isRawResource() && it.exists()
+        }
         // Few files have macros, so the files are checked on all cores first.
         val hasMacros = files.mapInParallel(::declaresAaptNamespace)
         files.forEachIndexed { index, file ->

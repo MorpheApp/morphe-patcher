@@ -10,14 +10,17 @@ import app.morphe.patcher.resource.PublicIds
 import app.morphe.patcher.resource.PublicXmlIds
 import app.morphe.patcher.resource.PublicXmlManager
 import app.morphe.patcher.resource.fileResourceTypes
+import app.morphe.patcher.resource.isRawResource
 import app.morphe.patcher.resource.parseXml
-import app.morphe.patcher.resource.resourceToTagOverrideMapping
 import app.morphe.patcher.resource.utf8Writer
+import app.morphe.patcher.resource.xml.BinaryXmlState
 import app.morphe.patcher.resource.xml.TextXmlDocument
+import app.morphe.patcher.resource.xml.TreeElement
 import app.morphe.patcher.resource.xml.writeDocument
 import app.morphe.patcher.util.mapInParallel
-import app.morphe.patcher.xml.ResourceXml
+import com.reandroid.apk.ApkUtil
 import com.reandroid.apk.xmlencoder.EncodeUtil
+import com.reandroid.arsc.coder.ReferenceString
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.util.logging.Logger
@@ -27,19 +30,21 @@ internal class ResourceIdProcessor(
     internal val publicIdManager: PublicIds,
     internal val modifiedResResources: Set<File>,
     private val listFiles: (directory: File) -> Array<File>? = File::listFiles,
-    private val heldDeclarations: List<HeldDeclarations> = emptyList()
+    private val heldDeclarations: List<Declarations> = emptyList()
 ) {
     /**
-     * What a file patches changed as a document, rather than as a file, declares.
+     * What a resource file declares.
      *
-     * @param file Where the file would be decoded to, which orders it among the changed files.
+     * @param file The file, or where it would be decoded to if patches changed it as a document. It orders
+     * the declarations among those of the other changed files.
      * @param resources The resources of a values file, by type and name, in the order of the file.
-     * @param ids The ids `@+id/` declarations of a compiled file declare, in the order of the file.
+     * @param ids The names of the ids the file declares where it uses them: with `@+id/` references, and as
+     * the enums and flags of an attribute.
      */
-    internal class HeldDeclarations(
+    internal class Declarations(
         val file: File,
-        val resources: List<Pair<String, String?>>,
-        val ids: List<String>
+        val resources: List<Pair<String, String>>,
+        val ids: Collection<String>
     )
 
     constructor(
@@ -64,42 +69,28 @@ internal class ResourceIdProcessor(
             .filter { it.isDirectory }
             .sortedBy { it.name }
 
-        // Find all new ID declarations in XML files so we can create a corresponding entry in ids.xml
-        // They will get added to public.xml later
-        val idsFile = get("res/values/ids.xml")
-        TextXmlDocument.read(idsFile).use { ids ->
-            if (ids.root.tag != "resources") {
-                throw IllegalStateException("ids.xml is missing the <resources> root element.")
-            }
-
-            val changedFiles = modifiedResResources.filter { it.exists() && it.extension == "xml" }
-                .map { it to null }
-            val units = (changedFiles + heldDeclarations.map { it.file to it })
-                .sortedBy { it.first.invariantSeparatorsPath }
-            // The files are read on all cores first, and what they declare is then numbered in order.
-            // The document parser detects the encoding of a file that is not UTF-8, the pull parser does not.
-            val unitDeclarations = units.mapInParallel { (file, held) ->
-                if (held != null || file.isUtf16()) null else readDeclarations(file)
-            }
-            units.forEachIndexed { index, (file, held) ->
-                if (held != null) {
-                    held.ids.forEach { idName -> ids.addId(idName) }
-                    held.resources.forEach { (type, name) -> publicIdManager.createPublicId(type, name) }
-                } else {
-                    val declarations = unitDeclarations[index]
-                    if (declarations == null || declarations.needsRewrite) {
-                        processIdAndAttrDeclarations(file, ids)
-                        // The rewrite changes attribute values, so the declarations are read again.
-                        createPublicIdsFromValuesXml(file)
-                    } else {
-                        declarations.createPublicIds()
-                    }
-                }
-                onProgress(index + 1, units.size)
-            }
+        // The files are read on all cores first, and what they declare is then numbered in order.
+        val changedFiles = modifiedResResources.filter { it.extension == "xml" && !it.isRawResource() && it.exists() }
+        val declarations = (changedFiles.mapInParallel(::readDeclarations) + heldDeclarations)
+            .sortedBy { it.file.invariantSeparatorsPath }
+        declarations.forEachIndexed { index, declared ->
+            declared.createPublicIds()
+            onProgress(index + 1, declarations.size)
         }
 
-        createPublicIdsFromValuesXml(idsFile)
+        // An id has no file of its own to be encoded from, so the new ones are declared in ids.xml. It is not
+        // among the changed files, as every id of it is given a public id here.
+        val idsFile = get("res/values/ids.xml")
+        val newIds = declarations.flatMapTo(LinkedHashSet()) { it.ids }.filterNot { publicIdManager.idExists("id", it) }
+        if (newIds.isNotEmpty()) {
+            TextXmlDocument.read(idsFile).use { ids ->
+                if (ids.root.tag != "resources") {
+                    throw IllegalStateException("ids.xml is missing the <resources> root element.")
+                }
+                newIds.forEach { name -> ids.root.appendChild("id") { setAttribute("name", name) } }
+            }
+        }
+        readDeclarations(idsFile).createPublicIds()
 
         // Ensure every file-based resource has a public ID. ARSCLib can decode synthetic inline-AAPT
         // resources which are not initially present in public.xml, so every file is enumerated, not only
@@ -117,117 +108,41 @@ internal class ResourceIdProcessor(
         }
     }
 
-    private fun ResourceXml.addId(name: String) {
-        root.appendChild("id") { setAttribute("name", name) }
-    }
+    private fun Declarations.createPublicIds() =
+        resources.forEach { (type, name) -> publicIdManager.createPublicId(type, name) }
 
     /**
-     * Declares the ids [file] declares with `@+id/` in [ids] and expands its shorthand theme attribute
-     * references. The file is always written back, as UTF-8, so that a file of another encoding can then be
-     * read as UTF-8.
-     */
-    private fun processIdAndAttrDeclarations(file: File, ids: ResourceXml) {
-        val document = file.inputStream().buffered().use { TextXmlDocument.read(it) }
-        document.use {
-            document.elements().forEach { element ->
-                val idString = element.attribute("android:id")
-                if (idString != null && idString.startsWith("@+id/")) {
-                    logger.fine { "Adding $idString to ids.xml" }
-                    val idName = idString.substring(5)
-                    ids.addId(idName)
-                    element.setAttribute("android:id", "@id/$idName")
-                }
-
-                // Expand shorthand theme attribute references in all attributes.
-                // e.g. ?someValue -> ?attr/someValue, ?android:someValue -> ?android:attr/someValue
-                element.attributeNames.forEach { name ->
-                    val value = element.attribute(name)!!
-                    if (value.startsWith('?') && !value.contains('/')) {
-                        val expanded = expandThemeAttrReference(value)
-                        if (expanded != value) {
-                            logger.fine { "Expanding theme attr reference '$name'='$value' to '$expanded'" }
-                            element.setAttribute(name, expanded)
-                        }
-                    }
-                }
-            }
-            file.utf8Writer().use { document.root.writeDocument(it) }
-        }
-    }
-
-    private fun expandThemeAttrReference(value: String): String {
-        // value starts with '?' and has no '/'
-        val afterQuestion = value.substring(1)
-        val colonIndex = afterQuestion.indexOf(':')
-        return if (colonIndex >= 0) {
-            // Has package prefix, e.g. ?android:someValue -> ?android:attr/someValue
-            val packagePrefix = afterQuestion.substring(0, colonIndex)
-            val attrName = afterQuestion.substring(colonIndex + 1)
-            "?$packagePrefix:attr/$attrName"
-        } else {
-            // No package prefix, e.g. ?someValue -> ?attr/someValue
-            "?attr/$afterQuestion"
-        }
-    }
-
-    /**
-     * The resources a file declares, in the order they appear, and whether it has an id declaration
-     * or a shorthand theme attribute reference that [processIdAndAttrDeclarations] rewrites.
-     */
-    private inner class Declarations(
-        val publicIds: List<Pair<String, String?>>,
-        val needsRewrite: Boolean
-    ) {
-        fun createPublicIds() = publicIds.forEach { (type, name) -> publicIdManager.createPublicId(type, name) }
-    }
-
-    private fun createPublicIdsFromValuesXml(file: File) = readDeclarations(file).createPublicIds()
-
-    /**
-     * Reads [file] in one streaming pass. Most changed files are values files that need no rewrite,
-     * and parsing them as a document and writing them back is much slower. The parser resolves
-     * character references, so a reference that spells an id declaration is found too.
+     * Reads what [file] declares in one streaming pass, as parsing it as a document is much slower. The parser
+     * resolves character references, so a declaration that is spelled with one is found too.
      */
     private fun readDeclarations(file: File): Declarations {
-        val publicIds = mutableListOf<Pair<String, String?>>()
-        var needsRewrite = false
+        // The pull parser reads UTF-8 only, while the document parser detects the encoding.
+        if (file.isUtf16()) file.convertToUtf8()
 
+        val collector = DeclarationCollector()
+        // Only a values file declares resources by name. In any other file, a name is one of the app's.
+        val isValuesFile = ApkUtil.isValuesDirectoryName(file.parentFile.name, true)
+        val openTags = ArrayList<String>()
         file.parseXml { parser ->
             var eventType = parser.eventType
-            var depth = 0
             while (eventType != XmlPullParser.END_DOCUMENT) {
                 when (eventType) {
                     XmlPullParser.START_TAG -> {
-                        if (!needsRewrite) needsRewrite = parser.hasIdOrThemeAttrDeclaration()
-
-                        val tagName = parser.name
-                        if (depth >= 1) {
-                            val idName = parser.getAttributeValue(null, "name")
-
-                            publicIds += declaredType(tagName, parser.getAttributeValue(null, "type")) to idName
+                        for (i in 0 until parser.attributeCount) collector.addReference(parser.getAttributeValue(i))
+                        if (isValuesFile && openTags.isNotEmpty()) {
+                            collector.addElement(
+                                openTags, parser.name, parser.getAttributeValue(null, "type"), parser.getAttributeValue(null, "name")
+                            )
                         }
-                        depth += 1
+                        openTags += parser.name
                     }
-                    XmlPullParser.END_TAG -> {
-                        depth -= 1
-                    }
+                    XmlPullParser.TEXT -> if (isValuesFile) collector.addReference(parser.text)
+                    XmlPullParser.END_TAG -> openTags.removeAt(openTags.lastIndex)
                 }
                 eventType = parser.next()
             }
         }
-
-        return Declarations(publicIds, needsRewrite)
-    }
-
-    internal companion object {
-        /**
-         * The type of the resource an element of a values file declares, such as `array` for a
-         * `<string-array>` and the type attribute of an `<item>`.
-         */
-        fun declaredType(tag: String, type: String?): String {
-            val resolved = if (tag == "item") type ?: tag else tag
-            return resourceToTagOverrideMapping[resolved] ?: resolved
-        }
+        return collector.declarationsOf(file)
     }
 
     /**
@@ -242,19 +157,81 @@ internal class ResourceIdProcessor(
         return (first == 0xFE && second == 0xFF) || (first == 0xFF && second == 0xFE) || first == 0 || second == 0
     }
 
-    /**
-     * If the current tag has what [processIdAndAttrDeclarations] rewrites: an `android:id` that
-     * declares an id, or an attribute value that is a shorthand theme attribute reference.
-     */
-    private fun XmlPullParser.hasIdOrThemeAttrDeclaration(): Boolean {
-        for (i in 0 until attributeCount) {
-            val value = getAttributeValue(i)
-            if (value.startsWith('?') && !value.contains('/')) return true
-
-            val prefix = getAttributePrefix(i)
-            val qualifiedName = if (prefix == null) getAttributeName(i) else "$prefix:${getAttributeName(i)}"
-            if (qualifiedName == "android:id" && value.startsWith("@+id/")) return true
+    private fun File.convertToUtf8() {
+        inputStream().buffered().use { TextXmlDocument.read(it) }.use { document ->
+            utf8Writer().use { document.root.writeDocument(it) }
         }
-        return false
+    }
+
+    internal companion object {
+        /**
+         * What resources declare that patches changed as part of the document of a values file.
+         *
+         * @param file Where the values file would be decoded to.
+         * @param elements The resources, which are the child elements of the root of the document.
+         */
+        fun declarationsOf(file: File, elements: Collection<TreeElement>): Declarations {
+            val collector = DeclarationCollector()
+            val openTags = arrayListOf("resources")
+            fun collect(element: TreeElement) {
+                element.attributes.values.forEach(collector::addReference)
+                collector.addElement(openTags, element.tag, element.attributes["type"], element.attributes["name"])
+                openTags += element.tag
+                element.nodeList().forEach { node ->
+                    when (node) {
+                        is TreeElement -> collect(node)
+                        is String -> collector.addReference(node)
+                    }
+                }
+                openTags.removeAt(openTags.lastIndex)
+            }
+            elements.forEach(::collect)
+            return collector.declarationsOf(file)
+        }
+    }
+
+    /**
+     * Collects the declarations of a file from its elements, in the order of the file.
+     */
+    private class DeclarationCollector {
+        private val resources = mutableListOf<Pair<String, String>>()
+        private val ids = LinkedHashSet<String>()
+
+        fun declarationsOf(file: File) = Declarations(file, resources, ids)
+
+        /**
+         * Adds what an element of a values file declares by its name.
+         *
+         * @param openTags The tags of the elements this one is in, from the root on.
+         */
+        fun addElement(openTags: List<String>, tag: String, type: String?, name: String?) {
+            if (name.isNullOrEmpty()) return
+            if (openTags.size == 1) {
+                declaredType(tag, type)?.let { resources += it to name }
+            } else if (openTags.last() == "attr" && (tag == "enum" || tag == "flag")) {
+                ids += name
+            }
+        }
+
+        /**
+         * Adds the id that [text], which is the value of an attribute or of a style item, declares if it is an
+         * `@+id/` reference.
+         */
+        fun addReference(text: String) {
+            val value = text.trim()
+            if (!value.startsWith(BinaryXmlState.NEW_ID_PREFIX)) return
+            // Text that only starts like a reference is not one.
+            ReferenceString.parseReference(value)?.let { ids += it.name }
+        }
+
+        /**
+         * The type of the resource an element inside `<resources>` declares, or null if it declares none.
+         */
+        private fun declaredType(tag: String, type: String?): String? = when (tag) {
+            "item" -> type
+            "string-array", "integer-array" -> "array"
+            "overlayable" -> null
+            else -> tag
+        }
     }
 }

@@ -78,46 +78,96 @@ internal object ResourceIdProcessorTest {
     }
 
     @Test
-    fun `process converts @+id references to @id references and adds to ids xml`() {
+    fun `process declares the ids of @+id references of any attribute`() {
+        val layout = """<?xml version="1.0" encoding="UTF-8"?>
+            <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/existing">
+                <Button android:id="@+id/button" android:layout_above="@+id/footer"/>
+                <View android:id="@+id/footer" android:layout_below="@id/button" android:text="@+id/not an id"/>
+                <TextView android:id="@+android:id/text1" android:hint="&#64;+id/reference"/>
+            </RelativeLayout>
+        """.trimIndent()
         val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
-            valuesXml = mapOf(
-                "ids.xml" to """<?xml version="1.0" encoding="UTF-8"?>
-                    <resources></resources>
-                """.trimIndent(),
-            ),
-            layoutXml = mapOf(
-                "activity_main.xml" to """<?xml version="1.0" encoding="UTF-8"?>
-                    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android">
-                        <Button android:id="@+id/my_button"/>
-                    </LinearLayout>
-                """.trimIndent(),
-            )
+            publicXmlEntries = listOf(Triple("id", "existing", "0x7f010000")),
+            layoutXml = mapOf("activity_main.xml" to layout)
         )
 
-        val layoutFile = resDir.resolve("res/layout/activity_main.xml")
-        val idsXmlFile = resDir.resolve("res/values/ids.xml")
+        val ids = process(publicXmlManager, resDir, createdResourceFiles)
 
-        publicXmlManager.use { publicXmlManager ->
-            val processor = ResourceIdProcessor(
-                get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
-                publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles
-            )
+        assertEquals(
+            mapOf(
+                ("id" to "existing") to 0x7f010000,
+                ("id" to "button") to 0x7f010001,
+                ("id" to "footer") to 0x7f010002,
+                ("id" to "reference") to 0x7f010003,
+                ("layout" to "activity_main") to 0x7f020000
+            ),
+            ids
+        )
+        assertEquals(listOf("button", "footer", "reference"), declaredNames(resDir.resolve("res/values/ids.xml")))
+        assertEquals(layout, resDir.resolve("res/layout/activity_main.xml").readText(), "the encoder reads @+id/ itself")
+    }
 
-            processor.process()
+    @Test
+    fun `process declares only the resources of a values file`() {
+        val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
+            valuesXml = mapOf(
+                "attrs.xml" to """<resources>
+                    <attr name="side"><enum name="left" value="1"/><enum name="right" value="2"/></attr>
+                    <attr name="edges"><flag name="top" value="0x1"/></attr>
+                </resources>""",
+                "arrays.xml" to """<resources>
+                    <string-array name="texts"><item>@+id/in_array</item></string-array>
+                    <integer-array name="numbers"><item>1</item></integer-array>
+                </resources>""",
+                "styles.xml" to """<resources>
+                    <!-- A comment --> <skip/>
+                    <style name="Style"><item name="android:layout_below">
+                        @+id/in_style
+                    </item></style>
+                </resources>""",
+                "overlayable.xml" to """<resources>
+                    <overlayable name="Overlay"><policy type="public"><item type="string" name="name"/></policy></overlayable>
+                </resources>"""
+            ),
+            layoutXml = mapOf("main.xml" to """<fragment name="fragment" class="a.B"><argument name="argument" type="string"/></fragment>""")
+        )
 
-            // The @+id/my_button should be converted to @id/my_button
-            val layoutResult = layoutFile.readText(Charsets.UTF_8)
-            assertContains(layoutResult, "@id/my_button")
-            assertFalse(
-                layoutResult.contains("@+id/my_button"),
-                "Expected @+id to be converted to @id"
-            )
+        assertEquals(
+            setOf(
+                "array" to "texts", "array" to "numbers", "attr" to "side", "attr" to "edges", "style" to "Style",
+                "id" to "in_array", "id" to "left", "id" to "right", "id" to "top", "id" to "in_style",
+                "layout" to "main"
+            ),
+            process(publicXmlManager, resDir, createdResourceFiles).keys
+        )
+    }
 
-            // The ids.xml should have a new <id> entry
-            val idsResult = idsXmlFile.readText(Charsets.UTF_8)
-            assertContains(idsResult, "my_button")
+    @Test
+    fun `process reads a values file of another encoding`() {
+        val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
+            valuesXml = mapOf("strings.xml" to "", "ids.xml" to "<resources/>")
+        )
+        val strings = resDir.resolve("res/values/strings.xml")
+        strings.writeText(
+            """<?xml version="1.0" encoding="UTF-16"?><resources><string name="größe">größe</string></resources>""",
+            Charsets.UTF_16
+        )
+
+        val ids = process(publicXmlManager, resDir, createdResourceFiles)
+
+        assertEquals(setOf("string" to "größe"), ids.keys)
+        assertContains(strings.readText(), "größe", message = "the file is UTF-8 now")
+    }
+
+    @Test
+    fun `process does not read XML files of res raw`() {
+        val (publicXmlManager, resDir) = setupEnvironment()
+        val rawFile = resDir.resolve("res/raw/data.xml").apply {
+            parentFile.mkdirs()
+            writeText("<data id='@+id/text'>not closed")
         }
+
+        assertEquals(setOf("raw" to "data"), process(publicXmlManager, resDir, setOf(rawFile)).keys)
     }
 
     @Test
@@ -382,202 +432,6 @@ internal object ResourceIdProcessorTest {
     }
 
     @Test
-    fun `process finds an id declaration spelled with a character reference`() {
-        val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
-            layoutXml = mapOf(
-                "activity_main.xml" to """<?xml version="1.0" encoding="UTF-8"?>
-                    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android">
-                        <Button android:id="&#64;+id/my_button"/>
-                    </LinearLayout>
-                """.trimIndent(),
-            )
-        )
-
-        publicXmlManager.use { publicXmlManager ->
-            ResourceIdProcessor(
-                get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
-                publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles
-            ).process()
-        }
-
-        assertContains(resDir.resolve("res/layout/activity_main.xml").readText(Charsets.UTF_8), "@id/my_button")
-        assertContains(resDir.resolve("res/values/ids.xml").readText(Charsets.UTF_8), "my_button")
-    }
-
-    // ==================== Theme attribute reference expansion tests ====================
-
-    @Test
-    fun `process expands shorthand theme attribute references without package prefix`() {
-        val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
-            layoutXml = mapOf(
-                "activity_main.xml" to """<?xml version="1.0" encoding="UTF-8"?>
-                    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-                        android:background="?myThemeColor">
-                    </LinearLayout>
-                """.trimIndent(),
-            )
-        )
-
-        val layoutFile = resDir.resolve("res/layout/activity_main.xml")
-
-        publicXmlManager.use { publicXmlManager ->
-            val processor = ResourceIdProcessor(
-                get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
-                publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles
-            )
-
-            processor.process()
-
-            val layoutResult = layoutFile.readText(Charsets.UTF_8)
-            assertContains(layoutResult, "?attr/myThemeColor")
-            assertFalse(
-                Regex("""\?myThemeColor(?![a-zA-Z0-9_])""").containsMatchIn(layoutResult),
-                "Expected shorthand ?myThemeColor to be expanded to ?attr/myThemeColor"
-            )
-        }
-    }
-
-    @Test
-    fun `process expands shorthand theme attribute references with android package prefix`() {
-        val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
-            layoutXml = mapOf(
-                "activity_main.xml" to """<?xml version="1.0" encoding="UTF-8"?>
-                    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-                        android:background="?android:windowBackground">
-                    </LinearLayout>
-                """.trimIndent(),
-            )
-        )
-
-        val layoutFile = resDir.resolve("res/layout/activity_main.xml")
-
-        publicXmlManager.use { publicXmlManager ->
-            val processor = ResourceIdProcessor(
-                get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
-                publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles
-            )
-
-            processor.process()
-
-            val layoutResult = layoutFile.readText(Charsets.UTF_8)
-            assertContains(layoutResult, "?android:attr/windowBackground")
-            assertFalse(
-                layoutResult.contains("?android:windowBackground"),
-                "Expected shorthand ?android:windowBackground to be expanded to ?android:attr/windowBackground"
-            )
-        }
-    }
-
-    @Test
-    fun `process does not modify already expanded theme attribute references`() {
-        val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
-            layoutXml = mapOf(
-                "activity_main.xml" to """<?xml version="1.0" encoding="UTF-8"?>
-                    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-                        android:background="?attr/myThemeColor"
-                        android:textColor="?android:attr/textColorPrimary">
-                    </LinearLayout>
-                """.trimIndent(),
-            )
-        )
-
-        val layoutFile = resDir.resolve("res/layout/activity_main.xml")
-
-        publicXmlManager.use { publicXmlManager ->
-            val processor = ResourceIdProcessor(
-                get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
-                publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles
-            )
-
-            processor.process()
-
-            val layoutResult = layoutFile.readText(Charsets.UTF_8)
-            assertContains(layoutResult, "?attr/myThemeColor")
-            assertContains(layoutResult, "?android:attr/textColorPrimary")
-            // Ensure no double-expansion like ?attr/attr/myThemeColor
-            assertFalse(
-                layoutResult.contains("?attr/attr/"),
-                "Should not double-expand already expanded theme attribute references"
-            )
-            assertFalse(
-                layoutResult.contains("?android:attr/attr/"),
-                "Should not double-expand already expanded theme attribute references"
-            )
-        }
-    }
-
-    @Test
-    fun `process expands multiple shorthand theme attribute references in same file`() {
-        val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
-            layoutXml = mapOf(
-                "activity_main.xml" to """<?xml version="1.0" encoding="UTF-8"?>
-                    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-                        android:background="?colorPrimary">
-                        <TextView
-                            android:textColor="?android:textColorPrimary"
-                            android:background="?colorAccent"/>
-                    </LinearLayout>
-                """.trimIndent(),
-            )
-        )
-
-        val layoutFile = resDir.resolve("res/layout/activity_main.xml")
-
-        publicXmlManager.use { publicXmlManager ->
-            val processor = ResourceIdProcessor(
-                get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
-                publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles
-            )
-
-            processor.process()
-
-            val layoutResult = layoutFile.readText(Charsets.UTF_8)
-            assertContains(layoutResult, "?attr/colorPrimary")
-            assertContains(layoutResult, "?android:attr/textColorPrimary")
-            assertContains(layoutResult, "?attr/colorAccent")
-        }
-    }
-
-    @Test
-    fun `process handles both @+id and shorthand theme attribute references in same element`() {
-        val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
-            layoutXml = mapOf(
-                "activity_main.xml" to """<?xml version="1.0" encoding="UTF-8"?>
-                    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android">
-                        <Button
-                            android:id="@+id/my_button"
-                            android:background="?selectableItemBackground"/>
-                    </LinearLayout>
-                """.trimIndent(),
-            )
-        )
-
-        val layoutFile = resDir.resolve("res/layout/activity_main.xml")
-
-        publicXmlManager.use { publicXmlManager ->
-            val processor = ResourceIdProcessor(
-                get = { path -> resDir.resolve(path).also { it.parentFile?.mkdirs() } },
-                publicIdManager = publicXmlManager,
-                modifiedResResources = createdResourceFiles
-            )
-
-            processor.process()
-
-            val layoutResult = layoutFile.readText(Charsets.UTF_8)
-            // Check @+id was handled
-            assertContains(layoutResult, "@id/my_button")
-            assertFalse(layoutResult.contains("@+id/my_button"))
-            // Check theme attr was expanded
-            assertContains(layoutResult, "?attr/selectableItemBackground")
-        }
-    }
-
-    @Test
     fun `process assigns the same ids whatever order directories are listed in`() {
         fun assignIds(reverseListings: Boolean): Map<Pair<String, String>, Int> {
             val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
@@ -649,6 +503,19 @@ internal object ResourceIdProcessorTest {
     }
 
     // ==================== Helpers ====================
+
+    /** Processes the files and returns the ids of every resource. */
+    private fun process(manager: PublicXmlManager, resDir: File, files: Set<File>) = manager.use {
+        ResourceIdProcessor(
+            get = { path -> resDir.resolve(path) },
+            publicIdManager = manager,
+            modifiedResResources = files
+        ).process()
+        manager.getDefinedIds()
+    }
+
+    /** The names of the elements of a values file. */
+    private fun declaredNames(file: File) = Regex("name=\"([^\"]*)\"").findAll(file.readText()).map { it.groupValues[1] }.toList()
 
     private data class TestEnvironment(
         val publicXmlManager: PublicXmlManager,

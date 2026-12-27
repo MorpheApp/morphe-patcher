@@ -1102,19 +1102,13 @@ internal class ArsclibResourceCoder(
      * The resources and ids the documents patches changed declare, which get public ids along with those
      * of the changed files of [packageName].
      */
-    private fun heldDeclarations(packageName: String): List<ResourceIdProcessor.HeldDeclarations> {
+    private fun heldDeclarations(packageName: String): List<ResourceIdProcessor.Declarations> {
         val directory = packageDirectories[packageName] ?: return emptyList()
         val values = xmlStore.changedValues().filter { it.packageName == packageName }.map { edits ->
-            ResourceIdProcessor.HeldDeclarations(
-                directory.resolve(edits.path),
-                edits.elements.values.map {
-                    ResourceIdProcessor.declaredType(it.tag, it.attributes["type"]) to it.attributes["name"]
-                },
-                emptyList()
-            )
+            ResourceIdProcessor.declarationsOf(directory.resolve(edits.path), edits.elements.values)
         }
         val files = xmlStore.changedResourceFiles().filter { it.packageName == packageName }.map { state ->
-            ResourceIdProcessor.HeldDeclarations(directory.resolve(state.path), emptyList(), state.declaredIds())
+            ResourceIdProcessor.Declarations(directory.resolve(state.path), emptyList(), state.declaredIds())
         }
         return values + files
     }

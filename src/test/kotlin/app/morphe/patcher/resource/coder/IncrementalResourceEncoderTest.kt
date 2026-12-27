@@ -6,10 +6,12 @@
 package app.morphe.patcher.resource.coder
 
 import com.reandroid.apk.ApkModule
+import com.reandroid.archive.ByteInputSource
 import com.reandroid.arsc.chunk.PackageBlock
 import com.reandroid.arsc.chunk.xml.ResXmlDocument
 import com.reandroid.arsc.value.ResConfig
 import com.reandroid.arsc.value.DataType
+import com.reandroid.xml.XMLFactory
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -74,8 +76,12 @@ internal class IncrementalResourceEncoderTest {
     }
 
     /** Decodes a fresh input APK with a coder on the requested path. */
-    private fun decode(mode: Mode, tempDir: File, secondPackage: Boolean = false): Pair<File, ArsclibResourceCoder> {
-        val apk = ResourceTestApk.build(tempDir, secondPackage = secondPackage)
+    private fun decode(
+        mode: Mode,
+        tempDir: File,
+        secondPackage: Boolean = false,
+        apk: File = ResourceTestApk.build(tempDir, secondPackage = secondPackage)
+    ): Pair<File, ArsclibResourceCoder> {
         val coder = ArsclibResourceCoder(
             tempDir.resolve("working").apply { mkdirs() },
             apk,
@@ -485,6 +491,114 @@ internal class IncrementalResourceEncoderTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mode::class)
+    fun `resources are declared as aapt reads them`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir)
+        fun add(path: String, xml: String) =
+            coder.getFile(path, null, true).edit { it.replace("</resources>", "$xml</resources>") }
+
+        // The enums and flags of an attribute are ids.
+        add(
+            "res/values/attrs.xml",
+            """<attr name="side"><enum name="left" value="1"/><enum name="right" value="2"/></attr>
+               <!-- Tags that keep comments apart declare nothing. --> <skip/> <eat-comment/>
+               <attr name="edges"><flag name="top" value="0x1"/><flag name="bottom" value="0x2"/></attr>"""
+        )
+        add("res/values/arrays.xml", """<integer-array name="numbers"><item>1</item><item>0x10</item></integer-array>""")
+        // An id can be declared wherever it is used, and not only by android:id.
+        add(
+            "res/values/styles.xml",
+            """<style name="Declared"><item name="side">right</item><item name="edges">top|bottom</item>
+                   <item name="android:layout_below">@+id/in_style</item></style>"""
+        )
+        coder.getFile("res/layout/main.xml", null, true).edit {
+            it.replace(
+                "/>",
+                """><View name="not_declared" android:layout_below="@+id/in_layout" android:background="?myAttr"
+                       android:foreground="?android:colorAccent" android:text="?"/></LinearLayout>"""
+            )
+        }
+        val rawXml = "<config>\n  <!-- Read as text --> <item name=\"a\"/>\n</config>\n"
+        coder.getFile("res/raw/config.xml", null, true).apply {
+            parentFile.mkdirs()
+            writeText(rawXml)
+        }
+
+        val output = encode(coder, mode, tempDir)
+
+        assertEquals(rawXml, bytesOf(output, "res/raw/config.xml").decodeToString())
+        ApkModule.loadApkFile(output).use { module ->
+            val pkg = module.tableBlock.pickOne()
+            listOf("left", "right", "top", "bottom", "in_style", "in_layout").forEach { name ->
+                assertNotNull(pkg.getEntry("", "id", name)?.takeUnless { it.isNull }, "id/$name has a value")
+            }
+            assertEquals(
+                setOf("attr", "string", "color", "style", "array", "plurals", "layout", "drawable", "id", "raw"),
+                pkg.listSpecTypePairs().map { it.typeName }.toSet(),
+                "only elements of values files declare resources"
+            )
+
+            fun items(type: String, name: String) = pkg.getEntry("", type, name)!!.resTableMapEntry.value.listItems()
+            assertEquals(listOf(1, 16), items("array", "numbers").map { it.data })
+            fun id(type: String, name: String) = pkg.getResource(type, name).resourceId
+            assertEquals(
+                mapOf(id("attr", "side") to 2, id("attr", "edges") to 3, LAYOUT_BELOW to id("id", "in_style")),
+                items("style", "Declared").associate { it.nameId to it.data }
+            )
+
+            val view = ResXmlDocument().run {
+                readBytes(ByteArrayInputStream(bytesOf(output, "res/layout/main.xml")))
+                documentElement.getElement("View")
+            }
+            fun attribute(name: String) = view.searchAttributeByName(name)
+            assertEquals(id("id", "in_layout"), attribute("layout_below").data)
+            assertEquals(DataType.ATTRIBUTE to id("attr", "myAttr"), attribute("background").run { dataType to data })
+            assertEquals(DataType.ATTRIBUTE to COLOR_ACCENT, attribute("foreground").run { dataType to data })
+            assertEquals("?", attribute("text").dataAsString)
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class, names = ["FULL_REBUILD"], mode = EnumSource.Mode.EXCLUDE)
+    fun `an XML file the app has compiled in res raw stays compiled`(mode: Mode, @TempDir tempDir: File) {
+        val apk = tempDir.resolve("compiled.apk")
+        ApkModule.loadApkFile(ResourceTestApk.build(tempDir)).use { module ->
+            val document = ResXmlDocument().apply {
+                packageBlock = module.tableBlock.pickOne()
+                parse(XMLFactory.newPullParser("<config/>"))
+                refreshFull()
+            }
+            document.packageBlock.getOrCreate("", "raw", "config").setDataAsString("res/raw/config.xml")
+            module.add(ByteInputSource(document.bytes, "res/raw/config.xml"))
+            module.writeApk(apk)
+        }
+        val (_, coder) = decode(mode, tempDir, apk = apk)
+        coder.getFile("res/raw/config.xml", null, true).writeText("<edited/>")
+
+        val output = encode(coder, mode, tempDir)
+
+        val document = ResXmlDocument().apply {
+            readBytes(ByteArrayInputStream(bytesOf(output, "res/raw/config.xml")))
+        }
+        assertEquals("edited", document.documentElement.name)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
+    fun `a styled string is replaced by text that spells its tags`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir)
+        coder.getFile("res/values/strings.xml", null, true).edit {
+            it.replace("A <b>bold</b> word", "A &lt;b&gt;bold&lt;/b&gt; word")
+        }
+
+        ApkModule.loadApkFile(encode(coder, mode, tempDir)).use { module ->
+            val string = module.tableBlock.pickOne().getEntry("", "string", "styled")!!.resValue.dataAsPoolString
+            assertFalse(string.hasStyle())
+            assertEquals("A <b>bold</b> word", string.get())
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
     fun `files of the same name keep their own aapt macros`(mode: Mode, @TempDir tempDir: File) {
         val (_, coder) = decode(mode, tempDir)
         val colors = mapOf("drawable" to "#ffffffff", "drawable-night" to "#ff000000", "mipmap" to "#ff00ff00")
@@ -668,5 +782,11 @@ internal class IncrementalResourceEncoderTest {
             }
         }
         sort()
+    }
+
+    private companion object {
+        /** The ids of `android:layout_below` and `android:colorAccent`. */
+        const val LAYOUT_BELOW = 0x01010185
+        const val COLOR_ACCENT = 0x01010435
     }
 }

@@ -569,6 +569,50 @@ internal class ResourceXmlTest {
     }
 
     @Test
+    fun `ids are declared by enums, flags and references of any attribute`() {
+        val coder = coder()
+        coder.xml("res/values/attrs.xml").use { attrs ->
+            attrs.root.appendChild("attr") {
+                setAttribute("name", "side")
+                appendChild("enum") {
+                    setAttribute("name", "left")
+                    setAttribute("value", "1")
+                }
+            }
+        }
+        coder.xml("res/values/styles.xml").use { styles ->
+            styles.resourceOrNull("S")!!.apply {
+                appendChild("item") {
+                    setAttribute("name", "side")
+                    text = "left"
+                }
+                appendChild("item") {
+                    setAttribute("name", "android:layout_below")
+                    text = "@+id/in_style"
+                }
+            }
+        }
+        coder.xml("res/layout/main.xml").use { layout ->
+            layout.root.appendChild("View") { setAttribute("android:layout_below", "@+id/in_layout") }
+        }
+        assertTrue(coder.packageDirectory.resolve("res").walkTopDown().none { it.isFile }, "nothing is decoded")
+
+        val output = encodeAndReopen(coder)
+        output.xml("res/values/ids.xml").use { ids ->
+            assertTrue(listOf("left", "in_style", "in_layout").all { ids.resourceOrNull(it) != null })
+        }
+        output.xml("res/values/styles.xml").use { styles ->
+            assertEquals(
+                setOf("@color/accent", "left", "@id/in_style"),
+                styles.resourceOrNull("S")!!.children.map { it.text }.toSet()
+            )
+        }
+        output.xml("res/layout/main.xml").use {
+            assertEquals("@id/in_layout", it.root.children.single().attribute("android:layout_below"))
+        }
+    }
+
+    @Test
     fun `documents are kept when the resource table is built again`() {
         val coder = coder()
         coder.failIncrementalForTest = true

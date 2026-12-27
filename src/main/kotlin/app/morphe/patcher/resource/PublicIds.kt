@@ -44,6 +44,9 @@ internal interface PublicIds {
      */
     fun createPublicId(type: String, name: String?)
 
+    /** Whether the resource [name] of [type] has an id. */
+    fun idExists(type: String, name: String): Boolean
+
     /** Renames the package the ids are declared for. */
     fun changePackageName(name: String)
 
@@ -56,6 +59,8 @@ internal interface PublicIds {
  */
 internal class PublicXmlIds(val manager: PublicXmlManager) : PublicIds {
     override fun createPublicId(type: String, name: String?) = manager.createPublicId(type, name)
+
+    override fun idExists(type: String, name: String) = manager.idExists(type, name)
 
     override fun changePackageName(name: String) = manager.changePackageName(name)
 
@@ -155,8 +160,7 @@ internal class TablePublicIds(
         }
     }
 
-    /** Whether [type] has an id for [name]. */
-    fun idExists(type: String, name: String) = name in typeIds(type).ids
+    override fun idExists(type: String, name: String) = name in typeIds(type).ids
 
     /** The ids of [type] by name. */
     fun idsOf(type: String): Map<String, Int> = typeIds(type).ids.toMap()

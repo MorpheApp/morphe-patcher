@@ -171,6 +171,23 @@ internal object AaptMacroProcessorTest {
     }
 
     @Test
+    fun `process leaves raw files alone`() {
+        val macros = """<vector xmlns:aapt="http://schemas.android.com/aapt"><aapt:attr name="a"><b/></aapt:attr></vector>"""
+        val rawFiles = mapOf("res/raw/macros.xml" to macros, "res/raw-de/text.xml" to "<not closed").map { (path, text) ->
+            tempDir.resolve(path).apply {
+                parentFile.mkdirs()
+                writeText(text)
+            }
+        }
+        val resources = rawFiles.toMutableSet()
+
+        AaptMacroProcessor(tempDir::resolve, resources).process()
+
+        assertEquals(rawFiles.toSet(), resources)
+        assertEquals(macros, rawFiles.first().readText())
+    }
+
+    @Test
     fun `process keeps the macros of files of the same name apart`() {
         val resDir = tempDir.resolve("res_${System.nanoTime()}")
         val files = listOf(
