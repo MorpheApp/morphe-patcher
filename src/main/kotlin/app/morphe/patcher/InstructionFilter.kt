@@ -814,7 +814,10 @@ class MethodCallFilter internal constructor(
     }
 
     internal companion object {
-        private val regex = Regex("""^(L[^;]+;)->([^(\s]+)\(([^)]*)\)(\[?L[^;]+;|\[?[BCSIJFDZV])${'$'}""")
+        // The defining class can be an array, such as [Lcom/example/SomeEnum;->clone()Ljava/lang/Object;
+        private val regex = Regex(
+            """^(\[*L[^;]+;|\[+[BCSIJFDZ])->([^(\s]+)\(([^)]*)\)(\[*L[^;]+;|\[*[BCSIJFDZV])${'$'}"""
+        )
 
         internal fun parseJvmMethodCall(
             methodSignature: String,
@@ -1285,7 +1288,7 @@ class FieldAccessFilter internal constructor(
     }
 
     internal companion object {
-        private val regex = Regex("""^(L[^;]+;)->([^:]+):(\[?L[^;]+;|\[?[BCSIJFDZV])${'$'}""")
+        private val regex = Regex("""^(L[^;]+;)->([^:]+):(\[*L[^;]+;|\[*[BCSIJFDZV])${'$'}""")
 
         internal fun parseJvmFieldAccess(
             fieldSignature: String,

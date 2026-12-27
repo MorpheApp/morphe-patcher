@@ -1186,6 +1186,32 @@ internal object InstructionFilterTest {
     }
 
     @Test
+    fun `smali declarations can have any type of array`() {
+        val method = createTestMethod()
+
+        listOf(
+            ImmutableMethodReference("Lcom/Test;", "method", listOf("[[I", "[[[Lcom/Test;"), "[[I"),
+            ImmutableMethodReference("Lcom/Test;", "method", emptyList(), "[[Ljava/lang/String;"),
+            // The code of every enum class has a call like this.
+            ImmutableMethodReference("[Lcom/Test;", "clone", emptyList(), "Ljava/lang/Object;"),
+            ImmutableMethodReference("[I", "clone", emptyList(), "Ljava/lang/Object;"),
+            ImmutableMethodReference("[[J", "clone", emptyList(), "Ljava/lang/Object;")
+        ).forEach { reference ->
+            val filter = methodCall(smali = reference.toString())
+            assertTrue(filter.matches(method, invoke(Opcode.INVOKE_VIRTUAL, reference)), reference.toString())
+        }
+
+        listOf("[[I", "[[[Ljava/lang/String;").forEach { type ->
+            val reference = ImmutableFieldReference("Lcom/Test;", "field", type)
+            val filter = fieldAccess(smali = reference.toString())
+            assertTrue(filter.matches(method, BuilderInstruction21c(Opcode.SGET_OBJECT, 0, reference)), type)
+        }
+
+        // A primitive type has no methods.
+        assertThrows<IllegalArgumentException> { methodCall(smali = "I->clone()Ljava/lang/Object;") }
+    }
+
+    @Test
     fun `methodCall filter throws for invalid smali declarations`() {
         listOf(
             "Lcom/Test;->method(I)",
