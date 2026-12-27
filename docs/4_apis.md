@@ -949,6 +949,9 @@ invoke-static { }, Lapp/morphe/extension/AdsPatch;->onShowAds()V
 invoke-virtual { p0 }, Lcom/example/Ads;->show()V
 ```
 
+**When replacing instructions:** a branch to an instruction replaced with `replaceInstruction()` or
+`replaceInstructions()` jumps to the instruction that replaces it.
+
 #### 🔤 `classDefByStrings(String)`
 
 Returns every class that contains a string, as an exact match by default. Pass a `StringComparisonType`

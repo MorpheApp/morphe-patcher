@@ -60,10 +60,13 @@ internal object TemporaryRegisters {
      * Smali code with its temporary registers replaced.
      *
      * @param smali The smali code to compile.
+     * @param instructionStarts For each instruction of the code before it was prepared, the index in [smali]
+     *                          of the instruction, or of the first instruction added before it.
      * @param addedRegisters The number of registers to add before the parameter registers.
      */
     class Prepared internal constructor(
         val smali: String,
+        val instructionStarts: List<Int>,
         private val method: MutableMethod,
         private val addedRegisters: Int,
         private val temporaryRegisterNames: Map<Int, String>
@@ -262,13 +265,25 @@ internal object TemporaryRegisters {
     }
 
     /**
+     * @param count The number of instructions before any are added.
+     * @param added The number of instructions added before and after an instruction, by the index of the instruction.
+     * @return For each instruction, the new index of the instruction, or of the first instruction added before it.
+     */
+    private fun instructionStarts(count: Int, added: Map<Int, Int>): List<Int> {
+        var start = 0
+        return List(count) { index -> start.also { start += 1 + (added[index] ?: 0) } }
+    }
+
+    /**
      * An instruction in smali code.
      *
+     * @param index The index of the instruction.
      * @param end The index after the last character of the instruction in the code.
      * @param moveOpcodes For a register list, the move opcode to copy each argument with,
      *                    or null for the second register of a wide argument. Null if unknown.
      */
     private class Statement(
+        val index: Int,
         val opcode: Opcode,
         val mnemonicStart: Int,
         val mnemonicEnd: Int,
@@ -334,10 +349,11 @@ internal object TemporaryRegisters {
                         smaliParser.tokenNames[item.type].startsWith("I_STATEMENT_") -> {
                             // The label of a payload is not a jump target.
                             labelWithoutInstruction = false
-                            instructionCount++
+                            val index = instructionCount++
+                            // A payload has no opcode name and no registers.
                             val opcode = opcodes.getOpcodeByName(item.getChild(0).text) ?: return@forEach
 
-                            statements += parseStatement(item, opcode, code, temporaryStarts)
+                            statements += parseStatement(item, index, opcode, code, temporaryStarts)
                             lastInstructionContinues = opcode.canContinue()
                         }
 
@@ -352,6 +368,7 @@ internal object TemporaryRegisters {
 
             private fun parseStatement(
                 node: CommonTree,
+                index: Int,
                 opcode: Opcode,
                 code: String,
                 temporaryStarts: Set<Int>
@@ -421,6 +438,7 @@ internal object TemporaryRegisters {
                 val (wideListPositions, moveOpcodes) = argumentTypes(opcode, text, list?.size ?: 0)
 
                 return Statement(
+                    index,
                     opcode,
                     mnemonic.startIndex - PREFIX.length,
                     mnemonic.stopIndex + 1 - PREFIX.length,
@@ -533,12 +551,14 @@ internal object TemporaryRegisters {
      * @param descriptions What each temporary register added for copies is for, by its name.
      * @param firstCopyNumber The number of the first temporary register added for copies.
      * @param copiedCalls The indices of the method calls in the code before copies whose arguments are copied.
+     * @param instructionStarts See [instructionStarts].
      */
     private class Copies(
         val code: String,
         val descriptions: Map<String, List<String>>,
         val firstCopyNumber: Int,
-        val copiedCalls: List<Int>
+        val copiedCalls: List<Int>,
+        val instructionStarts: List<Int>
     ) {
         /**
          * @return If [operand] is a copy of a method call argument.
@@ -578,6 +598,7 @@ internal object TemporaryRegisters {
                 val edits = mutableListOf<Edit>()
                 val descriptions = mutableMapOf<String, MutableList<String>>()
                 val copiedCalls = mutableListOf<Int>()
+                val addedInstructions = mutableMapOf<Int, Int>()
 
                 snippet.statements.forEachIndexed { statementIndex, statement ->
                     val opcode = statement.opcode.name
@@ -668,11 +689,18 @@ internal object TemporaryRegisters {
                         edits += Edit(statement.mnemonicStart, statement.mnemonicStart, before.toString())
                     }
                     if (after.isNotEmpty()) edits += Edit(statement.end, statement.end, after.toString())
+                    addedInstructions[statement.index] = read.size + written.size
                 }
 
                 if (edits.isEmpty()) return null
 
-                return Copies(applyEdits(snippet.code, edits), descriptions, firstCopyNumber, copiedCalls)
+                return Copies(
+                    applyEdits(snippet.code, edits),
+                    descriptions,
+                    firstCopyNumber,
+                    copiedCalls,
+                    instructionStarts(snippet.instructionCount, addedInstructions)
+                )
             }
 
             /**
@@ -1062,6 +1090,7 @@ internal object TemporaryRegisters {
                 .takeIf { it >= 0 }?.let { plan.starts[it] }
 
             val edits = mutableListOf<Edit>()
+            val addedInstructions = mutableMapOf<Int, Int>()
 
             fun registerText(operand: Operand) = when (operand.prefix) {
                 // p registers are compiled with the register count after adding registers.
@@ -1117,6 +1146,7 @@ internal object TemporaryRegisters {
                         statement.moveOpcodes!![position]?.let { move -> "$move v${start + position}, ${registerText(operand)}\n" }
                     }
                     edits += Edit(statement.mnemonicStart, statement.mnemonicStart, moves.joinToString(""))
+                    addedInstructions[statement.index] = moves.size
                     "v$start .. v${start + list.size - 1}"
                 }
                 edits += Edit(list.first().start, list.last().end, listCode)
@@ -1130,7 +1160,16 @@ internal object TemporaryRegisters {
                     if (name != null) names[plan.starts[blockIndex] + position] = name
                 }
             }
-            return Prepared(code, method, plan.addedRegisters, names)
+
+            val starts = instructionStarts(snippet.instructionCount, addedInstructions)
+            return Prepared(
+                code,
+                // The code before it was prepared does not have the copies.
+                copies?.instructionStarts?.map { starts[it] } ?: starts,
+                method,
+                plan.addedRegisters,
+                names
+            )
         }
     }
 }

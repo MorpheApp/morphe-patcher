@@ -16,6 +16,7 @@ import app.morphe.patcher.util.smali.TemporaryRegisters
 import app.morphe.patcher.util.smali.UncompilableInstructionsException
 import app.morphe.patcher.util.smali.toInstruction
 import app.morphe.patcher.util.smali.toInstructions
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.builder.Label
@@ -71,6 +72,8 @@ object InstructionExtensions {
      * Replace instructions at the given index with the given instructions.
      * The amount of instructions to replace is the amount of instructions in the given list.
      *
+     * Code that jumps to a replaced instruction jumps to the instruction that is now at its index.
+     *
      * @param index The index to replace the instructions at.
      * @param instructions The instructions to replace the instructions with.
      */
@@ -78,11 +81,21 @@ object InstructionExtensions {
         index: Int,
         instructions: List<BuilderInstruction>
     ) {
-        // Remove the instructions at the given index.
-        removeInstructions(index, instructions.size)
+        // The list can have some of the replaced instructions, or can be a view of the instructions.
+        val replacements = instructions.toList()
+        replaceWithPlaceholders(index, replacements.size)
+        replacements.forEachIndexed { replacementIndex, instruction ->
+            replaceInstruction(index + replacementIndex, instruction)
+        }
+    }
 
-        // Add the instructions at the given index.
-        addInstructions(index, instructions)
+    /**
+     * Replaces instructions that are about to be replaced with instructions that have no registers,
+     * and that keep the labels of the replaced instructions.
+     */
+    private fun MutableMethodImplementation.replaceWithPlaceholders(index: Int, count: Int) = repeat(count) {
+        // A nop could be removed, if it is before a payload and the payload is aligned without it.
+        replaceInstruction(index + it, BuilderInstruction10x(Opcode.RETURN_VOID))
     }
 
     /**
@@ -267,7 +280,26 @@ object InstructionExtensions {
             } else {
                 addInstructions(index, addedInstructions)
             }
+        }
+        replaceCompiledLabels(index, compiledInstructions, externalLabelIndices)
+    }
 
+    /**
+     * Points the labels of compiled smali instructions, which were just added to the method,
+     * to instructions of the method.
+     *
+     * @param index The index the instructions were added at.
+     * @param compiledInstructions See [addCompiledInstructions].
+     * @param externalLabelIndices See [addCompiledInstructions].
+     */
+    private fun MutableMethod.replaceCompiledLabels(
+        index: Int,
+        compiledInstructions: List<BuilderInstruction>,
+        externalLabelIndices: List<Int>
+    ) {
+        val addedCount = compiledInstructions.size - externalLabelIndices.size - 1
+
+        implementation!!.apply {
             // Creates a label for the instruction of the method that a compiled label points to.
             fun methodLabel(compiledLabel: Label): Label {
                 val labelIndex = compiledLabel.location.index
@@ -286,7 +318,7 @@ object InstructionExtensions {
 
             // The instructions of the method must not be read before all labels are replaced. Reading them adds
             // or removes the nop that aligns a payload, and then the instructions after it have other indices.
-            addedInstructions.forEachIndexed { addedIndex, instruction ->
+            compiledInstructions.subList(0, addedCount).forEachIndexed { addedIndex, instruction ->
                 val withMethodLabels = when (instruction) {
                     is BuilderOffsetInstruction -> instruction.withTarget(methodLabel(instruction.target))
 
@@ -435,6 +467,8 @@ object InstructionExtensions {
     /**
      * Replace instructions at the given index.
      *
+     * Code that jumps to a replaced instruction jumps to the instruction that is now at its index.
+     *
      * @param index The index to replace the instructions at.
      * @param instructions The instructions to replace the instructions with.
      */
@@ -452,6 +486,9 @@ object InstructionExtensions {
      * Registers that do not fit their instructions are fit the same as with [addInstructions].
      * Instructions the patcher adds for registers, such as moves to call a method with
      * a range call, do not replace more instructions, so the instructions after them move by as many.
+     *
+     * Code that jumps to a replaced instruction jumps to the instruction that replaces it.
+     * The new instructions stay in the try blocks of the replaced instructions.
      *
      * @param index The index to replace the instructions at.
      * @param smaliInstructions The smali instructions to replace the instructions with.
@@ -472,8 +509,7 @@ object InstructionExtensions {
             if (replacePreparedInstructions(index, smaliInstructions, fitRegisters = true)) return
             throw e
         }
-        removeInstructions(index, compiledInstructions.size - 1)
-        addCompiledInstructions(index, compiledInstructions, emptyList())
+        replaceWithCompiledInstructions(index, compiledInstructions, (0 until compiledInstructions.size - 1).toList())
     }
 
     /**
@@ -491,16 +527,49 @@ object InstructionExtensions {
 
         // Choose the registers on a copy without the replaced instructions, so the registers
         // only they read are free, and this method is not changed if anything fails.
-        val withoutReplaced = toMutable().apply { removeInstructions(index, count) }
+        val withoutReplaced = toMutable()
+        // The new instructions are in the same try blocks as the replaced instructions,
+        // so the registers that the exception handlers of the try blocks read are not free.
+        val handlers = withoutReplaced.implementation!!.tryBlocks
+            .filter { it.start.location.index < index + count && it.end.location.index > index }
+            .map { it.exceptionHandler.handler }
+        withoutReplaced.removeInstructions(index, count)
+
         val prepared = TemporaryRegisters.prepare(
-            withoutReplaced, index, smaliInstructions, fitRegisters = fitRegisters
+            withoutReplaced, index, smaliInstructions, handlers.map { it.location.index }, fitRegisters
         ) ?: return false
         val compiledInstructions = prepared.compile(prepared.smali + END_INSTRUCTION_SMALI)
 
-        removeInstructions(index, count)
+        // The registers of the replaced instructions may not fit after registers are added.
+        implementation!!.replaceWithPlaceholders(index, count)
         prepared.addRegisters(this)
-        addCompiledInstructions(index, compiledInstructions, emptyList())
+        replaceWithCompiledInstructions(index, compiledInstructions, prepared.instructionStarts)
         return true
+    }
+
+    /**
+     * Replaces instructions of a method with compiled smali instructions,
+     * and points the labels of the smali instructions to instructions of the method.
+     *
+     * @param index The index of the first instruction to replace.
+     * @param compiledInstructions The compiled instructions, followed by the instruction of [END_INSTRUCTION_SMALI].
+     * @param starts For each replaced instruction, the index in [compiledInstructions] of the first of the
+     *               instructions it is replaced with, which code that jumps to the replaced instruction jumps to.
+     */
+    private fun MutableMethod.replaceWithCompiledInstructions(
+        index: Int,
+        compiledInstructions: List<BuilderInstruction>,
+        starts: List<Int>
+    ) {
+        val count = compiledInstructions.size - 1
+        implementation!!.apply {
+            starts.forEachIndexed { replacedIndex, start ->
+                val end = starts.getOrElse(replacedIndex + 1) { count }
+                replaceInstruction(index + start, compiledInstructions[start])
+                addInstructions(index + start + 1, compiledInstructions.subList(start + 1, end))
+            }
+        }
+        replaceCompiledLabels(index, compiledInstructions, emptyList())
     }
 
     /**
