@@ -269,11 +269,13 @@ internal fun MutableClass.addPatchInterface(
     }
 
     val targetClass = resolver(reference.definingClass)
-    // Null if the method is inherited or is not part of the app, and then it is a virtual method.
-    val targetMethod = reference as? Method ?: targetClass?.methods?.find { method ->
-        method.name == reference.name &&
-            method.returnType == reference.returnType &&
-            method.parameterTypes.sameTypes(reference.parameterTypes)
+    // Null if the method is inherited from a class that is not part of the app, and then it is a virtual method.
+    val targetMethod = reference as? Method ?: findInClassOrParents(resolver, reference.definingClass) { classDef ->
+        classDef.methods.find { method ->
+            method.name == reference.name &&
+                method.returnType == reference.returnType &&
+                method.parameterTypes.sameTypes(reference.parameterTypes)
+        }
     }
     val targetAccessFlags = targetMethod?.accessFlags ?: 0
     val isStatic = AccessFlags.STATIC.isSet(targetAccessFlags)
@@ -353,7 +355,9 @@ internal fun MutableClass.addPatchInterface(
     val interfaceMethod = findInterfaceMethod(resolver, interfaceType, methodName, parameters)
 
     val targetField = field as? Field
-        ?: resolver(field.definingClass)?.fields?.find { it.name == field.name && it.type == field.type }
+        ?: findInClassOrParents(resolver, field.definingClass) { classDef ->
+            classDef.fields.find { it.name == field.name && it.type == field.type }
+        }
         ?: throw PatchException("Could not find field: $field")
     val isStatic = AccessFlags.STATIC.isSet(targetField.accessFlags)
 
@@ -483,6 +487,17 @@ private fun findInterfaceMethod(
                 "must be given. Methods: " + matches.joinToString { it.describe() }
         )
     }
+}
+
+/**
+ * Finds a member in the class a reference names, or in the nearest class it extends, as Android does.
+ *
+ * @param find Finds the member in a class, or null if the class does not declare it.
+ */
+private fun <T : Any> findInClassOrParents(resolver: ClassResolver, type: String, find: (ClassDef) -> T?): T? {
+    val seen = HashSet<String>()
+    return generateSequence(resolver(type)) { classDef -> classDef.superclass?.takeIf(seen::add)?.let(resolver) }
+        .firstNotNullOfOrNull(find)
 }
 
 /**

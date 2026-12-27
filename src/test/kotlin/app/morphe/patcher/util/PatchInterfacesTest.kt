@@ -98,6 +98,11 @@ class PatchInterfacesTest {
             .class public Lapp/Parent;
             .super Landroid/app/Activity;
             .field public time:J
+            .field public static shared:Ljava/lang/Object;
+            .method public static stop()V
+                .registers 0
+                return-void
+            .end method
         """
     )
 
@@ -373,6 +378,26 @@ class PatchInterfacesTest {
         )
 
         assertEquals(listOf(Opcode.INVOKE_VIRTUAL, Opcode.RETURN_VOID), method.opcodes())
+    }
+
+    @Test
+    fun `members are found in the parent if the reference names the class that inherits them`() {
+        val target = targetClass()
+        val resolver = resolver(target)
+
+        val stop = target.addPatchInterface(
+            resolver, INTERFACE, "patch_stop", targetReference("stop", listOf(), "V"), null
+        )
+        val time = target.addPatchInterface(
+            resolver, INTERFACE, "patch_getTime", ImmutableFieldReference(TARGET, "time", "J"), null
+        )
+        val shared = target.addPatchInterface(
+            resolver, INTERFACE, "patch_getShared", ImmutableFieldReference(TARGET, "shared", "Ljava/lang/Object;"), null
+        )
+
+        assertEquals(listOf(Opcode.INVOKE_STATIC, Opcode.RETURN_VOID), stop.opcodes())
+        assertEquals(listOf(Opcode.IGET_WIDE, Opcode.RETURN_WIDE), time.opcodes())
+        assertEquals(listOf(Opcode.SGET_OBJECT, Opcode.RETURN_OBJECT), shared.opcodes())
     }
 
     @Test
