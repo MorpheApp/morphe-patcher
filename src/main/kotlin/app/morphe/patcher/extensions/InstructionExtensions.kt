@@ -233,74 +233,47 @@ object InstructionExtensions {
         externalLabelIndices: List<Int>
     ) {
         val addedCount = compiledInstructions.size - externalLabelIndices.size - 1
-
-        // Add the compiled list of instructions to the method.
-        addInstructions(index, compiledInstructions.subList(0, addedCount))
+        val addedInstructions = compiledInstructions.subList(0, addedCount)
 
         implementation!!.apply {
-            this@apply.instructions.subList(index, index + addedCount)
-                .forEachIndexed { compiledInstructionIndex, compiledInstruction ->
-                    // If the compiled instruction is not an offset instruction, skip it.
-                    if (compiledInstruction !is BuilderOffsetInstruction) return@forEachIndexed
+            addInstructions(index, addedInstructions)
 
-                    /**
-                     * Create a new label for the instruction
-                     * and replace it with the label of the [compiledInstruction] at [compiledInstructionIndex].
-                     */
-                    fun makeNewLabel(finalIndex: Int) {
-                        fun replaceOffset(
-                            i: BuilderOffsetInstruction,
-                            label: Label
-                        ): BuilderOffsetInstruction {
-                            return when (i) {
-                                is BuilderInstruction10t -> BuilderInstruction10t(i.opcode, label)
-                                is BuilderInstruction20t -> BuilderInstruction20t(i.opcode, label)
-                                is BuilderInstruction21t -> BuilderInstruction21t(i.opcode, i.registerA, label)
-                                is BuilderInstruction22t ->
-                                    BuilderInstruction22t(
-                                        i.opcode,
-                                        i.registerA,
-                                        i.registerB,
-                                        label
-                                    )
-                                is BuilderInstruction30t -> BuilderInstruction30t(i.opcode, label)
-                                is BuilderInstruction31t -> BuilderInstruction31t(i.opcode, i.registerA, label)
-                                else -> throw IllegalStateException(
-                                    "A non-offset instruction was given, this should never happen!"
-                                )
-                            }
-                        }
+            // Creates a label for the instruction of the method that a compiled label points to.
+            fun methodLabel(compiledLabel: Label): Label {
+                val labelIndex = compiledLabel.location.index
 
-                        // Create the final label.
-                        val label = newLabelForIndex(finalIndex)
+                // The label points to one of the added instructions, or to the end instruction after them,
+                // which is at the index of the instruction after the added instructions.
+                if (labelIndex <= addedCount) return newLabelForIndex(index + labelIndex)
 
-                        // Create the final instruction with the new label.
-                        val newInstruction = replaceOffset(compiledInstruction, label)
+                // The label points to the dummy instruction of an external label. The dummy
+                // instructions are in the same order as the external labels.
+                val targetIndex = externalLabelIndices[labelIndex - addedCount - 1]
 
-                        // Replace the instruction pointing to the dummy label
-                        // with the new instruction pointing to the real instruction.
-                        replaceInstruction(index + compiledInstructionIndex, newInstruction)
-                    }
+                // Instructions at or after the insertion index were moved by the added instructions.
+                return newLabelForIndex(if (targetIndex >= index) targetIndex + addedCount else targetIndex)
+            }
 
-                    // If the compiled instruction targets one of the added instructions,
-                    // or the end instruction after them, simply an offset has to be applied.
-                    // The end instruction is at the index of the instruction after the added instructions.
-                    val labelIndex = compiledInstruction.target.location.index
-                    if (labelIndex <= addedCount) {
-                        makeNewLabel(index + labelIndex)
-                        return@forEachIndexed
-                    }
+            // The instructions of the method must not be read before all labels are replaced. Reading them adds
+            // or removes the nop that aligns a payload, and then the instructions after it have other indices.
+            addedInstructions.forEachIndexed { addedIndex, instruction ->
+                if (instruction !is BuilderOffsetInstruction) return@forEachIndexed
 
-                    // Since the compiled instruction points to a dummy instruction,
-                    // we can find the real instruction which it was created for by calculation.
-
-                    // Get the index of the external label which the dummy instruction was created for.
-                    // This works because the dummy instructions were created in the same order as the external labels.
-                    val targetIndex = externalLabelIndices[labelIndex - addedCount - 1]
-
-                    // Instructions at or after the insertion index were moved by the added instructions.
-                    makeNewLabel(if (targetIndex >= index) targetIndex + addedCount else targetIndex)
+                val label = methodLabel(instruction.target)
+                val withMethodLabel = when (instruction) {
+                    is BuilderInstruction10t -> BuilderInstruction10t(instruction.opcode, label)
+                    is BuilderInstruction20t -> BuilderInstruction20t(instruction.opcode, label)
+                    is BuilderInstruction21t ->
+                        BuilderInstruction21t(instruction.opcode, instruction.registerA, label)
+                    is BuilderInstruction22t ->
+                        BuilderInstruction22t(instruction.opcode, instruction.registerA, instruction.registerB, label)
+                    is BuilderInstruction30t -> BuilderInstruction30t(instruction.opcode, label)
+                    is BuilderInstruction31t ->
+                        BuilderInstruction31t(instruction.opcode, instruction.registerA, label)
+                    else -> throw IllegalStateException("Unknown offset instruction: ${instruction.opcode}")
                 }
+                replaceInstruction(index + addedIndex, withMethodLabel)
+            }
         }
     }
 
