@@ -66,6 +66,34 @@ internal class ApkManifestTest {
     }
 
     @Test
+    fun `a version name kept in the resources is looked up`() {
+        val manifest = ApkManifest.of(versionInResourcesApk())
+
+        assertEquals("7.3.1", manifest.versionName)
+        assertNull(manifest.label)
+    }
+
+    @Test
+    fun `a version name of a resource the app does not have is none`() {
+        val app = apk(manifest().apply { nameVersionByResource(0x7f0a0001) })
+
+        assertNull(ApkManifest.of(app).versionName)
+    }
+
+    @Test
+    fun `a manifest without a version declares none`() {
+        val manifest = manifest().apply {
+            manifestElement.removeAttributesWithId(AndroidManifest.ID_versionName)
+            manifestElement.removeAttributesWithId(AndroidManifest.ID_versionCode)
+            refreshFull()
+        }
+
+        val read = ApkManifest.of(apk(manifest))
+        assertNull(read.versionName)
+        assertEquals(0, read.versionCode)
+    }
+
+    @Test
     fun `a split archive is read through its base module, resources included`() {
         val bundle = zip(
             "bundle.xapk",
@@ -116,15 +144,21 @@ internal class ApkManifestTest {
     }
 
     /** An APK whose label is a string resource, as apps ship it. */
-    private fun labeledApk(): File {
+    private fun labeledApk(): File = apkWithString("Clip Studio") { setApplicationLabel(it) }
+
+    /** An APK whose version name is a string resource, which Android looks up. */
+    private fun versionInResourcesApk(): File = apkWithString("7.3.1") { nameVersionByResource(it) }
+
+    /** An APK with a string resource, whose id [use] is given to refer to it in the manifest. */
+    private fun apkWithString(value: String, use: AndroidManifestBlock.(resourceId: Int) -> Unit): File {
         val table = TableBlock()
-        val label = table.newPackage(0x7f, PACKAGE).getOrCreate("", "string", "app_name").apply {
-            setDataAsString("Clip Studio")
+        val string = table.newPackage(0x7f, PACKAGE).getOrCreate("", "string", "text").apply {
+            setDataAsString(value)
         }
         table.refresh()
 
         val manifest = manifest().apply {
-            setApplicationLabel(label.resourceId)
+            use(string.resourceId)
             refreshFull()
         }
         return zip(
@@ -132,6 +166,12 @@ internal class ApkManifestTest {
             "AndroidManifest.xml" to manifest.bytes,
             TableBlock.FILE_NAME to table.bytes
         )
+    }
+
+    private fun AndroidManifestBlock.nameVersionByResource(resourceId: Int) {
+        manifestElement.searchAttributeByResourceId(AndroidManifest.ID_versionName)
+            .setTypeAndData(DataType.REFERENCE, resourceId)
+        refreshFull()
     }
 
     private fun apk(manifest: AndroidManifestBlock): File =

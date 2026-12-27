@@ -16,6 +16,8 @@ import app.morphe.patcher.apk.ApkUtils.writeAlignedApk
 import app.morphe.patcher.apk.CompressedDexFiles
 import app.morphe.patcher.apk.DexArchiveWriter
 import app.morphe.patcher.apk.compressedEntry
+import app.morphe.patcher.apk.longVersionCode
+import app.morphe.patcher.apk.resolveVersionName
 import app.morphe.patcher.apk.usesEmbeddedDex
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.logging.measure
@@ -497,8 +499,9 @@ internal class ArsclibResourceCoder(
         originalExtractNativeLibs = manifest.isExtractNativeLibs
         PackageInfo(
             manifest.packageName,
-            manifest.versionName,
-            manifest.versionCode.toString(),
+            // Parses the resource table if the name is kept there, which few apps do.
+            manifest.resolveVersionName(module::getTableBlock).orEmpty(),
+            manifest.longVersionCode().toString(),
             // Read before the preferred framework is set, which this would return.
             module.androidFrameworkVersion,
             module.apkSignatureBlock,

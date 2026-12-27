@@ -10,8 +10,11 @@ import app.morphe.patcher.resource.PathMap
 import app.morphe.patcher.resource.ResourceMode
 import com.android.tools.build.apkzlib.zip.ZFile
 import com.reandroid.apk.ApkModule
+import com.reandroid.app.AndroidManifest
 import com.reandroid.archive.FileInputSource
 import com.reandroid.archive.io.ArchiveFileEntrySource
+import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
+import com.reandroid.arsc.value.DataType
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
@@ -1131,7 +1134,7 @@ internal class ArsclibResourceCoderTest {
     private fun uncompressedAfterAddingLibrary(tempDir: File, extractNativeLibs: Boolean?): Set<String> {
         val apk = tempDir.resolve("native.apk")
         ApkModule().use { module ->
-            val manifest = com.reandroid.arsc.chunk.xml.AndroidManifestBlock()
+            val manifest = AndroidManifestBlock()
             manifest.packageName = "com.test.app"
             manifest.versionCode = 1
             manifest.versionName = "1.0"
@@ -2261,7 +2264,7 @@ internal class ArsclibResourceCoderTest {
     private fun legacyManifestApk(dir: File): File {
         val apk = dir.resolve("legacy.apk")
         ApkModule().use { module ->
-            val manifest = com.reandroid.arsc.chunk.xml.AndroidManifestBlock()
+            val manifest = AndroidManifestBlock()
             manifest.packageName = "com.test.legacy"
             manifest.versionCode = 310
             manifest.versionName = "3.1.0"
@@ -2286,6 +2289,45 @@ internal class ArsclibResourceCoderTest {
         assertEquals("3.1.0", metadata.versionName)
         assertEquals("310", metadata.versionCode)
         assertEquals(7, metadata.minSdkVersion)
+    }
+
+    /** The APK of [ResourceTestApk] with its manifest changed by [edit], which can refer to the string `version`. */
+    private fun apkWithManifest(dir: File, edit: AndroidManifestBlock.(versionString: Int) -> Unit): File {
+        val apk = dir.resolve("edited.apk")
+        ApkModule.loadApkFile(ResourceTestApk.build(dir)).use { module ->
+            val version = module.tableBlock.pickOne().getOrCreate("", "string", "version")
+            version.setDataAsString("7.3.1")
+            module.androidManifest.edit(version.resourceId)
+            module.androidManifest.refreshFull()
+            module.writeApk(apk)
+        }
+        return apk
+    }
+
+    private fun metadataOf(apk: File, workingDir: File) =
+        ArsclibResourceCoder(workingDir.apply { mkdirs() }, apk).use { it.getPackageMetadata() }
+
+    @Test
+    fun `package metadata of an APK whose version name is a string resource`(@TempDir tempDir: File) {
+        val apk = apkWithManifest(tempDir) { versionString ->
+            manifestElement.searchAttributeByResourceId(AndroidManifest.ID_versionName)
+                .setTypeAndData(DataType.REFERENCE, versionString)
+        }
+
+        assertEquals("7.3.1", metadataOf(apk, tempDir.resolve("working")).versionName)
+    }
+
+    @Test
+    fun `package metadata of an APK that declares no version`(@TempDir tempDir: File) {
+        val apk = apkWithManifest(tempDir) {
+            manifestElement.removeAttributesWithId(AndroidManifest.ID_versionName)
+            manifestElement.removeAttributesWithId(AndroidManifest.ID_versionCode)
+        }
+
+        val metadata = metadataOf(apk, tempDir.resolve("working"))
+
+        assertEquals("", metadata.versionName)
+        assertEquals("0", metadata.versionCode)
     }
 
     // ==================== streaming content hash parity ====================
