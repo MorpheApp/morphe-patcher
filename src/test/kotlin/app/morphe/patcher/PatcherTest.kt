@@ -2185,6 +2185,62 @@ internal object PatcherTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `a class fingerprint that does not match is not an error for optional matches`(validateFingerprints: Boolean) {
+        val patchClasses = PatchClasses(
+            dexBackedClasses(
+                "Lclass1;" to listOf(
+                    dexBackedMethod("Lclass1;", "method1", "const-string v0, \"unique\"\nreturn-void"),
+                    dexBackedMethod("Lclass1;", "method2", "return-void")
+                )
+            )
+        )
+        every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
+
+        with(patcher.context.bytecodeContext) {
+            every { validate } returns validateFingerprints
+
+            val class1 = classDefBy("Lclass1;")
+            val method1 = class1.methods.first { it.name == "method1" }
+
+            val missingClass = Fingerprint(strings = listOf("missing"))
+            val missingMethod = Fingerprint(classFingerprint = Fingerprint(strings = listOf("unique")), name = "missing")
+            listOf(
+                // The class fingerprint is named in the error, since that is the fingerprint to fix.
+                Fingerprint(classFingerprint = missingClass, name = "method1") to missingClass,
+                missingMethod to missingMethod
+            ).forEach { (fingerprint, notMatched) ->
+                assertNull(fingerprint.matchOrNull())
+                assertNull(fingerprint.matchOrNull(class1))
+                assertNull(fingerprint.matchOrNull(method1))
+                assertNull(fingerprint.methodOrNull)
+                assertNull(fingerprint.matchAllOrNull())
+                assertNull(fingerprint.matchAllClassesOrNull())
+                assertEquals(emptyList(), fingerprint.matchAll(0 .. 1))
+
+                listOf<() -> Any>(
+                    { fingerprint.match() },
+                    { fingerprint.match(class1) },
+                    { fingerprint.match(method1) },
+                    { fingerprint.matchAll() },
+                    { fingerprint.matchAll(1 .. 2) },
+                    { fingerprint.matchAllClasses() }
+                ).forEach { match ->
+                    val exception = assertThrows<PatchException> { match() }
+                    assertEquals(notMatched.patchException().message, exception.message)
+                }
+
+                // The class fingerprint is not used if the class is given.
+                assertThrows<PatchException> { fingerprint.matchAll(class1, 3 .. 3) }.let { exception ->
+                    assertTrue(fingerprint.toString() in exception.message!!)
+                }
+            }
+
+            assertTrue(patchClasses.classMap.values.none { it.classDef is MutableClass })
+        }
+    }
+
     @Test
     fun `fingerprint matches methods with empty string filters`() {
         val patchClasses = PatchClasses(

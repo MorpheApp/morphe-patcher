@@ -1351,11 +1351,8 @@ open class Fingerprint private constructor(
         }
 
         // Must check first.
-        val classFingerprintLocal = classFingerprint
         if (classFingerprint != null) {
-            val match = match(classFingerprintLocal.match().originalClassDef)
-            _matchOrNull = match
-            return match
+            return matchOrNull(classFingerprint.matchOrNull()?.originalClassDef ?: return null)
         }
 
         val patchClasses = currentBytecode.patchClasses
@@ -1443,31 +1440,27 @@ open class Fingerprint private constructor(
         return null
     }
 
-    private fun checkClassFingerprintMatchesDefiningClass(classDef: String) {
-        val classFingerprintLocal = classFingerprint
-        if (classFingerprintLocal != null) {
-            val originalClassDef = if (validate) {
-                val classTypes = classFingerprintLocal.classFingerprintClasses().map { it.type }
-                if (classDef in classTypes) classDef else classTypes.joinToString()
-            } else {
-                classFingerprintLocal.match().classType
-            }
-            if (originalClassDef != classDef) {
-                throw IllegalArgumentException("Fingerprint class fingerprint: $classFingerprintLocal " +
-                        "resolves to a different class: $originalClassDef than the " +
-                        "match classDef parameter: $classDef")
-            }
+    /**
+     * Checks that a class to match against is the class that [classFingerprint] resolves to.
+     *
+     * @return False if [classFingerprint] does not match, and then this fingerprint also does not match.
+     * @throws IllegalArgumentException If [classFingerprint] resolves to a different class.
+     */
+    private fun classFingerprintMatches(classType: String): Boolean {
+        val classFingerprintLocal = classFingerprint ?: return true
 
-            val values = values
-            val definingClassLocal = values.definingClass
-            if (definingClassLocal != null) {
-                if (!values.definingClassComparison.compare(definingClassLocal, originalClassDef)) {
-                    throw IllegalArgumentException("Fingerprint class fingerprint: $classFingerprintLocal " +
-                            "resolves to a different class: $originalClassDef than this fingerprint " +
-                            "definingClass: $definingClassLocal")
-                }
-            }
+        val classTypes = if (validate) {
+            classFingerprintLocal.classFingerprintClasses().map { it.type }
+        } else {
+            listOfNotNull(classFingerprintLocal.matchOrNull()?.classType)
         }
+        if (classTypes.isEmpty()) return false
+
+        require(classType in classTypes) {
+            "Fingerprint class fingerprint: $classFingerprintLocal resolves to a different class: " +
+                    "${classTypes.joinToString()} than the match classDef parameter: $classType"
+        }
+        return true
     }
 
     /**
@@ -1480,7 +1473,7 @@ open class Fingerprint private constructor(
     fun matchOrNull(
         classDef: ClassDef
     ): Match? {
-        checkClassFingerprintMatchesDefiningClass(classDef.type)
+        if (!classFingerprintMatches(classDef.type)) return null
 
         if (_matchOrNull != null) return _matchOrNull
 
@@ -1511,7 +1504,7 @@ open class Fingerprint private constructor(
     fun matchOrNull(
         method: Method
     ): Match? {
-        checkClassFingerprintMatchesDefiningClass(method.definingClass)
+        if (!classFingerprintMatches(method.definingClass)) return null
 
         if (_matchOrNull != null) return _matchOrNull
 
@@ -1571,12 +1564,10 @@ open class Fingerprint private constructor(
     /**
      * The classes this fingerprint matches when it is the [classFingerprint] of another fingerprint.
      * Used only if [PatcherConfig.validate] is set, so the other fingerprint can be checked
-     * against every class instead of only the first match.
-     *
-     * @throws PatchException If this fingerprint does not match.
+     * against every class instead of only the first match. Empty if this fingerprint does not match.
      */
     private fun classFingerprintClasses(): List<ClassDef> {
-        val matches = matchAllOrNull() ?: throw patchException()
+        val matches = matchAllOrNull() ?: return emptyList()
         _matchOrNull = null
 
         return matches.distinctBy { it.classType }.map { it.originalClassDef }
@@ -2050,10 +2041,12 @@ open class Fingerprint private constructor(
 
         if (classFingerprint != null) {
             if (!currentBytecode.validate) {
-                if (firstPerClass) {
-                    return firstMatchInClassOrNull(classFingerprint.match().originalClassDef)?.let(::listOf)
+                val classDef = classFingerprint.matchOrNull()?.originalClassDef ?: return null
+                return if (firstPerClass) {
+                    firstMatchInClassOrNull(classDef)?.let(::listOf)
+                } else {
+                    matchAllInClassOrNull(classDef)
                 }
-                return matchAll(classFingerprint.match().classDef)
             }
 
             // Only one of the classes the class fingerprint matches can contain matches.
@@ -2369,6 +2362,21 @@ open class Fingerprint private constructor(
     fun patchException() = PatchException("Failed to match the fingerprint: $this")
 
     /**
+     * The exception if this fingerprint does not match.
+     * If that is because [classFingerprint] does not match, then it is the exception of [classFingerprint].
+     */
+    private fun noMatchException(): PatchException {
+        val classFingerprintLocal = classFingerprint ?: return patchException()
+
+        val classMatches = if (validate) {
+            classFingerprintLocal.classFingerprintClasses().isNotEmpty()
+        } else {
+            classFingerprintLocal.matchOrNull() != null
+        }
+        return if (classMatches) patchException() else classFingerprintLocal.noMatchException()
+    }
+
+    /**
      * A named fingerprint class (such as an `object` declaration) is identified by its class name.
      * Other fingerprints, such as ones built inside a patch, are described by their declared fields.
      */
@@ -2409,7 +2417,7 @@ open class Fingerprint private constructor(
      * @return The [Match] of this fingerprint.
      * @throws PatchException If the [Fingerprint] failed to match.
      */
-    fun match() = matchOrNull() ?: throw patchException()
+    fun match() = matchOrNull() ?: throw noMatchException()
 
     /**
      * Match using a [ClassDef].
@@ -2420,7 +2428,7 @@ open class Fingerprint private constructor(
      */
     fun match(
         classDef: ClassDef
-    ) = matchOrNull(classDef) ?: throw patchException()
+    ) = matchOrNull(classDef) ?: throw noMatchException()
 
     /**
      * Match using a [Method].
@@ -2432,7 +2440,7 @@ open class Fingerprint private constructor(
      */
     fun match(
         method: Method
-    ) = matchOrNull(method) ?: throw patchException()
+    ) = matchOrNull(method) ?: throw noMatchException()
 
     /**
      * Match using a [Method].
@@ -2470,7 +2478,7 @@ open class Fingerprint private constructor(
     fun matchAll(classDef: ClassDef, range: IntRange): List<Match> {
         val matches = matchAllOrNull(classDef)
 
-        return checkMatchesRange(matches, range)
+        return checkMatchesRange(matches, range, ::patchException)
     }
 
     /**
@@ -2479,7 +2487,7 @@ open class Fingerprint private constructor(
      * @return All methods that match.
      * @throws PatchException If the fingerprint failed to match any methods.
      */
-    fun matchAll() = matchAllOrNull() ?: throw patchException()
+    fun matchAll() = matchAllOrNull() ?: throw noMatchException()
 
     /**
      * Match all methods in the target app, requiring the number of matches to be
@@ -2497,13 +2505,14 @@ open class Fingerprint private constructor(
 
     private fun checkMatchesRange(
         matches: List<Match>?,
-        range: IntRange
+        range: IntRange,
+        noMatchException: () -> PatchException = ::noMatchException
     ): List<Match> {
         if (matches == null) {
             if (range.first == 0) {
                 return emptyList()
             }
-            throw patchException()
+            throw noMatchException()
         }
 
         if (matches.size !in range) {
@@ -2533,7 +2542,7 @@ open class Fingerprint private constructor(
      * @return The classes of all methods that match.
      * @throws PatchException If the fingerprint failed to match any methods.
      */
-    fun matchAllClasses() = matchAllClassesOrNull() ?: throw patchException()
+    fun matchAllClasses() = matchAllClassesOrNull() ?: throw noMatchException()
 
     /**
      * The mutable classes of all methods in the target app that match, requiring the number of classes
