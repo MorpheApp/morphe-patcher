@@ -29,7 +29,8 @@ enum class StringComparisonType {
      */
     fun compare(targetString: CharSequence, searchString: CharSequence): Boolean {
         return when (this) {
-            EQUALS -> targetString == searchString
+            // A String only equals another String, and not a type reference with the same characters.
+            EQUALS -> targetString.contentEquals(searchString)
             CONTAINS -> targetString.contains(searchString)
             STARTS_WITH -> targetString.startsWith(searchString)
             ENDS_WITH -> targetString.endsWith(searchString)

@@ -5,6 +5,7 @@
 
 package app.morphe.patcher
 
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableTypeReference
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
@@ -27,6 +28,26 @@ internal object StringComparisonTypeTest {
         assertFalse(StringComparisonType.EQUALS.compare("test", "different"))
         assertFalse(StringComparisonType.EQUALS.compare("Ljava/lang/String;", "Ljava/lang/Object;"))
         assertFalse(StringComparisonType.EQUALS.compare("test", ""))
+    }
+
+    @Test
+    fun `comparisons use the characters of any type of character sequence`() {
+        val type = "Ljava/lang/String;"
+        val sequences = listOf(type, ImmutableTypeReference(type), StringBuilder(type))
+
+        sequences.forEach { target ->
+            sequences.forEach { search ->
+                StringComparisonType.entries.forEach { comparison ->
+                    assertTrue(
+                        comparison.compare(target, search),
+                        "$comparison ${target::class.simpleName} ${search::class.simpleName}"
+                    )
+                }
+            }
+            assertFalse(StringComparisonType.EQUALS.compare(target, ImmutableTypeReference("Ljava/lang/Object;")))
+        }
+
+        assertTrue(parametersMatch(listOf("I", type), listOf("I", type).map(::ImmutableTypeReference)))
     }
 
     @Test
