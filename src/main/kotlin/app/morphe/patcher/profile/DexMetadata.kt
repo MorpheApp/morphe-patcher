@@ -11,6 +11,8 @@ import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.util.logging.Level
+import java.util.logging.Logger
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -23,6 +25,8 @@ import java.util.zip.ZipOutputStream
  * dexopt, unless ART service finds the embedded profile of the APK (Android 15 and up).
  */
 object DexMetadata {
+    private val logger = Logger.getLogger(DexMetadata::class.java.name)
+
     /**
      * The dex metadata for installing [apk] as the base APK on a device running API level [sdk].
      * PackageInstaller pairs a `.dm` file with the APK file of the same base name in one session, so
@@ -60,7 +64,8 @@ object DexMetadata {
         val entry = zip.getEntry(BaselineProfile.PROFILE_ENTRY) ?: return null
         val profile = try {
             BaselineProfile.read(zip.getInputStream(entry).use { it.readBytes() })
-        } catch (_: IllegalArgumentException) {
+        } catch (exception: IllegalArgumentException) {
+            logUnreadable(BaselineProfile.PROFILE_ENTRY, exception)
             return null
         }
         val dexFiles = profile.dexFiles.map { dex ->
@@ -71,9 +76,11 @@ object DexMetadata {
                 val header = ByteArray(DEX_HEADER_SIZE)
                 zip.getInputStream(dexEntry).use { DataInputStream(it).readFully(header) }
                 DexIds(ByteBuffer.wrap(header))
-            } catch (_: EOFException) {
+            } catch (exception: EOFException) {
+                logUnreadable(dex.name, exception)
                 return null
-            } catch (_: IllegalArgumentException) {
+            } catch (exception: IllegalArgumentException) {
+                logUnreadable(dex.name, exception)
                 return null
             }
             if (ids.methodCount != dex.methodCount) return null
@@ -84,6 +91,9 @@ object DexMetadata {
         }
         return dexFiles.takeIf { it.isNotEmpty() }?.let(::BaselineProfile)
     }
+
+    private fun logUnreadable(entry: String, exception: Exception) =
+        logger.log(Level.WARNING, "Making no dex metadata, as $entry cannot be read", exception)
 
     /** The entry of the dex metadata that ART reads the profile from. */
     private const val PRIMARY_PROFILE_ENTRY = "primary.prof"

@@ -10,6 +10,8 @@ import app.morphe.patcher.patch.SupportedAbi
 import java.io.File
 import java.io.InputStream
 import java.util.Locale
+import java.util.logging.Level
+import java.util.logging.Logger
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
@@ -22,6 +24,8 @@ import java.util.zip.ZipInputStream
  * a run produces.
  */
 object Abi {
+    private val logger = Logger.getLogger(Abi::class.java.name)
+
     /**
      * Every ABI, ordered by the preference a run gives them when the device itself runs none. A
      * name always precedes the ones it contains, so armeabi-v7a and x86_64 are never claimed by
@@ -93,7 +97,7 @@ object Abi {
      */
     @JvmStatic
     fun of(file: File): List<String> =
-        runCatching {
+        try {
             ZipFile(file).use { zip ->
                 val modules = SplitArchive.modules(zip).toList()
                 if (modules.isEmpty() || zip.getEntry("AndroidManifest.xml") != null) {
@@ -104,7 +108,10 @@ object Abi {
                     modules.flatMap { module -> zip.getInputStream(module).use(::of) }.distinct()
                 }
             }
-        }.getOrDefault(emptyList())
+        } catch (exception: Exception) {
+            logger.log(Level.WARNING, "Could not read the ABIs of $file", exception)
+            emptyList()
+        }
 
     /**
      * [of] for an APK that arrives on [stream], which is how a module of a split archive is reached
@@ -119,7 +126,7 @@ object Abi {
         val abis = LinkedHashSet<String>()
         var insideLibs = false
 
-        runCatching {
+        try {
             ZipInputStream(stream.buffered()).use { apk ->
                 while (true) {
                     val entry = apk.nextEntry ?: break
@@ -132,6 +139,8 @@ object Abi {
                     }
                 }
             }
+        } catch (exception: Exception) {
+            logger.log(Level.WARNING, "Could not read all ABIs of an APK", exception)
         }
 
         return abis.toList()

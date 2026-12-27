@@ -11,6 +11,7 @@ import app.morphe.patcher.apk.ApkSigner.newApkSigner
 import app.morphe.patcher.apk.ApkSigner.newPrivateKeyCertificatePair
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.profile.BaselineProfile
+import app.morphe.patcher.util.closeAll
 import com.android.apksig.ApkVerifier
 import com.android.apksig.apk.ApkFormatException
 import com.android.tools.build.apkzlib.zip.AlignmentRules
@@ -209,9 +210,7 @@ object ApkUtils {
                         targetApkZFile.add(dexFile.name, dexFile.stream, !storeDexUncompressed)
                     }
                 } finally {
-                    dexFiles.forEach { dexFile ->
-                        runCatching { dexFile.stream.close() }
-                    }
+                    dexFiles.map { it.stream }.closeAll(logger)
                 }
             }
 
@@ -434,7 +433,10 @@ object ApkUtils {
     /**
      * Reads the keystore in [keyStoreDetails], whichever [ApkSigner.KeyStoreType] it is.
      *
-     * @throws IllegalArgumentException If the keystore format is not recognized or its password is invalid.
+     * @throws IllegalArgumentException If the keystore format is not recognized or the password of a JKS
+     * keystore is invalid.
+     * @throws IOException If the keystore is damaged or the password of a PKCS12 or BKS keystore is invalid,
+     * which BouncyCastle does not tell apart.
      */
     fun readKeyStore(keyStoreDetails: KeyStoreDetails): KeyStore {
         val data = keyStoreDetails.keyStore.readBytes()
@@ -511,7 +513,8 @@ object ApkUtils {
             } else {
                 emptyList()
             }
-        } catch (_: ApkFormatException) {
+        } catch (e: ApkFormatException) {
+            logger.warning("The APK $apkFile is malformed: $e")
             emptyList()
         } catch (e: IOException) {
             logger.warning("Failed to read $apkFile for verification: $e")

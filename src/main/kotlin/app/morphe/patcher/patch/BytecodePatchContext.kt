@@ -34,6 +34,7 @@ import app.morphe.patcher.runTask
 import app.morphe.patcher.util.ClassMerger.merge
 import app.morphe.patcher.util.FileUtils.safelyMoveTo
 import app.morphe.patcher.util.PatchClasses
+import app.morphe.patcher.util.closeAll
 import app.morphe.patcher.util.mapInParallel
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import com.android.tools.smali.dexlib2.Opcodes
@@ -227,9 +228,7 @@ class BytecodePatchContext internal constructor(
         if (originalDexMappings.isEmpty()) return
 
         classes.cancelBuildingIndexes()
-        originalDexMappings.values.toList().forEach { mappedFile ->
-            runCatching { mappedFile.close() }
-        }
+        originalDexMappings.values.toList().closeAll(logger)
         originalDexMappings.clear()
     }
 

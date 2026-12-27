@@ -51,6 +51,7 @@ import app.morphe.patcher.xml.ResourceXml
 import app.morphe.patcher.xml.XmlElement
 import app.morphe.patcher.util.FileUtils.safelyDelete
 import app.morphe.patcher.util.FileUtils.safelyMoveTo
+import app.morphe.patcher.util.closeAll
 import app.morphe.patcher.util.forEachInParallel
 import com.reandroid.apk.ApkModule
 import com.reandroid.apk.ApkModuleRawDecoder
@@ -1776,7 +1777,7 @@ internal class ArsclibResourceCoder(
                 }
             }
         } finally {
-            archives.forEach { archive -> runCatching { archive.close() } }
+            archives.closeAll(logger)
             otherFilesArchive.delete()
         }
     }

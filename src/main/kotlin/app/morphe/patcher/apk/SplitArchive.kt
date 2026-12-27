@@ -8,6 +8,8 @@ package app.morphe.patcher.apk
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import java.io.File
 import java.util.Locale
+import java.util.logging.Level
+import java.util.logging.Logger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -17,6 +19,8 @@ import java.util.zip.ZipInputStream
  * base module and the splits that complete it.
  */
 object SplitArchive {
+    private val logger = Logger.getLogger(SplitArchive::class.java.name)
+
     /** The extensions of the split archive formats. */
     @JvmField
     val EXTENSIONS = setOf("apks", "apkm", "xapk")
@@ -52,13 +56,16 @@ object SplitArchive {
      */
     @JvmStatic
     fun isBaseModule(zip: ZipFile, entry: ZipEntry): Boolean =
-        runCatching {
+        try {
             ZipInputStream(zip.getInputStream(entry)).use { module ->
                 generateSequence { module.nextEntry }
                     .firstOrNull { it.name == MANIFEST }
-                    ?.let { !AndroidManifestBlock.load(module).isSplit }
+                    ?.let { !AndroidManifestBlock.load(module).isSplit } == true
             }
-        }.getOrNull() == true
+        } catch (exception: Exception) {
+            logger.log(Level.WARNING, "Could not read the manifest of the module ${entry.name}", exception)
+            false
+        }
 
     /**
      * The module of [zip] that describes the app, or null if it holds no modules.
@@ -117,5 +124,11 @@ object SplitArchive {
     }
 
     private fun hasModules(file: File): Boolean =
-        runCatching { ZipFile(file).use { zip -> modules(zip).any() } }.getOrDefault(false)
+        try {
+            ZipFile(file).use { zip -> modules(zip).any() }
+        } catch (exception: Exception) {
+            // Any file can be asked about, so one that is no archive is nothing to warn about.
+            logger.log(Level.FINE, exception) { "$file is not an archive of modules" }
+            false
+        }
 }

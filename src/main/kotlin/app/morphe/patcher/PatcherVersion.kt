@@ -5,7 +5,10 @@
 
 package app.morphe.patcher
 
+import java.io.IOException
 import java.util.Properties
+import java.util.logging.Level
+import java.util.logging.Logger
 
 /** The version of this Morphe Patcher, such as `2.7.0`, or null if its build recorded none. */
 val currentPatcherVersion: String? get() = PatcherVersion.current?.toString()
@@ -48,11 +51,15 @@ internal class PatcherVersion private constructor(
 
         /** This Morphe Patcher, or null if its build recorded no version. */
         val current: PatcherVersion? by lazy {
-            runCatching {
+            try {
                 PatcherVersion::class.java.getResourceAsStream("/app/morphe/patcher/version.properties")?.use { stream ->
                     parse(Properties().apply { load(stream) }.getProperty("version"))
                 }
-            }.getOrNull()
+            } catch (exception: IOException) {
+                Logger.getLogger(PatcherVersion::class.java.name)
+                    .log(Level.WARNING, "Could not read the version of the patcher", exception)
+                null
+            }
         }
 
         /**

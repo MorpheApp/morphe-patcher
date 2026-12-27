@@ -8,6 +8,7 @@ package app.morphe.patcher.apk
 import app.morphe.patcher.PatcherResult.PatchedDexFile
 import app.morphe.patcher.dex.DexBytesInputStream
 import app.morphe.patcher.logging.PhaseTimings
+import app.morphe.patcher.util.closeAll
 import app.morphe.patcher.util.forEachInParallel
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import com.reandroid.arsc.value.DataType
@@ -15,6 +16,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
+import java.util.logging.Logger
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -128,7 +130,8 @@ internal class CompressedDexFiles(
         else -> compressedEntry(name, stream.readBytes(), storeUncompressed)
     }
 
-    private fun closeStreams() = dexFiles.forEach { dexFile -> runCatching { dexFile.stream.close() } }
+    private fun closeStreams() =
+        dexFiles.map { it.stream }.closeAll(Logger.getLogger(CompressedDexFiles::class.java.name))
 
     private fun joinUninterruptibly() {
         val thread = thread ?: return

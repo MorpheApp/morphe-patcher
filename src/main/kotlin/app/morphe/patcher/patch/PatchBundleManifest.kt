@@ -10,6 +10,8 @@ import app.morphe.patcher.currentPatcherVersion
 import java.io.File
 import java.util.jar.Attributes
 import java.util.jar.JarFile
+import java.util.logging.Level
+import java.util.logging.Logger
 
 /**
  * What a patch bundle declares about itself in its manifest. An attribute the bundle leaves out or
@@ -45,7 +47,13 @@ class PatchBundleManifest internal constructor(
         /** The manifest of the bundle [file], or null if the file is not a bundle with a manifest. */
         @JvmStatic
         fun of(file: File): PatchBundleManifest? =
-            runCatching { JarFile(file).use(::of) }.getOrNull()
+            try {
+                JarFile(file).use(::of)
+            } catch (exception: Exception) {
+                Logger.getLogger(PatchBundleManifest::class.java.name)
+                    .log(Level.WARNING, "Could not read the manifest of the patch bundle $file", exception)
+                null
+            }
 
         internal fun of(jar: JarFile): PatchBundleManifest? = jar.manifest?.mainAttributes?.let { attributes ->
             fun Attributes.value(name: String) = getValue(name)?.trim()?.takeIf { it.isNotEmpty() }
