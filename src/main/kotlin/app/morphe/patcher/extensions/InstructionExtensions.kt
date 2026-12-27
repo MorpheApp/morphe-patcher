@@ -12,13 +12,14 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.smali.ExternalLabel
+import app.morphe.patcher.util.smali.InlineSmaliCompiler
 import app.morphe.patcher.util.smali.TemporaryRegisters
 import app.morphe.patcher.util.smali.UncompilableInstructionsException
 import app.morphe.patcher.util.smali.toInstruction
-import app.morphe.patcher.util.smali.toInstructions
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
+import com.android.tools.smali.dexlib2.builder.BuilderTryBlock
 import com.android.tools.smali.dexlib2.builder.Label
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.builder.SwitchLabelElement
@@ -150,7 +151,7 @@ object InstructionExtensions {
             val prepared = TemporaryRegisters.prepare(
                 this, index, smaliInstruction, fitRegisters = true, canAddInstructions = false
             ) ?: throw e
-            prepared.compile(prepared.smali).first()
+            prepared.compile(prepared.smali).instructions.first()
         }
 
     /**
@@ -229,8 +230,8 @@ object InstructionExtensions {
             }.toString()
 
         // Compile the instructions with the dummy labels
-        val compiledInstructions = prepared?.let { it.compile(nopSmali(it.smali)) } ?: try {
-            nopSmali(smaliInstructions).toInstructions(this)
+        val compiled = prepared?.let { it.compile(nopSmali(it.smali)) } ?: try {
+            compile(nopSmali(smaliInstructions))
         } catch (e: UncompilableInstructionsException) {
             // Registers that do not fit their instructions are changed the same as in code with temporary registers.
             prepared = TemporaryRegisters.prepare(
@@ -242,8 +243,14 @@ object InstructionExtensions {
 
         // Nothing can fail after this, so a failure leaves the method unchanged.
         prepared?.addRegisters(this)
-        addCompiledInstructions(index, compiledInstructions, externalLabelIndices, atLabel)
+        addCompiled(index, compiled, externalLabelIndices, atLabel)
     }
+
+    /**
+     * Compiles smali instructions for this method.
+     */
+    private fun MutableMethod.compile(smaliInstructions: String) =
+        InlineSmaliCompiler.compileMethod(smaliInstructions, this).implementation as MutableMethodImplementation
 
     /**
      * Compiled after the smali instructions, so a label after the last instruction is on an instruction.
@@ -252,26 +259,26 @@ object InstructionExtensions {
     private const val END_INSTRUCTION_SMALI = "\nnop"
 
     /**
-     * Add compiled smali instructions to a method, and point their labels to instructions of the method.
+     * Add compiled smali instructions and their try blocks to a method,
+     * and point their labels to instructions of the method.
      *
      * @param index The index to add the instructions at.
-     * @param compiledInstructions The compiled instructions, followed by the instruction of
-     * [END_INSTRUCTION_SMALI] and a dummy instruction for each of the [externalLabelIndices].
+     * @param compiled The compiled instructions, followed by the instruction of [END_INSTRUCTION_SMALI]
+     *                 and a dummy instruction for each of the [externalLabelIndices].
      * @param externalLabelIndices The indices of the instructions of the method the dummy instructions are for.
      * @param atLabel If the labels of the instruction at [index] are moved to the first added instruction.
      */
-    private fun MutableMethod.addCompiledInstructions(
+    private fun MutableMethod.addCompiled(
         index: Int,
-        compiledInstructions: List<BuilderInstruction>,
+        compiled: MutableMethodImplementation,
         externalLabelIndices: List<Int>,
-        atLabel: Boolean = false
+        atLabel: Boolean
     ) {
-        val addedCount = compiledInstructions.size - externalLabelIndices.size - 1
-        val addedInstructions = compiledInstructions.subList(0, addedCount)
-        if (addedInstructions.isEmpty()) return
+        val addedCount = compiled.instructions.size - externalLabelIndices.size - 1
+        val addedInstructions = compiled.instructions.subList(0, addedCount).toList()
 
         implementation!!.apply {
-            if (atLabel) {
+            if (atLabel && addedInstructions.isNotEmpty()) {
                 // Labels are kept by the location of an instruction. The first added instruction takes the
                 // location of the instruction at the index, which is added again after the added instructions.
                 val original = newLabelForIndex(index).location.instruction as BuilderInstruction
@@ -281,23 +288,25 @@ object InstructionExtensions {
                 addInstructions(index, addedInstructions)
             }
         }
-        replaceCompiledLabels(index, compiledInstructions, externalLabelIndices)
+        useMethodLabels(index, addedInstructions, compiled.tryBlocks, externalLabelIndices)
     }
 
     /**
      * Points the labels of compiled smali instructions, which were just added to the method,
-     * to instructions of the method.
+     * to instructions of the method, and adds their try blocks.
      *
      * @param index The index the instructions were added at.
-     * @param compiledInstructions See [addCompiledInstructions].
-     * @param externalLabelIndices See [addCompiledInstructions].
+     * @param addedInstructions The instructions that were added.
+     * @param tryBlocks The try blocks of the instructions.
+     * @param externalLabelIndices See [addCompiled].
      */
-    private fun MutableMethod.replaceCompiledLabels(
+    private fun MutableMethod.useMethodLabels(
         index: Int,
-        compiledInstructions: List<BuilderInstruction>,
+        addedInstructions: List<BuilderInstruction>,
+        tryBlocks: List<BuilderTryBlock>,
         externalLabelIndices: List<Int>
     ) {
-        val addedCount = compiledInstructions.size - externalLabelIndices.size - 1
+        val addedCount = addedInstructions.size
 
         implementation!!.apply {
             // Creates a label for the instruction of the method that a compiled label points to.
@@ -318,7 +327,7 @@ object InstructionExtensions {
 
             // The instructions of the method must not be read before all labels are replaced. Reading them adds
             // or removes the nop that aligns a payload, and then the instructions after it have other indices.
-            compiledInstructions.subList(0, addedCount).forEachIndexed { addedIndex, instruction ->
+            addedInstructions.forEachIndexed { addedIndex, instruction ->
                 val withMethodLabels = when (instruction) {
                     is BuilderOffsetInstruction -> instruction.withTarget(methodLabel(instruction.target))
 
@@ -336,6 +345,15 @@ object InstructionExtensions {
                 }
                 replaceInstruction(index + addedIndex, withMethodLabels)
             }
+
+            addInnerTryBlocks(tryBlocks.map { tryBlock ->
+                BuilderTryBlock(
+                    methodLabel(tryBlock.start),
+                    methodLabel(tryBlock.end),
+                    tryBlock.exceptionHandler.exceptionTypeReference,
+                    methodLabel(tryBlock.exceptionHandler.handler)
+                )
+            })
         }
     }
 
@@ -502,14 +520,14 @@ object InstructionExtensions {
             return
         }
 
-        val compiledInstructions = try {
-            (smaliInstructions + END_INSTRUCTION_SMALI).toInstructions(this)
+        val compiled = try {
+            compile(smaliInstructions + END_INSTRUCTION_SMALI)
         } catch (e: UncompilableInstructionsException) {
             // Registers that do not fit their instructions are changed the same as in code with temporary registers.
             if (replacePreparedInstructions(index, smaliInstructions, fitRegisters = true)) return
             throw e
         }
-        replaceWithCompiledInstructions(index, compiledInstructions, (0 until compiledInstructions.size - 1).toList())
+        replaceWithCompiled(index, compiled, (0 until compiled.instructions.size - 1).toList())
     }
 
     /**
@@ -538,38 +556,38 @@ object InstructionExtensions {
         val prepared = TemporaryRegisters.prepare(
             withoutReplaced, index, smaliInstructions, handlers.map { it.location.index }, fitRegisters
         ) ?: return false
-        val compiledInstructions = prepared.compile(prepared.smali + END_INSTRUCTION_SMALI)
+        val compiled = prepared.compile(prepared.smali + END_INSTRUCTION_SMALI)
 
         // The registers of the replaced instructions may not fit after registers are added.
         implementation!!.replaceWithPlaceholders(index, count)
         prepared.addRegisters(this)
-        replaceWithCompiledInstructions(index, compiledInstructions, prepared.instructionStarts)
+        replaceWithCompiled(index, compiled, prepared.instructionStarts)
         return true
     }
 
     /**
-     * Replaces instructions of a method with compiled smali instructions,
+     * Replaces instructions of a method with compiled smali instructions and their try blocks,
      * and points the labels of the smali instructions to instructions of the method.
      *
      * @param index The index of the first instruction to replace.
-     * @param compiledInstructions The compiled instructions, followed by the instruction of [END_INSTRUCTION_SMALI].
-     * @param starts For each replaced instruction, the index in [compiledInstructions] of the first of the
+     * @param compiled The compiled instructions, followed by the instruction of [END_INSTRUCTION_SMALI].
+     * @param starts For each replaced instruction, the index in [compiled] of the first of the
      *               instructions it is replaced with, which code that jumps to the replaced instruction jumps to.
      */
-    private fun MutableMethod.replaceWithCompiledInstructions(
+    private fun MutableMethod.replaceWithCompiled(
         index: Int,
-        compiledInstructions: List<BuilderInstruction>,
+        compiled: MutableMethodImplementation,
         starts: List<Int>
     ) {
-        val count = compiledInstructions.size - 1
+        val instructions = compiled.instructions.dropLast(1)
         implementation!!.apply {
             starts.forEachIndexed { replacedIndex, start ->
-                val end = starts.getOrElse(replacedIndex + 1) { count }
-                replaceInstruction(index + start, compiledInstructions[start])
-                addInstructions(index + start + 1, compiledInstructions.subList(start + 1, end))
+                val end = starts.getOrElse(replacedIndex + 1) { instructions.size }
+                replaceInstruction(index + start, instructions[start])
+                addInstructions(index + start + 1, instructions.subList(start + 1, end))
             }
         }
-        replaceCompiledLabels(index, compiledInstructions, emptyList())
+        useMethodLabels(index, instructions, compiled.tryBlocks, emptyList())
     }
 
     /**

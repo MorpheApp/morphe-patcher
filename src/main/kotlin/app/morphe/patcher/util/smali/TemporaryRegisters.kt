@@ -16,7 +16,7 @@ import com.android.tools.smali.dexlib2.Format
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.ReferenceType
-import com.android.tools.smali.dexlib2.builder.BuilderInstruction
+import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.smali.smaliFlexLexer
 import com.android.tools.smali.smali.smaliParser
 import org.antlr.runtime.CommonToken
@@ -76,19 +76,18 @@ internal object TemporaryRegisters {
          * and checks that no temporary register is read before it is written.
          * The code is compiled as if the registers were already added.
          */
-        fun compile(smali: String): List<BuilderInstruction> {
+        fun compile(smali: String): MutableMethodImplementation {
             val compiled = InlineSmaliCompiler.compileMethod(smali, method, addedRegisters)
-            if (temporaryRegisterNames.isEmpty()) {
-                return compiled.implementation!!.instructions.map { it as BuilderInstruction }
+            if (temporaryRegisterNames.isNotEmpty()) {
+                val live = RegisterLiveness(compiled).liveBefore(0)
+                val readFirst = temporaryRegisterNames.filterKeys { live.get(it) }.values
+                if (readFirst.isNotEmpty()) {
+                    throw PatchException(
+                        "Temporary registers are read before they are written: ${readFirst.joinToString()}"
+                    )
+                }
             }
-            val live = RegisterLiveness(compiled).liveBefore(0)
-            val readFirst = temporaryRegisterNames.filterKeys { live.get(it) }.values
-            if (readFirst.isNotEmpty()) {
-                throw PatchException(
-                    "Temporary registers are read before they are written: ${readFirst.joinToString()}"
-                )
-            }
-            return compiled.implementation!!.instructions.map { it as BuilderInstruction }
+            return compiled.implementation as MutableMethodImplementation
         }
 
         /**

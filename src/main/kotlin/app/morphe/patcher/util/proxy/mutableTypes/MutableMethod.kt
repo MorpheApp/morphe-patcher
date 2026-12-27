@@ -19,6 +19,7 @@ import com.android.tools.smali.dexlib2.HiddenApiRestriction
 import com.android.tools.smali.dexlib2.base.reference.BaseMethodReference
 import com.android.tools.smali.dexlib2.builder.BuilderDebugItem
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
+import com.android.tools.smali.dexlib2.builder.BuilderTryBlock
 import com.android.tools.smali.dexlib2.builder.Label
 import com.android.tools.smali.dexlib2.builder.MethodLocation
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
@@ -165,6 +166,60 @@ class MutableMethod(method: Method) :
             super.addCatch(startLabel, endLabel, handlerLabel)
             catchBlocksChanged()
         }
+
+        /**
+         * The try blocks of code added to the method, with the code added last first.
+         */
+        private val innerTryBlocks = mutableListOf<List<BuilderTryBlock>>()
+
+        /**
+         * See [MutableMethod.addInnerTryBlocks].
+         */
+        fun addInnerTryBlocks(tryBlocks: List<BuilderTryBlock>) {
+            innerTryBlocks.add(0, tryBlocks)
+            catchBlocksChanged()
+        }
+
+        /**
+         * The first try block that catches the type of an exception handles it, so inner try blocks are first.
+         */
+        override fun getTryBlocks(): List<BuilderTryBlock> {
+            val tryBlocks = super.getTryBlocks()
+            if (innerTryBlocks.isEmpty()) return tryBlocks
+
+            return (innerTryBlocks + listOf(tryBlocks)).fold(emptyList()) { inner, outer ->
+                // No exception gets past an inner try block that catches every type. A DEX file
+                // can also have only one handler for every type for an instruction.
+                val catchAll = inner.filter { it.exceptionHandler.exceptionType == null }
+                inner + outer.flatMap { it.outside(catchAll) }
+            }
+        }
+    }
+
+    /**
+     * @return The parts of this try block that are in none of the [others].
+     */
+    private fun BuilderTryBlock.outside(others: List<BuilderTryBlock>) =
+        others.fold(listOf(this)) { parts, other ->
+            parts.flatMap { part ->
+                if (other.end.codeAddress <= part.start.codeAddress || other.start.codeAddress >= part.end.codeAddress) {
+                    return@flatMap listOf(part)
+                }
+                listOf(part.start to other.start, other.end to part.end)
+                    .filter { (start, end) -> start.codeAddress < end.codeAddress }
+                    .map { (start, end) ->
+                        BuilderTryBlock(start, end, exceptionHandler.exceptionTypeReference, exceptionHandler.handler)
+                    }
+            }
+        }
+
+    /**
+     * Adds the try blocks of code that was added to this method. The code can be in other try blocks
+     * of this method, which only handle the exceptions that the added try blocks do not catch.
+     */
+    internal fun addInnerTryBlocks(tryBlocks: List<BuilderTryBlock>) {
+        if (tryBlocks.isEmpty()) return
+        checkNotNull(_implementation) { "Method has no implementation: $this" }.addInnerTryBlocks(tryBlocks)
     }
 
     /**

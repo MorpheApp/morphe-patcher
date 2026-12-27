@@ -8,14 +8,18 @@ package app.morphe.patcher.util.smali
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.writer.builder.DexBuilder
+import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
+import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import com.android.tools.smali.smali.smaliFlexLexer
 import com.android.tools.smali.smali.smaliParser
 import com.android.tools.smali.smali.smaliTreeWalker
 import org.antlr.runtime.CommonTokenStream
 import org.antlr.runtime.tree.CommonTreeNodeStream
 import java.io.StringReader
+import java.nio.ByteBuffer
 
 private const val API_LEVEL = 34
 
@@ -63,3 +67,14 @@ internal fun assembleMethod(
         .end method
     """.trimIndent()
 ).methods.single().toMutable()
+
+/**
+ * Writes a class to a DEX file, the same as the classes of an app, and reads it.
+ */
+internal fun writeAndRead(classDef: ClassDef, apiLevel: Int = API_LEVEL): ClassDef {
+    val pool = DexPool(Opcodes.forApi(apiLevel))
+    pool.internClass(classDef)
+    val store = MemoryDataStore()
+    pool.writeTo(store)
+    return DexBackedDexFile(null, ByteBuffer.wrap(store.buffer, 0, store.size).slice()).classes.single()
+}

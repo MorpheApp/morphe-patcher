@@ -952,6 +952,25 @@ invoke-virtual { p0 }, Lcom/example/Ads;->show()V
 **When replacing instructions:** a branch to an instruction replaced with `replaceInstruction()` or
 `replaceInstructions()` jumps to the instruction that replaces it.
 
+**With `.catch`:** the added code can catch exceptions with `.catch` and `.catchall`, which use labels the same
+way. If the code is added inside a try block of the method, its own handlers are used first.
+
+```kt
+execute {
+    ShowAdsFingerprint.method.addInstructions(
+        0,
+        """
+            :try_start
+            invoke-static { }, Lapp/morphe/extension/AdsPatch;->onShowAds()V
+            :try_end
+            .catch Ljava/lang/Exception; {:try_start .. :try_end} :continue
+            :continue
+            nop
+        """
+    )
+}
+```
+
 #### 🔤 `classDefByStrings(String)`
 
 Returns every class that contains a string, as an exact match by default. Pass a `StringComparisonType`
