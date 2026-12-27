@@ -1930,7 +1930,7 @@ fun instanceOf(
     type: String,
     comparison: StringComparisonType,
     location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
-) = CheckCastFilter({ type }, location)
+) = CheckCastFilter({ type }, location, Opcode.INSTANCE_OF)
 
 /**
  * Opcode type [Opcode.INSTANCE_OF] with a non obfuscated class type.
@@ -1946,14 +1946,19 @@ fun instanceOf(
     type: () -> String,
     comparison: StringComparisonType,
     location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
-) = CheckCastFilter(type, location)
+) = CheckCastFilter(type, location, Opcode.INSTANCE_OF)
 
 
 
+/**
+ * @param opcode [Opcode.INSTANCE_OF] only for the hidden [instanceOf] functions with a comparison.
+ *               Patches are compiled to get this class from them, so they cannot give an [InstanceOfFilter].
+ */
 class CheckCastFilter internal constructor(
     val type: () -> String,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
-) : OpcodeFilter(Opcode.CHECK_CAST, location) {
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    opcode: Opcode = Opcode.CHECK_CAST
+) : OpcodeFilter(opcode, location) {
 
     private val typeValueLazy = ClearableLazy(type)
 

@@ -929,6 +929,44 @@ internal object InstructionFilterTest {
     }
 
     @Test
+    fun `instanceOf functions that patches built for older versions call match instance-of`() {
+        val method = createTestMethod()
+        val instanceOfInstruction = BuilderInstruction22c(
+            Opcode.INSTANCE_OF, 0, 1, ImmutableTypeReference("Ljava/lang/String;")
+        )
+        val otherTypeInstruction = BuilderInstruction22c(
+            Opcode.INSTANCE_OF, 0, 1, ImmutableTypeReference("Ljava/lang/Integer;")
+        )
+        val checkCastInstruction = BuilderInstruction21c(
+            Opcode.CHECK_CAST, 0, ImmutableTypeReference("Ljava/lang/String;")
+        )
+
+        // The functions are hidden, so they are called the way compiled patches call them.
+        fun oldInstanceOf(typeClass: Class<*>, type: Any): InstructionFilter {
+            val function = Class.forName("app.morphe.patcher.InstructionFilterKt").getMethod(
+                "instanceOf", typeClass, StringComparisonType::class.java, InstructionLocation::class.java
+            )
+            // Compiled patches do not find the function if its return type changes.
+            assertEquals(CheckCastFilter::class.java, function.returnType)
+
+            return function.invoke(
+                null, type, StringComparisonType.EQUALS, InstructionLocation.MatchAfterAnywhere()
+            ) as InstructionFilter
+        }
+
+        listOf(
+            oldInstanceOf(String::class.java, "Ljava/lang/String;"),
+            oldInstanceOf(Function0::class.java, { "Ljava/lang/String;" })
+        ).forEach { filter ->
+            assertTrue(filter.matches(method, instanceOfInstruction))
+            assertFalse(filter.matches(method, otherTypeInstruction))
+            assertFalse(filter.matches(method, checkCastInstruction))
+            // Fingerprints with the filter can still use the instruction indexes.
+            assertTrue(filter::class in BUNDLED_INSTRUCTION_FILTERS)
+        }
+    }
+
+    @Test
     fun `anyInstruction matches when any filter matches`() {
         val method = createTestMethod()
         val filter = anyInstruction(
