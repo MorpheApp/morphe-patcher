@@ -1,3 +1,10 @@
+# [2.10.0-dev.3](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.2...v2.10.0-dev.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* Update smali to write valid DEX files of version 041 and newer ([145c7ed](https://github.com/MorpheApp/morphe-patcher/commit/145c7ed5d348c06854776309dc8b7c1c6327cf22))
+
 # [2.10.0-dev.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.1...v2.10.0-dev.2) (2026-12-28)
 
 
