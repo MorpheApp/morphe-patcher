@@ -18,6 +18,8 @@ group = "io.github.morpheapp"
 
 tasks {
     processResources {
+        // Gradle does not track what expand fills in, and would keep the resources of an older version
+        inputs.property("projectVersion", project.version)
         expand("projectVersion" to project.version)
     }
 
