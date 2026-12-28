@@ -10,7 +10,7 @@ kotlin = "2.4.21"
 kotlinx-coroutines-core = "1.10.2"
 maven-publish = "0.37.0"
 mockk = "1.14.13"
-smali = "f02c0a5300"
+smali = "5ce1ed6e0b"
 
 [libraries]
 android = { module = "com.google.android:android", version.ref = "android" }
