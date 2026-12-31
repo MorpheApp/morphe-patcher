@@ -15,10 +15,13 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11n
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21s
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableTypeReference
 import com.android.tools.smali.dexlib2.writer.io.FileDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import org.junit.jupiter.api.condition.DisabledOnOs
@@ -108,21 +111,21 @@ internal class SdkDexVerifierMissingMemberTest {
         assertContains(warning, "Lchild;->added")
     }
 
-    private fun assertMissing(kind: String, instruction: Instruction) {
-        val warning = verify(instruction).single()
+    private fun assertMissing(kind: String, code: List<Instruction>) {
+        val warning = verify(code).single()
         assertContains(warning, "Found 1 use(s)")
         assertContains(warning, "[$kind]")
     }
 
-    private fun assertNoWarnings(vararg instructions: Instruction) =
-        assertEquals(emptyList(), verify(*instructions))
+    private fun assertNoWarnings(vararg code: List<Instruction>) =
+        assertEquals(emptyList(), verify(*code))
 
     /**
-     * Verifies classes of which one has a method with [instructions].
+     * Verifies classes of which one has a method with [code].
      *
      * @return The logged warnings.
      */
-    private fun verify(vararg instructions: Instruction, originalApk: File? = null): List<String> {
+    private fun verify(vararg code: List<Instruction>, originalApk: File? = null): List<String> {
         val buildTools = temporaryDirectory.resolve("sdk/build-tools/1.0.0").apply { mkdirs() }
         listOf("dexdump", "d8", "aapt2", "apksigner", "zipalign").forEach { name ->
             buildTools.resolve(name).apply {
@@ -130,6 +133,10 @@ internal class SdkDexVerifierMissingMemberTest {
                 setExecutable(true)
             }
         }
+
+        // Has no classes, so nothing is known of the classes of Android.
+        val platform = temporaryDirectory.resolve("sdk/platforms/android-36").apply { mkdirs() }
+        ZipOutputStream(platform.resolve("android.jar").outputStream()).close()
 
         val warnings = mutableListOf<String>()
         val handler = object : Handler() {
@@ -144,14 +151,14 @@ internal class SdkDexVerifierMissingMemberTest {
         val logger = Logger.getLogger(SdkDexVerifier::class.java.name)
         logger.addHandler(handler)
         try {
-            SdkDexVerifier(temporaryDirectory.resolve("sdk")).verifyDexDirectory(writeDex(*instructions), originalApk)
+            SdkDexVerifier(temporaryDirectory.resolve("sdk")).verifyDexDirectory(writeDex(*code), originalApk)
         } finally {
             logger.removeHandler(handler)
         }
         return warnings
     }
 
-    private fun writeDex(vararg instructions: Instruction): File {
+    private fun writeDex(vararg code: List<Instruction>): File {
         val dexPool = DexPool(Opcodes.forDexVersion(35))
         val interfaceFlags = AccessFlags.PUBLIC.value or AccessFlags.INTERFACE.value or AccessFlags.ABSTRACT.value
         listOf(
@@ -186,7 +193,7 @@ internal class SdkDexVerifierMissingMemberTest {
                     ImmutableMethod(
                         "Lcaller;", "run", null, "V", STATIC_FLAGS, null, null,
                         ImmutableMethodImplementation(
-                            1, instructions.asList() + ImmutableInstruction10x(Opcode.RETURN_VOID), null, null
+                            3, code.asList().flatten() + ImmutableInstruction10x(Opcode.RETURN_VOID), null, null
                         )
                     )
                 ),
@@ -210,20 +217,44 @@ internal class SdkDexVerifierMissingMemberTest {
         val implementation = if (flag == AccessFlags.ABSTRACT) {
             null
         } else {
-            ImmutableMethodImplementation(2, listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)), null, null)
+            val superCall = ImmutableInstruction35c(
+                Opcode.INVOKE_DIRECT, 1, 0, 0, 0, 0, 0,
+                ImmutableMethodReference("Ljava/lang/Object;", "<init>", null, "V")
+            )
+            ImmutableMethodImplementation(
+                2, listOfNotNull(superCall.takeIf { name == "<init>" }, ImmutableInstruction10x(Opcode.RETURN_VOID)), null, null
+            )
         }
         val parameters = listOfNotNull(parameter).map { ImmutableMethodParameter(it, null, null) }
         return ImmutableMethod(type, name, parameters, "V", AccessFlags.PUBLIC.value or flag.value, null, null, implementation)
     }
 
-    private fun invoke(opcode: Opcode, type: String, name: String, returnType: String = "V", parameter: String? = null) =
-        ImmutableInstruction35c(
-            opcode, 1, 0, 0, 0, 0, 0,
-            ImmutableMethodReference(type, name, listOfNotNull(parameter), returnType)
+    /** Calls the method of null, or of a new object if it is a constructor, with 0 for the parameter. */
+    private fun invoke(
+        opcode: Opcode, type: String, name: String, returnType: String = "V", parameter: String? = null
+    ): List<Instruction> {
+        val receiver = if (name == "<init>") {
+            ImmutableInstruction21c(Opcode.NEW_INSTANCE, 0, ImmutableTypeReference(type))
+        } else {
+            ImmutableInstruction11n(Opcode.CONST_4, 0, 0)
+        }
+        val argument = ImmutableInstruction21s(if (parameter == "J") Opcode.CONST_WIDE_16 else Opcode.CONST_16, 1, 0)
+        val registerCount = when (parameter) {
+            null -> 1
+            "J" -> 3
+            else -> 2
+        }
+        return listOf(
+            receiver, argument,
+            ImmutableInstruction35c(
+                opcode, registerCount, 0, 1, 2, 0, 0,
+                ImmutableMethodReference(type, name, listOfNotNull(parameter), returnType)
+            )
         )
+    }
 
     private fun getStatic(type: String, name: String) =
-        ImmutableInstruction21c(Opcode.SGET, 0, ImmutableFieldReference(type, name, "I"))
+        listOf(ImmutableInstruction21c(Opcode.SGET, 0, ImmutableFieldReference(type, name, "I")))
 
     private companion object {
         const val STUB_TYPE = "Landroid/app/job/JobServiceEngine;"
