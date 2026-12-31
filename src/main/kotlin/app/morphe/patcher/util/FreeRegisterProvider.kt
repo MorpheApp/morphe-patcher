@@ -780,6 +780,49 @@ internal val Instruction.registersAccessed: List<Int>
     get() = registersUsed + wideRegisterOperands.map { it + 1 }
 
 /**
+ * Copies [registersAccessed] to [destination] from [start], without a list for each instruction.
+ *
+ * @return The end of the copied registers.
+ */
+internal fun Instruction.copyRegistersAccessed(destination: IntArray, start: Int): Int {
+    var end = start
+    when (this) {
+        is FiveRegisterInstruction -> {
+            val count = registerCount
+            if (count > 0) destination[end++] = registerC
+            if (count > 1) destination[end++] = registerD
+            if (count > 2) destination[end++] = registerE
+            if (count > 3) destination[end++] = registerF
+            if (count > 4) destination[end++] = registerG
+        }
+
+        is ThreeRegisterInstruction -> {
+            destination[end++] = registerA
+            destination[end++] = registerB
+            destination[end++] = registerC
+        }
+
+        is TwoRegisterInstruction -> {
+            destination[end++] = registerA
+            destination[end++] = registerB
+        }
+
+        is OneRegisterInstruction -> destination[end++] = registerA
+        is RegisterRangeInstruction -> {
+            val first = startRegister
+            for (register in first until first + registerCount) destination[end++] = register
+        }
+    }
+
+    val used = end - start
+    val opcode = opcode
+    for (position in 0 until minOf(used, 3)) {
+        if (opcode.isWideOperand(position)) destination[end++] = destination[start + position] + 1
+    }
+    return end
+}
+
+/**
  * Register lists of method calls are not included, as they list both registers of a wide value.
  *
  * @return The registers of this instruction that hold a wide (long or double) value.
