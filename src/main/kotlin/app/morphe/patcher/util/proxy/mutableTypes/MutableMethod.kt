@@ -9,6 +9,7 @@
 package app.morphe.patcher.util.proxy.mutableTypes
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.util.PatchClasses
 import app.morphe.patcher.util.RegisterLiveness
 import app.morphe.patcher.util.RegisterShift
 import app.morphe.patcher.util.RegisterShiftException
@@ -28,6 +29,7 @@ import com.android.tools.smali.dexlib2.builder.debug.BuilderRestartLocal
 import com.android.tools.smali.dexlib2.builder.debug.BuilderStartLocal
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.MethodImplementation
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 class MutableMethod(method: Method) :
@@ -79,6 +81,29 @@ class MutableMethod(method: Method) :
         get() = liveness ?: RegisterLiveness(this).also { liveness = it }
 
     /**
+     * The values of the instructions that [PatchClasses] looks classes up by, or null if they were not
+     * collected since the last change of the instructions.
+     */
+    internal var indexValues: PatchClasses.ClassIndexValues? = null
+
+    /**
+     * The instructions added since the last [takeAddedInstructions], or null if none.
+     */
+    private var addedInstructions: ArrayList<Instruction>? = null
+
+    /**
+     * The instructions that were added since the last call. Some can be removed from the method already.
+     */
+    internal fun takeAddedInstructions(): List<Instruction> =
+        addedInstructions.orEmpty().also { addedInstructions = null }
+
+    /**
+     * The class of [PatchClasses] that has the values of the instructions of this method in its indexes,
+     * except for those of [takeAddedInstructions], or null if this method did not change since it was indexed.
+     */
+    internal var indexedFor: PatchClasses.ClassDefWrapper? = null
+
+    /**
      * The mutable classes this method was added to, which are told when the instructions change.
      * A class this method was removed from is kept, which only makes it check its methods again.
      */
@@ -88,10 +113,16 @@ class MutableMethod(method: Method) :
         if (owners.none { it === owner }) owners += owner
     }
 
+    private fun instructionAdded(instruction: Instruction) {
+        (addedInstructions ?: ArrayList<Instruction>().also { addedInstructions = it }) += instruction
+        instructionsChanged()
+    }
+
     private fun instructionsChanged() {
         val stamp = ChangeStamps.next()
         instructionsChangeStamp = stamp
         liveness = null
+        indexValues = null
         owners.forEach { owner -> owner.methodsChanged(stamp) }
     }
 
@@ -119,17 +150,17 @@ class MutableMethod(method: Method) :
 
         override fun addInstruction(index: Int, instruction: BuilderInstruction) {
             super.addInstruction(index, instruction)
-            instructionsChanged()
+            instructionAdded(instruction)
         }
 
         override fun addInstruction(instruction: BuilderInstruction) {
             super.addInstruction(instruction)
-            instructionsChanged()
+            instructionAdded(instruction)
         }
 
         override fun replaceInstruction(index: Int, replacementInstruction: BuilderInstruction) {
             super.replaceInstruction(index, replacementInstruction)
-            instructionsChanged()
+            instructionAdded(replacementInstruction)
         }
 
         override fun removeInstruction(index: Int) {

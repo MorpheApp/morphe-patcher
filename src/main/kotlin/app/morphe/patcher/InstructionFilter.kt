@@ -432,11 +432,30 @@ internal fun InstructionFilter.clearEvaluatedValues() {
 }
 
 /**
+ * Whether this filter evaluated every value it was given as a lambda. A lambda can do anything, such as
+ * match another fingerprint, so several threads only use a filter once it has none left to call.
+ */
+internal val InstructionFilter.hasEvaluatedValues: Boolean
+    get() = when (this) {
+        is AnyInstruction -> filters.all { filter -> filter.hasEvaluatedValues }
+        is CheckCastFilter -> hasValues()
+        is FieldAccessFilter -> hasValues()
+        is InstanceOfFilter -> hasValues()
+        is LiteralFilter -> hasValues()
+        is MethodCallFilter -> hasValues()
+        is NewInstanceFilter -> hasValues()
+        is StringFilter -> hasValues()
+        else -> true
+    }
+
+/**
  * Evaluates a value when first needed and stores it until [clear] is called.
  */
 internal class ClearableLazy<T>(private val evaluate: () -> T) {
     @Volatile
     private var lazyValue = lazy(evaluate)
+
+    val isEvaluated get() = lazyValue.isInitialized()
 
     operator fun getValue(thisRef: Any?, property: KProperty<*>): T = lazyValue.value
 
@@ -597,6 +616,8 @@ class LiteralFilter internal constructor(
 
     internal fun clearValues() = literalValueLazy.clear()
 
+    internal fun hasValues() = literalValueLazy.isEvaluated
+
     override fun matches(
         enclosingMethod: Method,
         instruction: Instruction
@@ -747,6 +768,8 @@ class MethodCallFilter internal constructor(
     internal fun clearValues() {
         evaluatedValues = null
     }
+
+    internal fun hasValues() = evaluatedValues != null
 
     val definingClass: String?
         get() = values.definingClass
@@ -1240,6 +1263,8 @@ class FieldAccessFilter internal constructor(
         evaluatedValues = null
     }
 
+    internal fun hasValues() = evaluatedValues != null
+
     val definingClass: String?
         get() = values.definingClass
 
@@ -1667,6 +1692,8 @@ class StringFilter internal constructor(
 
     internal fun clearValues() = stringValueLazy.clear()
 
+    internal fun hasValues() = stringValueLazy.isEvaluated
+
     override fun matches(
         enclosingMethod: Method,
         instruction: Instruction
@@ -1759,6 +1786,8 @@ class NewInstanceFilter internal constructor (
         typeValueLazy.clear()
         comparisonLazy.clear()
     }
+
+    internal fun hasValues() = typeValueLazy.isEvaluated
 
     override fun matches(
         enclosingMethod: Method,
@@ -1870,6 +1899,8 @@ class InstanceOfFilter internal constructor(
         comparisonLazy.clear()
     }
 
+    internal fun hasValues() = typeValueLazy.isEvaluated
+
     override fun matches(
         enclosingMethod: Method,
         instruction: Instruction
@@ -1980,6 +2011,8 @@ class CheckCastFilter internal constructor(
         typeValueLazy.clear()
         comparisonLazy.clear()
     }
+
+    internal fun hasValues() = typeValueLazy.isEvaluated
 
     override fun matches(
         enclosingMethod: Method,

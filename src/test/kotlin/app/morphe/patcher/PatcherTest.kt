@@ -56,6 +56,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.nio.file.Files
+import java.util.Collections
 import java.util.function.Supplier
 import java.util.logging.Logger
 import kotlin.test.Test
@@ -584,6 +585,45 @@ internal object PatcherTest {
                 if (matchAll) listOf("Ltarget;", "Lmutable;") else listOf("Ltarget;"),
                 matches.map { it.originalClassDef.type }
             )
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `matching all candidates on several threads finds the same as on one`(firstPerClass: Boolean) {
+        // Enough classes for several threads, some without a match and some with several.
+        val classes = dexBackedClasses(
+            *Array(200) { index ->
+                val type = "Lcandidate$index;"
+                type to List(index % 4 + 1) { methodIndex ->
+                    dexBackedMethod(
+                        type, "method$methodIndex",
+                        if ((index + methodIndex) % 3 == 0) "const/16 v0, 0x1234\nreturn-void"
+                        else "nop\nconst/16 v0, 0x1234\nconst/16 v0, 0x${if (methodIndex == 2) 7 else 77}\nreturn-void"
+                    )
+                }
+            }
+        )
+        val patchClasses = PatchClasses(classes)
+        every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
+
+        val threads = Collections.synchronizedSet(HashSet<Thread>())
+        fun find(custom: ((Method, ClassDef) -> Boolean)?) = Fingerprint(
+            filters = listOf(literal({ threads += Thread.currentThread(); 0x1234L }), literal(0x77)),
+            custom = custom
+        ).let { fingerprint ->
+            if (firstPerClass) fingerprint.matchAllClasses().map { it.type }
+            else fingerprint.matchAll().map { match ->
+                "${match.methodReference} ${match.instructionMatches.map { it.index }}"
+            }
+        }
+
+        with(patcher.context.bytecodeContext) {
+            val expected = find { _, _ -> threads += Thread.currentThread(); true }
+            assertTrue(expected.size > 100)
+            assertEquals(expected, find(null))
+            // What a patch gave as code only runs on the thread of the patch.
+            assertEquals(setOf(Thread.currentThread()), threads)
         }
     }
 

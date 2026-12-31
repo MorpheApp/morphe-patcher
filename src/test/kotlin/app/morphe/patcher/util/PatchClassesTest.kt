@@ -7,6 +7,8 @@ package app.morphe.patcher.util
 
 import app.morphe.patcher.dex.DexReadWrite
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.removeInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
@@ -16,6 +18,11 @@ import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21c
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction31i
 import com.android.tools.smali.dexlib2.iface.ClassDef
+import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
@@ -29,6 +36,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayInputStream
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -755,10 +763,7 @@ internal object PatchClassesTest {
         )
         classes.getClassesByReferenceMap()
         val wrapper = classes.classMap.getValue("Lcom/test/A;")
-        fun literalCondition(literal: Long) = PatchClasses.IndexCondition(
-            classes.getIndexedClassesContainingLiteral(literal)
-        ) { it.hasLiteral(literal) }
-        fun candidates(literal: Long) = classes.candidateConditionClasses(listOf(literalCondition(literal))).classes
+        fun candidates(literal: Long) = classes.candidateConditionClasses(listOf(classes.literalCondition(literal))).classes
 
         // Reading the instructions of a mutable method does not change them.
         val mutableClass = wrapper.getMutableClass()
@@ -769,7 +774,7 @@ internal object PatchClassesTest {
         a2.addInstructions(0, "const v0, 0x5678")
         assertEquals(listOf<Any>(a2), wrapper.changedMethods())
         assertEquals(listOf(wrapper), candidates(0x5678))
-        assertEquals(listOf<Any>(a2), classes.candidateConditionClasses(listOf(literalCondition(0x5678))).methodsOf(wrapper).toList())
+        assertEquals(listOf<Any>(a2), classes.candidateConditionClasses(listOf(classes.literalCondition(0x5678))).methodsOf(wrapper).toList())
         assertTrue(candidates(0x9999).isEmpty(), "The changed method does not have the literal")
         assertEquals(
             listOf(wrapper),
@@ -788,6 +793,188 @@ internal object PatchClassesTest {
         mutableClass.methods.remove(a2)
         assertEquals(listOf<Any>(added), wrapper.changedMethods())
         assertTrue(candidates(0x5678).isEmpty())
+    }
+
+    @Test
+    fun `a renamed method is found by its new name and the instructions it always had`() {
+        val classes = PatchClasses(
+            dexBackedClasses(
+                createClassDef(
+                    "Lcom/test/A;",
+                    listOf(createMethodWithSmali("Lcom/test/A;", "original", "const v0, 0x1234\nreturn-void"))
+                )
+            )
+        )
+        classes.getClassesByReferenceMap()
+        val wrapper = classes.classMap.getValue("Lcom/test/A;")
+        wrapper.getMutableClass().methods.single().apply {
+            addInstructions(0, "nop")
+            setName("renamed")
+        }
+
+        fun candidates(name: String) = classes.candidateConditionClasses(
+            listOf(classes.literalCondition(0x1234)),
+            PatchClasses.MethodDeclaration(name, "V", 0, emptyList())
+        ).classes
+        assertEquals(listOf(wrapper), candidates("renamed"))
+        assertTrue(candidates("other").isEmpty())
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [1, 2, 3, 4, 5, 6, 7, 8])
+    fun `random changes give the same candidates as checking every changed class`(seed: Int) {
+        val random = Random(seed)
+        fun literalSmali() = "const v0, 0x${(0x1000 + random.nextInt(12)).toString(16)}"
+        fun callSmali() = "invoke-static { }, Lcom/test/Called${random.nextInt(6)};->called${random.nextInt(6)}()V"
+        fun stringSmali() = "const-string v0, \"string${random.nextInt(8)}\""
+        fun randomSmali() = when (random.nextInt(3)) {
+            0 -> literalSmali()
+            1 -> callSmali()
+            else -> stringSmali()
+        }
+        fun type(index: Int) = "Lcom/test/Random$index;"
+        fun method(type: String, name: String) =
+            createMethodWithSmali(type, name, List(random.nextInt(4)) { randomSmali() }.plus("return-void").joinToString("\n"))
+
+        val classes = PatchClasses(
+            dexBackedClasses(
+                *Array(12) { index -> createClassDef(type(index), List(3) { method(type(index), "method$it") }) }
+            )
+        )
+        fun randomClass() = classes.classMap.getValue(type(random.nextInt(12))).getMutableClass()
+
+        fun valuesOf(classDef: ClassDef, method: Method): PatchClasses.ClassIndexValues {
+            val instructions = method.implementation!!.instructions
+            val references = instructions.mapNotNull { (it as? ReferenceInstruction)?.reference }
+            val calls = references.filterIsInstance<MethodReference>()
+            fun List<Int>.sortedArray() = toIntArray().apply { sort() }
+            return PatchClasses.ClassIndexValues(
+                classDef,
+                references.filterIsInstance<StringReference>().map { it.string },
+                calls.map { it.definingClass.hashCode() }.sortedArray(),
+                calls.map { it.name.hashCode() }.sortedArray(),
+                instructions.mapNotNull { (it as? WideLiteralInstruction)?.wideLiteral?.hashCode() }.sortedArray(),
+                null, null, 0
+            )
+        }
+
+        var matching = 0
+        fun assertSameCandidates() {
+            val literal = 0x1000L + random.nextInt(12)
+            val type = "Lcom/test/Called${random.nextInt(6)};"
+            val name = "called${random.nextInt(6)}"
+            val string = "string${random.nextInt(8)}"
+            val conditions = listOf(
+                classes.literalCondition(literal), classes.typeCondition(type), classes.memberNameCondition(name),
+                PatchClasses.IndexCondition(
+                    classes.getClassesByReferenceMap()[string].orEmpty(),
+                    classes.getClassesByAddedStrings()[string].orEmpty()
+                ) { string in it.strings }
+            ).shuffled(random).take(1 + random.nextInt(3))
+
+            fun find(conditions: List<PatchClasses.IndexCondition>) = classes.candidateConditionClasses(conditions)
+                .let { candidates -> candidates.classes.map { it.classDef.type to candidates.methodsOf(it).toList() } }
+            assertEquals(
+                find(conditions.map { PatchClasses.IndexCondition(it.indexedClasses, null, it.isSatisfiedBy) }),
+                find(conditions)
+            )
+
+            // Whatever is found, it must have every method that has all the values.
+            val names = classes.classMap.values.flatMap { wrapper -> wrapper.methods.map { it.name } }
+            listOf(null, names.random(random)).forEach { methodName ->
+                val candidates = classes.candidateConditionClasses(
+                    conditions,
+                    methodName?.let { PatchClasses.MethodDeclaration(it, "V", 0, emptyList()) }
+                )
+                classes.classMap.values.forEach { wrapper ->
+                    wrapper.methods.filter { method ->
+                        (methodName == null || method.name == methodName) &&
+                            valuesOf(wrapper.classDef, method).let { values -> conditions.all { it.isSatisfiedBy(values) } }
+                    }.forEach { method ->
+                        matching++
+                        assertTrue(wrapper in candidates, "$method")
+                        assertTrue(candidates.methodsOf(wrapper).any { it === method || it == method }, "$method")
+                    }
+                }
+            }
+        }
+
+        var added = 0
+        repeat(400) {
+            val mutableClass = randomClass()
+            val methods = mutableClass.methods
+            val method = methods.elementAtOrNull(random.nextInt(4))
+            when (random.nextInt(8)) {
+                0, 1 -> {
+                    method?.addInstructions(0, randomSmali())
+                    if (random.nextInt(4) == 0) method?.setName("renamed${added++}")
+                }
+                2 -> method?.replaceInstruction(0, randomSmali())
+                3 -> if (method != null && method.implementation!!.instructions.size > 1) method.removeInstructions(0, 1)
+                4 -> methods.add(method(mutableClass.type, "added${added++}").toMutable())
+                // Moves the method with its changes to another class.
+                5 -> if (method != null) {
+                    methods.remove(method)
+                    val newOwner = randomClass()
+                    method.setDefiningClass(newOwner.type)
+                    method.setName("moved${added++}")
+                    newOwner.methods.add(method)
+                }
+                // Replaces the method with a copy of it.
+                6 -> if (method != null) {
+                    methods.remove(method)
+                    methods.add(ImmutableMethod.of(method).toMutable().apply { setName("copied${added++}") })
+                }
+                else -> if (method != null) methods.remove(method)
+            }
+            repeat(random.nextInt(3)) { assertSameCandidates() }
+        }
+        repeat(50) { assertSameCandidates() }
+        assertTrue(matching > 100, "$matching")
+    }
+
+    @Test
+    fun `candidates follow every change of several changed methods of a class`() {
+        val names = listOf("a1", "a2", "a3")
+        val classes = PatchClasses(
+            dexBackedClasses(
+                createClassDef(
+                    "Lcom/test/A;",
+                    names.map { createMethodWithSmali("Lcom/test/A;", it, "return-void") }
+                ),
+                createClassDef("Lcom/test/B;", listOf(createMethodWithSmali("Lcom/test/B;", "b", "const v0, 0x1111\nreturn-void")))
+            )
+        )
+        classes.getClassesByReferenceMap()
+        val wrapper = classes.classMap.getValue("Lcom/test/A;")
+        fun isCandidate(vararg literals: Long) = wrapper in classes.candidateConditionClasses(
+            literals.map(classes::literalCondition)
+        )
+
+        val methods = names.map { name -> wrapper.getMutableClass().methods.first { it.name == name } }
+        methods.forEachIndexed { index, method ->
+            method.addInstructions(0, "const v0, 0x${index + 1}111\nconst-string v0, \"string $index\"\nsget-object v0, Lcom/test/T$index;->f$index:Lcom/test/F$index;")
+        }
+        // The values of all methods count, in any order.
+        assertTrue(isCandidate(0x1111) && isCandidate(0x2111) && isCandidate(0x3111) && isCandidate(0x3111, 0x1111, 0x2111))
+        val values = wrapper.changedMethodsIndexValues()
+        assertEquals(listOf("string 0", "string 1", "string 2"), values.strings.sorted())
+        (0..2).forEach { index ->
+            assertTrue(values.hasType("Lcom/test/T$index;") && values.hasType("Lcom/test/F$index;") && values.hasMemberName("f$index"))
+        }
+
+        // Only one method changes, and what it had before no longer counts.
+        methods[1].replaceInstruction(0, "const v0, 0x4111")
+        assertFalse(isCandidate(0x2111))
+        assertTrue(isCandidate(0x1111, 0x4111, 0x3111))
+
+        methods[0].removeInstructions(0, 1)
+        assertFalse(isCandidate(0x1111))
+        assertTrue(isCandidate(0x4111, 0x3111))
+
+        methods[2].addInstructions(0, "const v0, 0x5111")
+        assertTrue(isCandidate(0x5111, 0x4111, 0x3111))
+        assertEquals(listOf("string 0", "string 1", "string 2"), wrapper.changedMethodsIndexValues().strings.sorted())
     }
 
     @Test

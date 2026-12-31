@@ -20,6 +20,7 @@ import app.morphe.patcher.patch.currentBytecode
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.validate
 import app.morphe.patcher.util.PatchClasses
+import app.morphe.patcher.util.mapInParallel
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableField
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
@@ -1131,6 +1132,19 @@ open class Fingerprint private constructor(
         private val logger = Logger.getLogger(Fingerprint::class.java.name)
 
         /**
+         * The number of classes from which on [matchAll] uses all cores. Matching a few classes takes less time
+         * than handing them to other threads.
+         */
+        private const val MINIMUM_PARALLEL_CLASSES = 16
+
+        /**
+         * How the classes or methods are split. Some take much longer than others, so there are more tasks
+         * than cores.
+         */
+        private const val MINIMUM_PARALLEL_TASK_SIZE = 8
+        private const val MAXIMUM_PARALLEL_TASKS = 64
+
+        /**
          * Resolving a fingerprint that takes longer than this is logged if
          * [PatcherConfig.validate] is set.
          */
@@ -1654,9 +1668,25 @@ open class Fingerprint private constructor(
     private fun matchMethodOrNull(
         method: Method,
         classDef: ClassDef
-    ): Match? {
+    ): Match? = findMatch(method, classDef)?.also { _matchOrNull = it }
+
+    /**
+     * Same as [matchMethodOrNull], but does not keep the match.
+     */
+    private fun findMatch(
+        method: Method,
+        classDef: ClassDef
+    ): Match? = if (declarationMatches(method, classDef)) findInstructionsMatch(method, classDef) else null
+
+    /**
+     * If everything matches but the instructions, which are left for [findInstructionsMatch].
+     */
+    private fun declarationMatches(
+        method: Method,
+        classDef: ClassDef
+    ): Boolean {
         if ((method.accessFlags and accessFlagsMask) != accessFlagsValue) {
-            return null
+            return false
         }
 
         // Store local to avoid duplicate field access and Kotlin intrinsic null check calls.
@@ -1666,19 +1696,19 @@ open class Fingerprint private constructor(
             null
         } else {
             method.parameterTypes.also { parameterTypes ->
-                if (parameterTypes.size != parametersLocal.size) return null
+                if (parameterTypes.size != parametersLocal.size) return false
             }
         }
 
         val nameLocal = name
         if (nameLocal != null && nameLocal != method.name) {
-            return null
+            return false
         }
 
         val returnTypeLocal = values.returnType
         if (returnTypeLocal != null) {
             if (!values.returnTypeComparison.compare(method.returnType, returnTypeLocal)) {
-                return null
+                return false
             }
         }
 
@@ -1687,19 +1717,26 @@ open class Fingerprint private constructor(
                 parametersLocal!!,
                 values.parameterTypeComparison
             )) {
-            return null
+            return false
         }
 
         val definingClassLocal = values.definingClass
         if (definingClassLocal != null && !values.definingClassComparison.compare(classDef.type, definingClassLocal)) {
-            return null
+            return false
         }
 
         val customLocal = custom
-        if (customLocal != null && !customLocal.invoke(method, classDef)) {
-            return null
-        }
+        return customLocal == null || customLocal.invoke(method, classDef)
+    }
 
+    /**
+     * Matches the strings and the instruction filters. It changes nothing of this fingerprint, so several
+     * threads can match different methods once the filters have no lambda left to evaluate.
+     */
+    private fun findInstructionsMatch(
+        method: Method,
+        classDef: ClassDef
+    ): Match? {
         if (method is MutableMethod && !method.isImplementationCreated && !sourceInstructionsCanMatch(method)) {
             return null
         }
@@ -1725,14 +1762,12 @@ open class Fingerprint private constructor(
             } ?: return null
         }
 
-        _matchOrNull = Match(
+        return Match(
             classDef,
             method,
             instructionMatches,
             stringMatches
         )
-
-        return _matchOrNull
     }
 
     /**
@@ -2117,50 +2152,104 @@ open class Fingerprint private constructor(
 
         fun machAllClassMethods(
             value: PatchClasses.ClassDefWrapper,
-            methods: Iterable<Method> = value.methods
+            methods: Iterable<Method>,
+            found: MutableList<Match>
         ) {
             if (!patchClasses.canDeclare(value, methodDeclaration)) return
             val classDef = value.classDef
             if (!classMatches(classDef)) return
 
             for (method in methods) {
-                val match = matchMethodOrNull(method, classDef)
+                val match = findMatch(method, classDef)
                 if (match != null) {
-                    matches += match
-                    _matchOrNull = null
+                    found += match
                     if (firstPerClass) return
                 }
             }
         }
 
+        fun matchAllClasses(
+            classes: Collection<PatchClasses.ClassDefWrapper>,
+            methodsOf: (PatchClasses.ClassDefWrapper) -> Iterable<Method>
+        ) {
+            // If only the first match of a class is wanted, then a custom block is not called after that
+            // match, so each method has to be matched before the next.
+            if (classes.size < MINIMUM_PARALLEL_CLASSES || !canMatchInstructionsInParallel() ||
+                custom != null && firstPerClass
+            ) {
+                classes.forEach { value -> machAllClassMethods(value, methodsOf(value), matches) }
+                return
+            }
+
+            if (custom == null) {
+                classes.inParallelTasks { task ->
+                    ArrayList<Match>().also { found ->
+                        task.forEach { value -> machAllClassMethods(value, methodsOf(value), found) }
+                    }
+                }.forEach(matches::addAll)
+                return
+            }
+
+            // A custom block is code of a patch, which can do anything, so it is called on this thread,
+            // for the same methods and in the same order as if they were matched one after another.
+            val declared = ArrayList<Pair<Method, ClassDef>>()
+            classes.forEach { value ->
+                if (!patchClasses.canDeclare(value, methodDeclaration)) return@forEach
+                val classDef = value.classDef
+                if (!classMatches(classDef)) return@forEach
+
+                methodsOf(value).forEach { method ->
+                    if (declarationMatches(method, classDef)) declared += method to classDef
+                }
+            }
+            declared.inParallelTasks { task ->
+                task.mapNotNull { (method, classDef) -> findInstructionsMatch(method, classDef) }
+            }.forEach(matches::addAll)
+        }
+
         if (definingClass != null) {
             val candidates = definingClassPrefixCandidates()
             if (candidates == null) {
-                forEachDefiningClass { value -> machAllClassMethods(value) }
+                forEachDefiningClass { value -> machAllClassMethods(value, value.methods, matches) }
             } else {
-                candidates.classes.forEach { value ->
-                    machAllClassMethods(value, candidates.methodsOf(value))
-                }
+                matchAllClasses(candidates.classes, candidates::methodsOf)
             }
             return matches.ifEmpty { null }
         }
 
         if (canUseInstructionIndexes()) {
             indexedCandidates()?.let { candidates ->
-                candidates.classes.forEach { value ->
-                    machAllClassMethods(value, candidates.methodsOf(value))
-                }
+                matchAllClasses(candidates.classes, candidates::methodsOf)
                 return matches.ifEmpty { null }
             }
         }
 
         // Check all classes.
-        (patchClasses.classesDeclaring(methodDeclaration) ?: patchClasses.classMap.values).forEach { value ->
-            machAllClassMethods(value)
-        }
+        matchAllClasses(
+            patchClasses.classesDeclaring(methodDeclaration) ?: patchClasses.classMap.values
+        ) { value -> value.methods }
 
         return matches.ifEmpty { null }
     }
+
+    /**
+     * If several threads can match the instructions of different methods. Custom filters are code of a patch
+     * and can do anything, and so can the lambda of a value, unless it was already evaluated.
+     */
+    private fun canMatchInstructionsInParallel(): Boolean {
+        fun canMatch(filters: List<InstructionFilter>?) =
+            filters == null || filters.all { filter -> isBundledFilter(filter) && filter.hasEvaluatedValues }
+
+        return canMatch(filters) && canMatch(stringFilters)
+    }
+
+    /**
+     * Matches parts of the elements on all cores.
+     *
+     * @return What [match] returns for each part, in the order of the elements.
+     */
+    private fun <T> Collection<T>.inParallelTasks(match: (List<T>) -> List<Match>): List<List<Match>> =
+        chunked(maxOf(MINIMUM_PARALLEL_TASK_SIZE, size / MAXIMUM_PARALLEL_TASKS)).mapInParallel(match)
 
     /**
      * Custom instruction filters could do logical filtering,
@@ -2249,14 +2338,13 @@ open class Fingerprint private constructor(
         // If all the values are common, such as a small literal or a type of the Java library, the declared
         // method can leave much fewer classes, and then the classes of the common values are not intersected.
         // Finding the classes that declare it reads the methods of every class, so it is done only if needed.
-        if (conditions.minOf { it.indexedClasses.size } > DECLARATION_CANDIDATES_MIN_CLASSES) {
-            patchClasses.getIndexedClassesDeclaring(values.methodDeclaration(name))?.let { declaring ->
-                // Methods that changed since they were indexed can declare it, and matching checks them.
-                conditions += PatchClasses.IndexCondition(declaring) { true }
-            }
+        val declaration = if (conditions.minOf { it.indexedClasses.size } > DECLARATION_CANDIDATES_MIN_CLASSES) {
+            values.methodDeclaration(name)
+        } else {
+            null
         }
 
-        return patchClasses.candidateConditionClasses(conditions)
+        return patchClasses.candidateConditionClasses(conditions, declaration)
     }
 
     /**
@@ -2272,17 +2360,13 @@ open class Fingerprint private constructor(
 
         fun addType(type: String?) {
             if (type != null && isIndexedType(type)) {
-                conditions += PatchClasses.IndexCondition(patchClasses.getIndexedClassesReferencingType(type)) {
-                    it.hasType(type)
-                }
+                conditions += patchClasses.typeCondition(type)
             }
         }
 
         fun addMemberName(name: String?) {
             if (name != null) {
-                conditions += PatchClasses.IndexCondition(patchClasses.getIndexedClassesReferencingMemberName(name)) {
-                    it.hasMemberName(name)
-                }
+                conditions += patchClasses.memberNameCondition(name)
             }
         }
 
@@ -2291,11 +2375,9 @@ open class Fingerprint private constructor(
                 val literal = literalValue
                 conditions += if (literal == null) {
                     // A literal that does not exist in this app matches no instruction.
-                    PatchClasses.IndexCondition(emptyList()) { false }
+                    PatchClasses.IndexCondition(emptyList(), emptyList()) { false }
                 } else {
-                    PatchClasses.IndexCondition(patchClasses.getIndexedClassesContainingLiteral(literal)) {
-                        it.hasLiteral(literal)
-                    }
+                    patchClasses.literalCondition(literal)
                 }
             }
             is StringFilter -> conditions += stringConditions(listOf(this)).single()
@@ -2323,7 +2405,8 @@ open class Fingerprint private constructor(
                 val indexedClasses = patchClasses.indexedClassesOfAny(
                     alternatives.map { alternative -> alternative.map { it.indexedClasses } }
                 )
-                conditions += PatchClasses.IndexCondition(indexedClasses) { values ->
+                val changedClasses = alternatives.flatten().flatMapTo(LinkedHashSet()) { it.changedClasses!! }
+                conditions += PatchClasses.IndexCondition(indexedClasses, changedClasses) { values ->
                     alternatives.any { alternative -> alternative.all { it.isSatisfiedBy(values) } }
                 }
             }
@@ -2351,7 +2434,13 @@ open class Fingerprint private constructor(
         stringIndexedClasses(stringFilters).mapIndexed { index, indexedClasses ->
             val string = stringFilters[index].stringValue
             val comparison = stringFilters[index].comparison
-            PatchClasses.IndexCondition(indexedClasses) { values ->
+            val addedStrings = currentBytecode.patchClasses.getClassesByAddedStrings()
+            val changedClasses = if (comparison == StringComparisonType.EQUALS) {
+                addedStrings[string].orEmpty()
+            } else {
+                addedStrings.entries.filter { comparison.compare(it.key, string) }.flatMap { it.value }
+            }
+            PatchClasses.IndexCondition(indexedClasses, changedClasses) { values ->
                 if (comparison == StringComparisonType.EQUALS) string in values.strings
                 else values.strings.any { comparison.compare(it, string) }
             }
