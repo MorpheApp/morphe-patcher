@@ -50,7 +50,7 @@ class PatcherContext internal constructor(config: PatcherConfig): Closeable {
     /**
      * The context for patches containing the current state of the bytecode.
      */
-    internal val bytecodeContext = BytecodePatchContext(config, packageMetadata)
+    internal val bytecodeContext = BytecodePatchContext(config, packageMetadata, resourceContext::catalog)
 
     /**
      * Whether a patch called [app.morphe.patcher.patch.retainOriginalV1Signature].

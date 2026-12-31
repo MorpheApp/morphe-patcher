@@ -1,5 +1,7 @@
 package app.morphe.patcher.resource
 
+import app.morphe.patcher.resource.coder.ResourceTestApk
+import com.reandroid.apk.ApkModule
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.resource.coder.ArsclibResourceCoder
 import app.morphe.patcher.resourceLiteral
@@ -48,6 +50,26 @@ internal class ResourceIdsTest {
         assertNull(ids.getOrNull(ResourceType.ID, "missing"))
         assertThrows<PatchException> { ids[ResourceType.ID, "missing"] }
         assertTrue(ids[ResourceType.ID, "spinner"] != ids[ResourceType.LAYOUT, "account_compact_link"])
+    }
+
+    @Test
+    fun `the ids of every configuration are read`(@TempDir tempDir: File) {
+        val apk = ResourceTestApk.build(tempDir, secondPackage = true)
+        val expected = mutableMapOf<String, Long>()
+        ApkModule.loadApkFile(apk).use { module ->
+            module.tableBlock.forEach { packageBlock ->
+                packageBlock.listSpecTypePairs().flatten().forEach { typeBlock ->
+                    typeBlock.listEntries(true).forEach { entry ->
+                        expected.putIfAbsent("${typeBlock.typeName}/${entry.name}", entry.resourceId.toLong())
+                    }
+                }
+            }
+        }
+        assertTrue(expected.size > 10, "$expected")
+
+        ArsclibResourceCoder(tempDir.resolve("working").apply { mkdirs() }, apk).use { coder ->
+            assertEquals(expected, coder.resourceIds())
+        }
     }
 
     @Test

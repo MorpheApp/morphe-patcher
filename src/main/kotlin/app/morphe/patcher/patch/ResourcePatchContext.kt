@@ -28,6 +28,7 @@ import app.morphe.patcher.xml.ResourceXml
 import java.io.Closeable
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.CompletableFuture
 import java.util.logging.Logger
 
 
@@ -128,6 +129,20 @@ class ResourcePatchContext internal constructor(
             return resourceCoder.decodeRaw(onRequest)
         }
     }
+
+    /**
+     * Decodes resources when a patch first needs them, instead of before patches execute.
+     */
+    internal fun startDecodingOnFirstUse() {
+        decodeOnFirstUse = true
+        if (config.uses(PatcherBehavior.ON_REQUEST_RESOURCE_DECODING)) catalog = resourceCoder.catalogInBackground()
+    }
+
+    /**
+     * Completes when nothing reads the resource table ahead of the first patch that needs it anymore.
+     */
+    internal var catalog: CompletableFuture<*> = CompletableFuture.completedFuture(null)
+        private set
 
     /**
      * Whether resources are decoded when a patch first needs them, instead of before patches execute.

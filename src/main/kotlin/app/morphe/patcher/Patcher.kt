@@ -160,7 +160,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
         if (config.resourceMode != ResourceMode.NONE) {
             context.resourceContext.decodeResources(config.resourceMode)
         } else {
-            context.resourceContext.decodeOnFirstUse = true
+            context.resourceContext.startDecodingOnFirstUse()
         }
 
         if (config.bytecodeEnabled) {

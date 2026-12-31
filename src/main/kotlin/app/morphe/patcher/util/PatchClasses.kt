@@ -42,9 +42,9 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.Callable
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ForkJoinPool
 import java.util.concurrent.ForkJoinTask
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 import java.util.logging.Logger
 import java.util.stream.Collectors
@@ -1131,10 +1131,19 @@ internal class PatchClasses internal constructor(
     /**
      * Instruction indexes that are built in the background, see [startBuildingIndexes].
      */
-    private class IndexBuild(
-        val builder: ForkJoinTask<IndexBuilder>,
-        val canceled: AtomicBoolean
-    )
+    private class IndexBuild(private val otherWork: CompletableFuture<*>) {
+        lateinit var builder: ForkJoinTask<IndexBuilder>
+
+        /** Whether something waits for the indexes. */
+        @Volatile
+        var isNeeded = false
+
+        @Volatile
+        var isCanceled = false
+
+        /** Whether to use all cores, instead of leaving them to the other work. */
+        val useAllCores get() = isNeeded || otherWork.isDone
+    }
 
     private var indexBuild: IndexBuild? = null
 
@@ -1149,17 +1158,20 @@ internal class PatchClasses internal constructor(
      *
      * The classes are indexed as they are now. The indexes of a class that is made mutable or is replaced until
      * they are built are handled as those of a class that is after they are built.
+     *
+     * @param otherWork Work that patches wait for first. Until it ends, or something waits for the indexes, they
+     * are built on a single thread to leave the other cores to that work.
      */
-    internal fun startBuildingIndexes() {
+    internal fun startBuildingIndexes(otherWork: CompletableFuture<*> = CompletableFuture.completedFuture(null)) {
         // A mutable class can change while it is indexed.
         if (indexBuilder != null || indexBuild != null || mutableWrappers.isNotEmpty()) return
         if (Runtime.getRuntime().availableProcessors() < 2) return
 
         val wrappers = classMap.values.toList()
         val classDefs = wrappers.map { it.classDef }
-        val canceled = AtomicBoolean()
-        val builder = ForkJoinPool.commonPool().submit(Callable { buildIndexes(wrappers, classDefs, canceled) })
-        indexBuild = IndexBuild(builder, canceled)
+        val build = IndexBuild(otherWork)
+        build.builder = ForkJoinPool.commonPool().submit(Callable { buildIndexes(wrappers, classDefs, build) })
+        indexBuild = build
     }
 
     /**
@@ -1170,7 +1182,7 @@ internal class PatchClasses internal constructor(
         val build = indexBuild ?: return
         indexBuild = null
         classesToIndex.clear()
-        build.canceled.set(true)
+        build.isCanceled = true
         try {
             build.builder.join()
         } catch (_: CancellationException) {
@@ -1186,8 +1198,9 @@ internal class PatchClasses internal constructor(
         val build = indexBuild
         val builder = if (build == null) {
             val wrappers = classMap.values.toList()
-            buildIndexes(wrappers, wrappers.map { it.classDef }, canceled = null)
+            buildIndexes(wrappers, wrappers.map { it.classDef }, build = null)
         } else {
+            build.isNeeded = true
             val builder = build.builder.join()
             indexBuild = null
             // Mostly the classes of extensions.
@@ -1209,7 +1222,7 @@ internal class PatchClasses internal constructor(
     private fun buildIndexes(
         wrappers: List<ClassDefWrapper>,
         classDefs: List<ClassDef>,
-        canceled: AtomicBoolean?
+        build: IndexBuild?
     ): IndexBuilder {
         logger.info("Building instruction indexes for ${wrappers.size} classes...")
         val builder = IndexBuilder(wrappers.size)
@@ -1217,15 +1230,19 @@ internal class PatchClasses internal constructor(
         // Scanning the instructions is the costly part and reads each class on its own, so it runs
         // in parallel, a chunk at a time to bound memory, while the indexes are filled in class order.
         progress.runTask(PatcherTask.INDEXING_CLASSES, wrappers.size.toLong()) { task ->
-            for (start in wrappers.indices step INDEX_CHUNK_SIZE) {
-                if (canceled?.get() == true) throw CancellationException()
+            var start = 0
+            while (start < wrappers.size) {
+                if (build?.isCanceled == true) throw CancellationException()
 
-                val end = minOf(start + INDEX_CHUNK_SIZE, wrappers.size)
-                val values = IntStream.range(start, end).parallel()
+                val useAllCores = build?.useAllCores ?: true
+                val end = minOf(start + if (useAllCores) INDEX_CHUNK_SIZE else SMALL_INDEX_CHUNK_SIZE, wrappers.size)
+                val indices = IntStream.range(start, end)
+                val values = (if (useAllCores) indices.parallel() else indices)
                     .mapToObj { i -> collectIndexValues(classDefs[i]) }
                     .collect(Collectors.toList())
                 builder.addAll(wrappers.subList(start, end), values)
                 task.advance((end - start).toLong())
+                start = end
             }
         }
         builder.trim()
@@ -1553,6 +1570,9 @@ internal class PatchClasses internal constructor(
         }
 
         private const val INDEX_CHUNK_SIZE = 4096
+
+        /** The classes to index on a single thread before looking again whether to use all cores. */
+        private const val SMALL_INDEX_CHUNK_SIZE = 256
 
         private val EMPTY_INT_ARRAY = IntArray(0)
 

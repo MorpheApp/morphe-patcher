@@ -36,6 +36,9 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayInputStream
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -1285,6 +1288,34 @@ internal object PatchClassesTest {
 
         assertEquals(1, classes.getClassesContainingLiteral(0x10005)?.size)
         assertEquals(300, classes.getClassesContainingLiteral(0x9999)?.size)
+    }
+
+    @Test
+    fun `indexes are built on one thread while there is other work`() {
+        val threads = ConcurrentHashMap.newKeySet<Thread>()
+        class RecordedClass(private val classDef: ClassDef) : ClassDef by classDef {
+            override fun getMethods() = classDef.methods.also { threads += Thread.currentThread() }
+        }
+
+        val otherWork = CompletableFuture<Unit>()
+        fun startBuilding(onBuilt: () -> Unit = {}) = PatchClasses(
+            literalClasses(1000).mapTo(LinkedHashSet()) { RecordedClass(it) },
+            { _, done, total -> if (done == total) onBuilt() }
+        ).also { it.startBuildingIndexes(otherWork) }
+
+        val built = CompletableFuture<Unit>()
+        val classes = startBuilding { built.complete(Unit) }
+        built.get(30, TimeUnit.SECONDS)
+        assertEquals(1, threads.size)
+        assertEquals(1000, classes.getClassesContainingLiteral(0x9999)?.size)
+
+        // The indexes can be needed or canceled, or the other work can end, before they are built.
+        assertEquals(1000, startBuilding().getClassesContainingLiteral(0x9999)?.size)
+        val canceled = startBuilding()
+        canceled.cancelBuildingIndexes()
+        val waiting = startBuilding()
+        otherWork.complete(Unit)
+        listOf(canceled, waiting).forEach { assertEquals(1000, it.getClassesContainingLiteral(0x9999)?.size) }
     }
 
     @Test

@@ -104,7 +104,7 @@ internal object PatcherTest {
             }
             every { this@mockk() } answers { callOriginal() }
             every { context.bytecodeContext.decodeOnFirstUse = any() } just runs
-            every { context.resourceContext.decodeOnFirstUse = any() } just runs
+            every { context.resourceContext.startDecodingOnFirstUse() } just runs
         }
         PatcherContext.current = patcher.context
     }

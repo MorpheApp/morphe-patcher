@@ -47,6 +47,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.CompletableFuture
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -58,13 +59,15 @@ import java.util.logging.Logger
  * still holds. Existing patch bundles are executed with this class, so it cannot be removed.
  *
  * @param config The [PatcherConfig] used to create this context.
+ * @param resourceCatalog Completes when nothing reads the resource table in the background anymore.
  */
 @Suppress("MemberVisibilityCanBePrivate", "unused")
 @Deprecated("Patches do not need a context. Use the global functions, such as classDefBy().")
 class BytecodePatchContext internal constructor(
     private val config: PatcherConfig,
     @Deprecated("Use the global property.", ReplaceWith("packageMetadata", "app.morphe.patcher.patch.packageMetadata"))
-    val packageMetadata: PackageMetadata
+    val packageMetadata: PackageMetadata,
+    private val resourceCatalog: () -> CompletableFuture<*> = { CompletableFuture.completedFuture(null) }
 ) : PatchContext,
     Closeable {
     private val logger = Logger.getLogger(this::class.java.name)
@@ -210,7 +213,15 @@ class BytecodePatchContext internal constructor(
         val classes = readResult.dexFile.classes
         originalClassCount = classes.size
         readResult.releaseClasses()
-        patchClasses = PatchClasses(classes, config.progress).also { it.startBuildingIndexes() }
+        patchClasses = PatchClasses(classes, config.progress).also {
+            // Patches mostly start with resources, such as those of the settings. With few cores, building the
+            // indexes on all of them would only make the patches wait longer for the resource table.
+            if (Runtime.getRuntime().availableProcessors() <= FEW_CORES) {
+                it.startBuildingIndexes(otherWork = resourceCatalog())
+            } else {
+                it.startBuildingIndexes()
+            }
+        }
 
         // Insertion-ordered so iteration follows the original classes*.dex order; a plain
         // HashMap iterates in File-hash order, which varies with the temporary directory
@@ -838,5 +849,10 @@ class BytecodePatchContext internal constructor(
         releaseAllDexMappings()
         extensionDexFiles.clear()
         classes.close()
+    }
+
+    private companion object {
+        /** With no more cores than this, work in the background slows down what patches wait for. */
+        const val FEW_CORES = 4
     }
 }

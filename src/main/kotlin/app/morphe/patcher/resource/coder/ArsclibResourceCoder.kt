@@ -55,6 +55,7 @@ import app.morphe.patcher.util.FileUtils.safelyDelete
 import app.morphe.patcher.util.FileUtils.safelyMoveTo
 import app.morphe.patcher.util.closeAll
 import app.morphe.patcher.util.forEachInParallel
+import app.morphe.patcher.util.joinUninterruptibly
 import com.reandroid.apk.ApkModule
 import com.reandroid.apk.ApkModuleRawDecoder
 import com.reandroid.apk.ApkModuleXmlDecoder
@@ -85,12 +86,15 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.logging.Level
 import java.util.zip.CRC32
 import java.util.logging.Logger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.measureTime
+import kotlin.concurrent.thread
 
 /**
  * A mobile country code and a mobile network code are three digits, so a device never reports one
@@ -162,13 +166,16 @@ private val DEX_ENTRY_NAME = Regex("classes\\d*\\.dex")
 /**
  * @param fullResourceEncode Whether to rebuild the resource table from every decoded values file
  * instead of encoding only the resources patches changed into the table of the input APK.
+ * @param retainsInputModule Whether the heap can afford to keep the parsed resource table until the resources
+ * are encoded.
  */
 internal class ArsclibResourceCoder(
     internal val workingDir: File,
     internal val apkFile: File,
     private val keepArchitectures: Set<CpuArchitecture> = emptySet(),
     private val fullResourceEncode: Boolean = System.getProperty(FULL_RESOURCE_ENCODE_PROPERTY).toBoolean(),
-    private val progress: PatcherProgress? = null
+    private val progress: PatcherProgress? = null,
+    private val retainsInputModule: Boolean = Runtime.getRuntime().maxMemory() >= RETAINED_TABLE_MIN_HEAP
 ) : ResourceCoder {
     private val logger = Logger.getLogger(ArsclibResourceCoder::class.java.name)
 
@@ -267,12 +274,17 @@ internal class ArsclibResourceCoder(
      * the archive of a large app takes long, and patches request its entries many times.
      */
     private val inputEntries: Map<String, InputEntry> by lazy {
-        ArchiveFile(apkFile).use { archive ->
-            archive.iterator().asSequence().associateTo(LinkedHashMap()) { entry ->
-                entry.name to InputEntry(entry.fileOffset, entry.dataSize, entry.isCompressed, entry.isFile)
-            }
-        }
+        openedInputEntries ?: ArchiveFile(apkFile).use { it.inputEntries() }
     }
+
+    /** What [inputEntries] returns if the input module was loaded before that, which parses the archive as well. */
+    @Volatile
+    private var openedInputEntries: Map<String, InputEntry>? = null
+
+    private fun ArchiveFile.inputEntries(): Map<String, InputEntry> =
+        iterator().asSequence().associateTo(LinkedHashMap(2 * size())) { entry ->
+            entry.name to InputEntry(entry.fileOffset, entry.dataSize, entry.isCompressed, entry.isFile)
+        }
 
     /** Entry names of the input APK, read once, since [deleteFile] is often called per entry. */
     private val apkEntryNames: Set<String> get() = inputEntries.keys
@@ -495,18 +507,23 @@ internal class ArsclibResourceCoder(
     private var patchedExtractNativeLibs: Boolean? = null
 
     /** Read once from the module the input APK is first loaded into. */
+    @Volatile
     private var packageInfoOrNull: PackageInfo? = null
 
     private val packageInfo: PackageInfo
-        @Synchronized get() {
-            packageInfoOrNull?.let { return it }
-            // The module loaded to read the manifest is kept as the input module, so the APK is opened once.
-            // Reading the manifest does not parse the resource table, which is parsed when first accessed.
-            val timings = PhaseTimings(logger, "startup")
-            val module = inputModule ?: loadInputModule(timings, timings)
-            // Only an APK without a manifest has none yet, and reading it fails as it always did.
-            return (packageInfoOrNull ?: readPackageInfo(module, timings)).also { timings.log() }
-        }
+        // Read without waiting for the resources that are being cataloged in the background.
+        get() = packageInfoOrNull ?: loadPackageInfo()
+
+    @Synchronized
+    private fun loadPackageInfo(): PackageInfo {
+        packageInfoOrNull?.let { return it }
+        // The module loaded to read the manifest is kept as the input module, so the APK is opened once.
+        // Reading the manifest does not parse the resource table, which is parsed when first accessed.
+        val timings = PhaseTimings(logger, "startup")
+        val module = inputModule ?: loadInputModule(timings, timings)
+        // Only an APK without a manifest has none yet, and reading it fails as it always did.
+        return (packageInfoOrNull ?: readPackageInfo(module, timings)).also { timings.log() }
+    }
 
     private fun readPackageInfo(module: ApkModule, timings: PhaseTimings) = timings.measure("manifest") {
         val manifest = module.androidManifest
@@ -545,7 +562,14 @@ internal class ArsclibResourceCoder(
      */
     @Synchronized
     private fun loadInputModule(timings: PhaseTimings?, startupTimings: PhaseTimings?): ApkModule {
-        val module = timings.measure("loadApk") { ApkModule.loadApkFile(apkFile) }
+        val module = timings.measure("loadApk") {
+            val archive = ArchiveFile(apkFile)
+            if (openedInputEntries == null) openedInputEntries = archive.inputEntries()
+            ApkModule(ApkUtil.DEF_MODULE_NAME, archive.createZipEntryMap()).apply {
+                apkSignatureBlock = archive.apkSignatureBlock
+                setCloseable(archive)
+            }
+        }
         try {
             if (module.hasAndroidManifest()) {
                 val info = packageInfoOrNull ?: if (startupTimings != null) {
@@ -599,7 +623,7 @@ internal class ArsclibResourceCoder(
      */
     @Synchronized
     private fun releaseInputModuleUnlessRetainable() {
-        if (holdInputModule || xmlStore.hasOpenDocuments || Runtime.getRuntime().maxMemory() >= RETAINED_TABLE_MIN_HEAP) return
+        if (holdInputModule || xmlStore.hasOpenDocuments || retainsInputModule) return
         inputModule?.close()
         inputModule = null
         // Closing keeps the parsed table, so no reference to the module may remain for it to be freed.
@@ -633,7 +657,6 @@ internal class ArsclibResourceCoder(
     private fun decodeRawResources(onRequest: Boolean): PackageMetadata {
         if (onRequest) {
             // Nothing is staged up front: getFile and decode extract what patches ask for.
-            ApkModule.loadApkFile(apkFile).use { uncompressedInputFiles = it.uncompressedInputFiles() }
             otherResourcesRootDirectory.mkdirs()
             rawEntriesOnRequest = apkEntryNames.filterTo(HashSet()) { name ->
                 !name.endsWith("/") && name != "AndroidManifest.xml" && name != "resources.arsc" &&
@@ -663,18 +686,18 @@ internal class ArsclibResourceCoder(
 
     override fun decodeResources(onRequest: Boolean): PackageMetadata {
         val decoding = StagedProgress.of<DecodingStage>(progress, PatcherTask.DECODING_RESOURCES)
-        return decodeResources(onRequest, decoding).also { decoding.finish() }
+        catalogProgress = decoding
+        try {
+            return decodeAllOrOnRequest(onRequest).also { decoding.finish() }
+        } finally {
+            catalogProgress = null
+        }
     }
 
-    private fun decodeResources(onRequest: Boolean, decoding: StagedProgress<DecodingStage>): PackageMetadata {
-        val timings = PhaseTimings(logger, "catalog")
-        catalogTimings = timings
-        try {
-            // A full rebuild of the resource table needs every values file, so it decodes everything.
-            if (onRequest && !fullResourceEncode && prepareDecodingOnRequest(timings, decoding)) return getPackageMetadata()
-        } finally {
-            catalogTimings = null
-        }
+    private fun decodeAllOrOnRequest(onRequest: Boolean): PackageMetadata {
+        val timings = PhaseTimings(logger, "decode")
+        // A full rebuild of the resource table needs every values file, so it decodes everything.
+        if (onRequest && !fullResourceEncode && prepareDecodingOnRequest(timings)) return getPackageMetadata()
 
         // Files a patch extracted or added in raw mode are its work, and not what the decoder extracts.
         val rawRootFiles = workingDir.resolve(RAW_ROOT_DIRECTORY)
@@ -685,7 +708,7 @@ internal class ArsclibResourceCoder(
             // The decoder renames the resource files of the table it works on to the paths it writes
             // them under, so the module is not the one the encoder builds the output from.
             ApkModule.loadApkFile(apkFile).use { apkModule ->
-                apkModule.countTableReading(decoding)
+                apkModule.setCountTableReading(true)
                 val xmlDecoder = object : ApkModuleXmlDecoder(apkModule) {
                     override fun extractRootFiles(mainDirectory: File) {
                         var skipped = 0
@@ -748,34 +771,109 @@ internal class ArsclibResourceCoder(
         return getPackageMetadata()
     }
 
+    /** The thread [catalogInBackground] started, if any. */
+    private var catalogThread: Thread? = null
+
+    /** What [catalogInBackground] cataloged, until decoding on request uses it. */
+    private var catalogedDecoder: OnRequestDecoder? = null
+
+    /** The resource ids [catalogInBackground] read, until [resourceIds] returns them. */
+    private var idsReadAhead: Map<String, Long>? = null
+
+    /** What the progress of reading the resource table is reported to, once a patch waits for it. */
+    @Volatile
+    private var catalogProgress: StagedProgress<DecodingStage>? = null
+
     /**
-     * Prepares decoding resources when patches request them: catalogs what can be decoded and decodes
-     * the manifest, which patches read most and is small.
+     * Catalogs what can be decoded on another thread, which takes seconds for a large app on a phone, so that
+     * it is done or well on its way when the first patch needs a resource. Whatever needs the resource table
+     * waits for it, as the thread holds the lock of this coder. The resource ids are read after that, unless
+     * something else got the lock first and has read them or changes the table.
+     *
+     * On a small heap the table is read only when it is needed, as patches may not use resources at all.
+     */
+    override fun catalogInBackground(): CompletableFuture<*> {
+        if (fullResourceEncode || !retainsInputModule) return super.catalogInBackground()
+
+        val cataloged = CompletableFuture<Unit>()
+        // Nothing else may use the table until the thread has the lock.
+        val locked = CountDownLatch(1)
+        catalogThread = thread(isDaemon = true, name = "ResourceCatalog") {
+            synchronized(this) {
+                locked.countDown()
+                try {
+                    catalogedDecoder = catalog()
+                } catch (throwable: Throwable) {
+                    // The patch that needs the resources catalogs them again, and fails with the reason if it cannot.
+                    logger.log(Level.WARNING, "Could not catalog the resources in the background", throwable)
+                }
+            }
+            cataloged.complete(Unit)
+            readIdsAhead()
+        }
+        locked.await()
+        return cataloged
+    }
+
+    @Synchronized
+    private fun readIdsAhead() {
+        if (areIdsRead || inputModule == null) return
+        try {
+            idsReadAhead = readResourceIds()
+        } catch (exception: Exception) {
+            // The patch that needs the ids reads them again, and fails with the reason if it cannot.
+            logger.log(Level.WARNING, "Could not read the resource ids in the background", exception)
+        }
+    }
+
+    /**
+     * Catalogs what can be decoded on request, which reads the resource table but decodes nothing.
+     *
+     * @return Null if the APK lacks a manifest or a resource table, which only the decoder of every
+     * resource handles.
+     */
+    @Synchronized
+    private fun catalog(): OnRequestDecoder? {
+        val timings = PhaseTimings(logger, "catalog")
+        catalogTimings = timings
+        try {
+            val module = inputModule()
+            // The resource table is parsed when it is first accessed.
+            module.setCountTableReading(true)
+            val undecodable = try {
+                timings.measure("table") {
+                    !module.hasAndroidManifest() || !module.hasTableBlock() || module.tableBlock.size() == 0
+                }
+            } finally {
+                module.setCountTableReading(false)
+            }
+            if (undecodable) return null
+
+            validateResourceNames = true
+            holdInputModule = true
+            return OnRequestDecoder(workingDir, ::inputModule, timings)
+        } finally {
+            catalogTimings = null
+            timings.log()
+        }
+    }
+
+    /**
+     * Prepares decoding resources when patches request them, from the catalog of what can be decoded.
      *
      * @return False if the APK lacks a manifest or a resource table, which only the decoder of every
      * resource handles.
      */
-    private fun prepareDecodingOnRequest(timings: PhaseTimings, decoding: StagedProgress<DecodingStage>): Boolean {
-        val module = inputModule()
-        // The resource table is parsed when it is first accessed.
-        module.countTableReading(decoding)
-        val undecodable = try {
-            timings.measure("table") {
-                !module.hasAndroidManifest() || !module.hasTableBlock() || module.tableBlock.size() == 0
-            }
-        } finally {
-            module.countTableReading(null)
-        }
-        if (undecodable) {
+    @Synchronized
+    private fun prepareDecodingOnRequest(timings: PhaseTimings): Boolean {
+        val decoder = catalogedDecoder ?: catalog()
+        catalogedDecoder = null
+        if (decoder == null) {
             logger.info("Decoding all resources, the APK has no manifest or resource table to decode on request")
             return false
         }
 
-        validateResourceNames = true
-        holdInputModule = true
-        val decoder = OnRequestDecoder(workingDir, ::inputModule, timings)
-
-        uncompressedInputFiles = timings.measure("uncompressed") { module.uncompressedInputFiles() }
+        uncompressedInputFiles = timings.measure("uncompressed") { inputModule().uncompressedInputFiles() }
         // The manifest is decoded once something reads it as a file, see ensureManifestDecoded.
 
         timings.measure("mkdirs") {
@@ -800,10 +898,13 @@ internal class ArsclibResourceCoder(
         return true
     }
 
-    /** Counts the bytes of the resource table and of the framework table it links as they are parsed. */
-    private fun ApkModule.countTableReading(decoding: StagedProgress<DecodingStage>?) {
-        fun stage(stage: DecodingStage) = decoding?.let {
-            ReadProgress { position, length -> it.report(stage, position.toLong(), length.toLong()) }
+    /**
+     * Counts the bytes of the resource table and of the framework table it links as they are parsed, for
+     * [catalogProgress].
+     */
+    private fun ApkModule.setCountTableReading(count: Boolean) {
+        fun stage(stage: DecodingStage) = if (!count) null else {
+            ReadProgress { position, length -> catalogProgress?.report(stage, position.toLong(), length.toLong()) }
         }
         setTableReadProgress(stage(DecodingStage.TABLE))
         setFrameworkReadProgress(stage(DecodingStage.FRAMEWORK))
@@ -1828,6 +1929,10 @@ internal class ArsclibResourceCoder(
     }
 
     override fun getUncompressedFiles(resourceMode: ResourceMode): Set<String> {
+        // Extracting raw resources on request loads no module.
+        if (rawEntriesOnRequest != null && uncompressedInputFiles == null) {
+            uncompressedInputFiles = ApkModule.loadApkFile(apkFile).use { it.uncompressedInputFiles() }
+        }
         uncompressedInputFiles?.let {
             return UncompressedFiles(it.paths, it.extensions, pathMap, uncompressedOverrides.toSet())
         }
@@ -1919,20 +2024,35 @@ internal class ArsclibResourceCoder(
         return retval
     }
 
-    override fun resourceIds(): Map<String, Long> = try {
+    /** If [resourceIds] was called, after which nothing needs them again. */
+    private var areIdsRead = false
+
+    @Synchronized
+    override fun resourceIds(): Map<String, Long> {
+        areIdsRead = true
+        return (idsReadAhead ?: readResourceIds()).also { idsReadAhead = null }
+    }
+
+    private fun readResourceIds(): Map<String, Long> = try {
         inputModule().let { module ->
             if (!module.hasTableBlock()) return@let emptyMap()
 
-            val ids = HashMap<String, Long>(1024, 0.5f)
+            val ids = HashMap<String, Long>(1 shl 16)
             module.tableBlock.forEach { packageBlock ->
                 packageBlock.listSpecTypePairs().forEach { specTypePair ->
+                    val typeName = specTypePair.typeName
+                    // Each configuration, such as a language, has an entry of its own for a resource, all under
+                    // the same name. Only the first of them is looked up, as a large app has hundreds of thousands.
+                    val nameIndexes = IntArray(specTypePair.highestEntryId + 1) { Int.MIN_VALUE }
                     specTypePair.forEach { typeBlock ->
-                        typeBlock.listEntries(true).forEach { entry ->
-                            // Unsigned: ids are 0x7fxxxxxx for the app, so this is a plain Long.
-                            ids.putIfAbsent(
-                                "${typeBlock.typeName}/${entry.name}",
-                                entry.resourceId.toLong() and 0xffffffffL
-                            )
+                        typeBlock.entryArray.iterator(true).forEach { entry ->
+                            val entryId = entry.id
+                            val nameIndex = entry.specReference
+                            if (nameIndexes[entryId] != nameIndex) {
+                                nameIndexes[entryId] = nameIndex
+                                // Unsigned: ids are 0x7fxxxxxx for the app, so this is a plain Long.
+                                ids.putIfAbsent("$typeName/${entry.name}", entry.resourceId.toLong() and 0xffffffffL)
+                            }
                         }
                     }
                 }
@@ -1975,11 +2095,23 @@ internal class ArsclibResourceCoder(
     }
 
     override fun finishDecoding() {
-        if (!holdInputModule) return
+        if (onRequestDecoder == null && catalogThread?.isAlive == false) discardCatalog()
+        // Without this check, a thread that still catalogs what no patch used would be waited for.
+        if (!holdInputModule || retainsInputModule) return
 
         // Decoding a file afterward loads the table again, which nothing should need to.
         holdInputModule = false
         releaseInputModuleUnlessRetainable()
+    }
+
+    /** Releases what [catalogInBackground] read, which no patch decoded anything from. */
+    @Synchronized
+    private fun discardCatalog() {
+        catalogedDecoder = null
+        idsReadAhead = null
+        validatedModule = null
+        inputModule?.close()
+        inputModule = null
     }
 
     /**
@@ -2313,6 +2445,11 @@ internal class ArsclibResourceCoder(
         deletedArchiveEntries.clear()
         uncompressedOverrides.clear()
         fileSnapshotCache = mutableMapOf()
+        // The thread reads the APK that is closed here.
+        catalogThread?.joinUninterruptibly()
+        catalogThread = null
+        catalogedDecoder = null
+        idsReadAhead = null
         onRequestDecoder = null
         rawEntriesOnRequest = null
         decodedUpFront = emptyMap()

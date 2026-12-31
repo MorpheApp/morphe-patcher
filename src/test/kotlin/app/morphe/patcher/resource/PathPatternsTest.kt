@@ -8,6 +8,7 @@ package app.morphe.patcher.resource
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 internal class PathPatternsTest {
@@ -120,12 +121,27 @@ internal class PathPatternsTest {
         patternLists.forEach { patternList ->
             val matcher = PathPatterns(patternList)
             paths.forEach { path ->
-                assertEquals(
-                    matcher.matches(path),
-                    matcher.matcherIn(path.substringBeforeLast('/', ""))(path),
-                    "$patternList and $path"
-                )
+                val directoryMatcher = matcher.matcherIn(path.substringBeforeLast('/', ""))
+                assertEquals(matcher.matches(path), directoryMatcher(path), "$patternList and $path")
+
+                val stems = directoryMatcher.stems
+                if (stems != null && matcher.matches(path)) {
+                    assertTrue(PathPatterns.stemOf(path) in stems, "$patternList and $path, stems $stems")
+                }
             }
         }
+    }
+
+    @Test
+    fun `the names a match can have are known if the patterns give them`() {
+        fun stems(directory: String, vararg patterns: String) = PathPatterns(patterns.toList()).matcherIn(directory).stems
+
+        assertEquals(setOf("icon", "other"), stems("res/drawable", "res/drawable*/icon.*", "res/drawable/other.9.png"))
+        assertEquals(emptySet(), stems("res/layout", "res/drawable*/icon.*"))
+        // The name can have more after what the pattern gives.
+        assertNull(stems("res/drawable", "res/drawable/icon*"))
+        assertNull(stems("res/drawable", "res/drawable/icon.*", "res/drawable/ico?.png"))
+        assertNull(stems("res/drawable", "res/drawable/icon.*", "**/other.png"))
+        assertNull(stems("res/drawable", "res/drawable*"))
     }
 }

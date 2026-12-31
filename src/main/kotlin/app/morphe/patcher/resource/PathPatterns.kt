@@ -54,9 +54,9 @@ internal class PathPatterns(patterns: Collection<String>) {
      * A test of the paths directly in [directory], equal to [matches] but faster for many paths, since the
      * directory and the patterns that can match in it are settled once.
      */
-    fun matcherIn(directory: String): (String) -> Boolean {
+    fun matcherIn(directory: String): DirectoryMatcher {
         // A pattern naming the directory or one above it matches everything in it.
-        if (matches(directory)) return { true }
+        if (matches(directory)) return DirectoryMatcher(null) { true }
 
         val directorySegments = segmentsOf(directory)
 
@@ -80,9 +80,14 @@ internal class PathPatterns(patterns: Collection<String>) {
             val literal = nameGlob.literal
             if (literal != null) names += literal else nameGlobs += nameGlob
         }
-        if (names.isEmpty() && nameGlobs.isEmpty() && pathGlobs.isEmpty()) return { false }
+        // Most patterns give the name of a file and leave only its extension open.
+        val stems = if (pathGlobs.isEmpty() && nameGlobs.all { it.stem != null }) {
+            names.mapTo(HashSet(), ::stemOf).apply { nameGlobs.forEach { add(it.stem!!) } }
+        } else {
+            null
+        }
 
-        return { path ->
+        return DirectoryMatcher(stems) { path ->
             val name = path.substring(path.lastIndexOf('/') + 1)
             name in names || nameGlobs.any { it.matches(name) } ||
                     (pathGlobs.isNotEmpty() && normalize(path).let { normalized -> pathGlobs.any { it.matches(normalized) } })
@@ -101,10 +106,21 @@ internal class PathPatterns(patterns: Collection<String>) {
         return true
     }
 
-    private companion object {
-        fun normalize(path: String) = path.replace('\\', '/').trim().trim('/')
+    /**
+     * A test of the paths directly in a directory, see [matcherIn].
+     *
+     * @param stems What [stemOf] returns for every path that matches, so that only these need to be tested,
+     *   or null if other paths can match as well.
+     */
+    class DirectoryMatcher(val stems: Set<String>?, matches: (String) -> Boolean) : (String) -> Boolean by matches
 
-        fun segmentsOf(path: String) = normalize(path).let { if (it.isEmpty()) emptyList() else it.split('/') }
+    companion object {
+        /** The name of the file at [path] up to its first dot. */
+        fun stemOf(path: String) = path.substring(path.lastIndexOf('/') + 1).substringBefore('.')
+
+        private fun normalize(path: String) = path.replace('\\', '/').trim().trim('/')
+
+        private fun segmentsOf(path: String) = normalize(path).let { if (it.isEmpty()) emptyList() else it.split('/') }
     }
 }
 
@@ -118,6 +134,9 @@ private class Glob(private val pattern: String) {
 
     /** The pattern if it has no wildcards and so matches only itself, or null. */
     val literal: String? get() = pattern.takeIf { isLiteral }
+
+    /** The text before the first dot of a pattern for a file name, if that holds no wildcards, or null. */
+    val stem: String? = pattern.substringBefore('.', "*").takeIf { stem -> stem.none { it == '*' || it == '?' } }
 
     fun matches(path: String) = when {
         pattern.isEmpty() -> true

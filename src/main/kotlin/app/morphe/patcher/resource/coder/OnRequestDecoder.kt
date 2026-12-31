@@ -13,6 +13,7 @@ import app.morphe.patcher.resource.PathPatterns
 import app.morphe.patcher.resource.writeJson
 import app.morphe.patcher.resource.xml.BinaryXmlState
 import app.morphe.patcher.resource.xml.ValuesTable
+import app.morphe.patcher.util.forEachInParallel
 import com.reandroid.apk.ApkModule
 import com.reandroid.apk.ResFile
 import com.reandroid.apk.UncompressedFiles
@@ -25,6 +26,7 @@ import com.reandroid.arsc.coder.CoderSetting
 import com.reandroid.arsc.coder.xml.ValuesDirectorySerializer
 import com.reandroid.arsc.coder.xml.XmlCoder
 import com.reandroid.arsc.container.SpecTypePair
+import com.reandroid.arsc.model.ResourceEntry
 import com.reandroid.arsc.value.Entry
 import com.reandroid.arsc.value.ResConfig
 import com.reandroid.utils.io.IOUtil
@@ -37,6 +39,7 @@ import com.reandroid.xml.XmlSerializerWrapper
 import org.xmlpull.v1.XmlSerializer
 import java.io.File
 import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Predicate
 
 internal const val PUBLIC_XML = "res/values/public.xml"
@@ -78,13 +81,25 @@ internal class DecodablePackage(val name: String, val id: Int, val directory: Fi
     /** [paths] by the directory they are in. The catalog is complete before anything searches it. */
     private val pathsByDirectory by lazy { paths.groupBy { it.substringBeforeLast('/', "") } }
 
+    /** The paths of a directory of [pathsByDirectory] by [PathPatterns.stemOf], once files are searched by name. */
+    private val pathsByStem = ConcurrentHashMap<String, Map<String, List<String>>>()
+
     /**
-     * The paths that match [matcher]. Each directory is settled once, and only the paths in a directory
+     * The paths that match [patterns]. Each directory is settled once, and only the paths in a directory
      * a match can be in are tested, since a large app has thousands of paths and patches decode a few at a time.
      */
-    fun matchingPaths(matcher: PathPatterns): Sequence<String> =
+    fun matchingPaths(patterns: PathPatterns): Sequence<String> =
         pathsByDirectory.asSequence().flatMap { (directory, paths) ->
-            paths.asSequence().filter(matcher.matcherIn(directory))
+            val matcher = patterns.matcherIn(directory)
+            val stems = matcher.stems
+            when {
+                stems == null -> paths
+                stems.isEmpty() -> emptyList()
+                else -> {
+                    val byStem = pathsByStem.computeIfAbsent(directory) { paths.groupBy(PathPatterns::stemOf) }
+                    stems.flatMap { byStem[it].orEmpty() }
+                }
+            }.asSequence().filter(matcher)
         }
 
     /** The paths in [directory] and in the directories below it. */
@@ -194,7 +209,7 @@ internal class OnRequestDecoder(
                 val decodablePackage = packages.getValue(packageBlock.name)
                 packageBlock.listSpecTypePairs().forEach { specTypePair ->
                     specTypePair.uniqueConfigs().asSequence().forEach { resConfig ->
-                        if (specTypePair.hasValues(resConfig, isFileEntry)) {
+                        if (specTypePair.resourcesWithValue(resConfig, isFileEntry).any()) {
                             val qualifiers = resConfig.qualifiers
                             decodablePackage.valuesFiles[valuesPath(specTypePair.typeName, qualifiers)] =
                                 DecodablePackage.ValuesFile(specTypePair.typeName, qualifiers)
@@ -234,7 +249,10 @@ internal class OnRequestDecoder(
 
         init {
             timings.measure("resFiles") {
-                module.listResFiles().forEach { resFile ->
+                val files = module.listResFiles()
+                // A file keeps whether it is binary XML once its first bytes were read, which takes most of the time.
+                files.chunked(FILES_PER_TASK).forEachInParallel { batch -> batch.forEach { it.isBinaryXml } }
+                files.forEach { resFile ->
                     // As the decoder of every resource does, a file named as XML that is not binary XML is
                     // not decoded, and the entries naming it stay in the values.
                     if (!resFile.isBinaryXml && resFile.filePath.endsWith(".xml")) return@forEach
@@ -411,16 +429,7 @@ internal class OnRequestDecoder(
 
             override fun names(): List<String> = synchronized(this@OnRequestDecoder) {
                 val (specTypePair, resConfig) = locate() ?: return emptyList()
-                val names = mutableListOf<String>()
-                val resources = specTypePair.resources
-                while (resources.hasNext()) {
-                    val resourceEntry = resources.next()
-                    val entry = resourceEntry.get(resConfig) ?: continue
-                    if ((entry.isComplex || !entry.isNull) && !isFileEntry.test(entry)) {
-                        resourceEntry.name?.let(names::add)
-                    }
-                }
-                names
+                specTypePair.resourcesWithValue(resConfig, isFileEntry).mapNotNull { it.name }.toList()
             }
 
             override fun decode(names: Collection<String>?): List<XMLElement> = synchronized(this@OnRequestDecoder) {
@@ -514,22 +523,28 @@ internal class OnRequestDecoder(
     }
 
     private companion object {
+        /** How many resource files a thread checks at a time. */
+        const val FILES_PER_TASK = 256
+
         fun valuesPath(type: String, qualifiers: String): String {
             val fileName = if (type.endsWith("s")) type else "${type}s"
             return "${PackageBlock.DIRECTORY_NAME_RES}/${PackageBlock.DIRECTORY_NAME_VALUES}$qualifiers/$fileName.xml"
         }
 
         /**
-         * Whether the configuration has an entry that is decoded into its values file, as
+         * The resources with an entry of the configuration that is decoded into its values file, as
          * [XmlCoder.ValuesXml.decode] decides it.
          */
-        fun SpecTypePair.hasValues(resConfig: ResConfig, isFileEntry: Predicate<Entry>): Boolean {
-            val iterator = getResources()
-            while (iterator.hasNext()) {
-                val entry = iterator.next().get(resConfig) ?: continue
-                if ((entry.isComplex || !entry.isNull) && !isFileEntry.test(entry)) return true
+        fun SpecTypePair.resourcesWithValue(
+            resConfig: ResConfig,
+            isFileEntry: Predicate<Entry>
+        ): Sequence<ResourceEntry> {
+            // ResourceEntry.get() looks the type block up again for every resource.
+            val typeBlock = getTypeBlock(resConfig) ?: return emptySequence()
+            return resources.asSequence().filter { resource ->
+                val entry = typeBlock.getEntry(resource.resourceId and 0xffff)
+                entry != null && (entry.isComplex || !entry.isNull) && !isFileEntry.test(entry)
             }
-            return false
         }
     }
 }

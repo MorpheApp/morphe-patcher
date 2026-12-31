@@ -7,15 +7,18 @@ package app.morphe.patcher.resource.coder
 
 import app.morphe.patcher.resource.PathPatterns
 import app.morphe.patcher.resource.ResourceMode
+import com.android.tools.build.apkzlib.zip.ZFile
 import com.reandroid.apk.ApkModule
 import com.reandroid.arsc.chunk.PackageBlock
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
+import java.util.concurrent.CompletableFuture
 import java.util.zip.ZipFile
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -55,6 +58,17 @@ internal class OnRequestDecodingTest {
     private fun File.files(): Map<String, File> =
         walkTopDown().filter { it.isFile }.associateBy { it.relativeTo(this).invariantSeparatorsPath }
 
+    /**
+     * The content of the files below a directory. Two resources share a file, which either of them can be decoded
+     * for, depending on the order the table lists them in.
+     */
+    private fun File.normalizedFiles() = files().map { (path, file) ->
+        path.replace(sharedFile, "res/color/shared.xml") to file.readText().replace(sharedValue, "shared")
+    }.toMap()
+
+    private val sharedFile = Regex("res/color/shared_[ab]\\.xml")
+    private val sharedValue = Regex("<color name=\"shared_[ab]\">res/color/shared_[ab]\\.xml</color>")
+
     private fun encode(coder: ArsclibResourceCoder): File =
         coder.encodeResources(tempDir.resolve("out").apply { mkdirs() })
 
@@ -77,6 +91,79 @@ internal class OnRequestDecodingTest {
         assertNotNull(module.loadedTableBlock, "cataloging parses the resource table")
     }
 
+    private fun ArsclibResourceCoder.field(name: String): Any? =
+        ArsclibResourceCoder::class.java.getDeclaredField(name).apply { isAccessible = true }.get(this)
+
+    /** A coder that catalogs in the background, whatever heap the tests run with. */
+    private fun catalogingCoder(name: String) = ArsclibResourceCoder(
+        tempDir.resolve(name).apply { mkdirs() }, apk, retainsInputModule = true
+    ).also(coders::add).apply { cataloged[this] = catalogInBackground() }
+
+    private val cataloged = HashMap<ArsclibResourceCoder, CompletableFuture<*>>()
+
+    private fun ArsclibResourceCoder.awaitCatalog() = apply {
+        (field("catalogThread") as Thread).join()
+        // Whether the resources could be cataloged or not, or other work would wait forever.
+        assertTrue(cataloged.getValue(this).isDone)
+    }
+
+    @Test
+    fun `resources cataloged in the background are decoded as usual`() {
+        val expected = decodedCoder("expected").apply { decode(listOf("**")) }
+        val waiting = catalogingCoder("waiting")
+        val done = catalogingCoder("done").awaitCatalog()
+        val decoder = assertNotNull(done.field("catalogedDecoder"))
+
+        listOf(waiting, done).forEach { coder ->
+            assertEquals("com.test.app", coder.decodeResources(true).packageName)
+            assertNull(coder.field("catalogedDecoder"))
+            coder.decode(listOf("**"))
+            assertEquals(expected.packageDirectory.normalizedFiles(), coder.packageDirectory.normalizedFiles())
+        }
+        assertSame(decoder, done.onRequestDecoder as Any?, "the resources are not cataloged again")
+    }
+
+    @Test
+    fun `resource ids are read in the background unless they are needed before`() {
+        val expected = coder("expected").resourceIds()
+        assertTrue(expected.isNotEmpty())
+
+        val done = catalogingCoder("done").awaitCatalog()
+        assertEquals<Any?>(expected, done.field("idsReadAhead"))
+        assertEquals(expected, done.resourceIds())
+        assertNull(done.field("idsReadAhead"), "the ids are not kept twice")
+
+        val waiting = catalogingCoder("waiting")
+        assertEquals(expected, waiting.resourceIds())
+        waiting.awaitCatalog()
+        assertNull(waiting.field("idsReadAhead"), "the ids are not read again")
+    }
+
+    @Test
+    fun `a catalog that no patch used is released`() {
+        val coder = catalogingCoder("working").awaitCatalog()
+        coder.decodeRaw(true)
+        assertNotNull(coder.field("inputModule"))
+
+        coder.finishDecoding()
+
+        assertNull(coder.field("inputModule"))
+        assertNull(coder.field("catalogedDecoder"))
+        assertNull(coder.field("idsReadAhead"))
+        assertEquals("com.test.app", coder.getPackageMetadata().packageName)
+    }
+
+    @Test
+    fun `resources that cannot be cataloged fail when they are needed`() {
+        ZFile.openReadWrite(apk).use { it.add("resources.arsc", ByteArray(100) { 1 }.inputStream()) }
+        val coder = catalogingCoder("working").awaitCatalog()
+
+        assertEquals("com.test.app", coder.getPackageMetadata().packageName)
+        val expected = assertThrows<Exception> { decodedCoder("expected") }
+        val actual = assertThrows<Exception> { coder.decodeResources(true) }
+        assertEquals(expected.toString(), actual.toString())
+    }
+
     @Test
     fun `nothing is decoded up front and the manifest is decoded when it is read`() {
         val coder = decodedCoder()
@@ -97,14 +184,6 @@ internal class OnRequestDecodingTest {
         val onRequest = decodedCoder("on-request")
 
         onRequest.decode(listOf("**"))
-
-        // Two resources share a file, which either of them can be decoded for, depending on the order
-        // the table lists them in.
-        val sharedFile = Regex("res/color/shared_[ab]\\.xml")
-        val sharedValue = Regex("<color name=\"shared_[ab]\">res/color/shared_[ab]\\.xml</color>")
-        fun File.normalizedFiles() = files().map { (path, file) ->
-            path.replace(sharedFile, "res/color/shared.xml") to file.readText().replace(sharedValue, "shared")
-        }.toMap()
 
         listOf(
             { coder: ArsclibResourceCoder -> coder.workingDir.resolve("resources") },

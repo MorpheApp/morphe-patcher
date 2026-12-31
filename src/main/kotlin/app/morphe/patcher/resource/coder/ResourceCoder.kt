@@ -13,6 +13,7 @@ import app.morphe.patcher.resource.ResourceMode
 import app.morphe.patcher.xml.ResourceXml
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.CompletableFuture
 
 internal interface ResourceCoder : Closeable {
     /**
@@ -43,6 +44,14 @@ internal interface ResourceCoder : Closeable {
      * The resource ids of the input APK, keyed by `type/name`, read from its resource table.
      */
     fun resourceIds(): Map<String, Long>
+
+    /**
+     * Starts to read what decoding resources on request needs, if there is reason to do so ahead of the first
+     * request. Called before patches execute, when it is not known whether any of them uses resources.
+     *
+     * @return Completes when that is read, or was given up.
+     */
+    fun catalogInBackground(): CompletableFuture<*> = CompletableFuture.completedFuture(null)
 
     /**
      * Decode raw resources from the APK into the working directory and update the package metadata.
