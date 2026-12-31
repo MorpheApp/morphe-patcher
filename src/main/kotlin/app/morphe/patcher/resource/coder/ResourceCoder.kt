@@ -7,6 +7,7 @@ package app.morphe.patcher.resource.coder
 
 import app.morphe.patcher.PackageMetadata
 import app.morphe.patcher.apk.CompressedDexFiles
+import app.morphe.patcher.apk.CopiedEntries
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.resource.ResourceMode
 import app.morphe.patcher.xml.ResourceXml
@@ -109,6 +110,7 @@ internal interface ResourceCoder : Closeable {
      * @param resourceMode The resource mode that is being used.
      * @param omitEntry Whether to leave out an archive entry, as the patched APK replaces or deletes it.
      * @param dexFiles The patched DEX files, which are waited for once the resources are encoded.
+     * @param copiedEntries Entries of the input APK that are in [outputApk] already.
      * @param timings Where the steps of writing the APK are measured.
      */
     fun writeApk(
@@ -117,8 +119,17 @@ internal interface ResourceCoder : Closeable {
         resourceMode: ResourceMode,
         omitEntry: (String) -> Boolean,
         dexFiles: CompressedDexFiles,
+        copiedEntries: CopiedEntries,
         timings: PhaseTimings
     )
+
+    /**
+     * The native libraries and assets of the input APK that [writeApk] copies as they are, as far as this is
+     * known once patching ended. It may name an entry that is not copied after all.
+     *
+     * @param resourceMode The resource mode that is being used.
+     */
+    fun unchangedRawEntries(resourceMode: ResourceMode): Set<String>
 
     /**
      * Get other resource files.

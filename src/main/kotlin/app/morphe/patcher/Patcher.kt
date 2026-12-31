@@ -256,6 +256,8 @@ class Patcher(private val config: PatcherConfig) : Closeable {
     @OptIn(InternalApi::class)
     fun get(): PatcherResult {
         val dex = compileDexFiles()
+        // The caller can read the DEX files, which the entries are made from, before it reads the entries.
+        dex.profile?.entries
         val resFiles = context.resourceContext.get()
         return PatcherResult(
             dex.files,
@@ -275,6 +277,7 @@ class Patcher(private val config: PatcherConfig) : Closeable {
      * The APK holds what [ApkUtils.applyTo] would write and is aligned the same way, but it is not signed,
      * so sign it with [ApkUtils.signApk] before it is installed, which can sign it in place. The DEX files
      * are compressed while the resources are encoded, unless they are stored as [ApkUtils.applyTo] stores them.
+     * Large files patches did not change, such as native libraries, are copied while the DEX files compile.
      *
      * Like [get], this ends patching: the patcher cannot be used afterward, other than to be closed.
      *
@@ -287,17 +290,20 @@ class Patcher(private val config: PatcherConfig) : Closeable {
         }
 
         val timings = PhaseTimings(logger, "writeApk")
-        val dex = compileDexFiles()
-        config.patchedFiles.mkdirs()
-        CompressedDexFiles(
-            dex.files,
-            config.patchedFiles.resolve("dex.zip"),
-            dex.storeUncompressed,
-            timings,
-            overlapDexCompression,
-            dex.profile?.entries.orEmpty()
-        ).use { compressedDexFiles ->
-            context.resourceContext.writeApk(outputApk, compressedDexFiles, timings)
+        // Before patching ends, which releases the resource table on small heaps.
+        context.resourceContext.copyUnchangedEntries(outputApk, timings).use { copiedEntries ->
+            val dex = compileDexFiles()
+            config.patchedFiles.mkdirs()
+            CompressedDexFiles(
+                dex.files,
+                config.patchedFiles.resolve("dex.zip"),
+                dex.storeUncompressed,
+                timings,
+                overlapDexCompression,
+                { dex.profile?.entries.orEmpty() }
+            ).use { compressedDexFiles ->
+                context.resourceContext.writeApk(outputApk, compressedDexFiles, copiedEntries, timings)
+            }
         }
         retainedV2Signature()?.let { signature ->
             timings.measure("retainV2Signature") { ApkSigningBlock.writeRetainedV2Signature(outputApk, signature) }

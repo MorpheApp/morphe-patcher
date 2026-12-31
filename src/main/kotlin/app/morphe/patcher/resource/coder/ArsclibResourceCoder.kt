@@ -14,6 +14,7 @@ import app.morphe.patcher.StagedProgress
 import app.morphe.patcher.apk.ApkUtils
 import app.morphe.patcher.apk.ApkUtils.writeAlignedApk
 import app.morphe.patcher.apk.CompressedDexFiles
+import app.morphe.patcher.apk.CopiedEntries
 import app.morphe.patcher.apk.DexArchiveWriter
 import app.morphe.patcher.apk.compressedEntry
 import app.morphe.patcher.apk.longVersionCode
@@ -22,6 +23,7 @@ import app.morphe.patcher.apk.usesEmbeddedDex
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.logging.measure
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.profile.BaselineProfile
 import app.morphe.patcher.resource.CpuArchitecture
 import app.morphe.patcher.resource.PathMap
 import app.morphe.patcher.resource.PathPatterns
@@ -829,14 +831,7 @@ internal class ArsclibResourceCoder(
 
         // Libraries are not staged on disk, so mark them for deletion from the rebuilt APK
         // instead of deleting extracted copies.
-        for (name in apkEntryNames) {
-            val parts = name.split("/")
-            if (name.startsWith("$NATIVE_LIBRARY_DIRECTORY/") && parts.size > 1 &&
-                CpuArchitecture.valueOfOrNull(parts[1]) !in keepArchitectures
-            ) {
-                strippedLibraries += name
-            }
-        }
+        apkEntryNames.filterTo(strippedLibraries, ::isStrippedLibrary)
 
         // A patch may have pulled one of these in; drop the staged copy so it is not re-added.
         otherResourcesRootDirectory.resolve(NATIVE_LIBRARY_DIRECTORY)
@@ -847,6 +842,11 @@ internal class ArsclibResourceCoder(
 
         logger.info("Stripped ${strippedLibraries.size} lib files")
     }
+
+    /** Whether an entry is a native library for an architecture not in [keepArchitectures]. */
+    private fun isStrippedLibrary(name: String) =
+        keepArchitectures.isNotEmpty() && name.startsWith("$NATIVE_LIBRARY_DIRECTORY/") &&
+            CpuArchitecture.valueOfOrNull(name.split("/")[1]) !in keepArchitectures
 
     /**
      * If a patch changed `android:extractNativeLibs`, the native libraries the target APK already
@@ -1649,19 +1649,20 @@ internal class ArsclibResourceCoder(
         resourceMode: ResourceMode,
         omitEntry: (String) -> Boolean,
         dexFiles: CompressedDexFiles,
+        copiedEntries: CopiedEntries,
         timings: PhaseTimings
     ) {
         try {
             if (resourceMode == ResourceMode.FULL) {
                 encodeResources(outputDir, omitEntry) { module ->
-                    finishApk(module, outputApk, outputDir, resourceMode, omitEntry, dexFiles, timings)
+                    finishApk(module, outputApk, outputDir, resourceMode, omitEntry, dexFiles, copiedEntries, timings)
                 }
             } else {
                 // A module of its own, whose table and manifest are not parsed, so that resources.arsc and
                 // AndroidManifest.xml are copied as they are, as every other entry of the input APK. Its
                 // entries keep how the input APK compresses them, as in the copy applyTo patches.
                 timings.measure("loadApk") { ApkModule.loadApkFile(apkFile) }.use { module ->
-                    finishApk(module, outputApk, outputDir, resourceMode, omitEntry, dexFiles, timings)
+                    finishApk(module, outputApk, outputDir, resourceMode, omitEntry, dexFiles, copiedEntries, timings)
                 }
             }
         } catch (failure: DexFilesFailure) {
@@ -1692,6 +1693,7 @@ internal class ArsclibResourceCoder(
         resourceMode: ResourceMode,
         omitEntry: (String) -> Boolean,
         dexFiles: CompressedDexFiles,
+        copiedEntries: CopiedEntries,
         timings: PhaseTimings
     ) {
         val zipEntryMap = module.zipEntryMap
@@ -1771,15 +1773,30 @@ internal class ArsclibResourceCoder(
                 timings.count("encodeXmlCount", xmlSources.size.toLong())
                 xmlSources.forEachInParallel { source -> source.length }
             }
+            val copiedHead = copiedEntries.take()
             timings.measure("write") {
                 progress.runTask(PatcherTask.WRITING_APK, zipEntryMap.size().toLong()) { task ->
-                    module.writeAlignedApk(outputApk, task)
+                    module.writeAlignedApk(outputApk, task, copiedHead)
                 }
             }
         } finally {
             archives.closeAll(logger)
             otherFilesArchive.delete()
         }
+    }
+
+    override fun unchangedRawEntries(resourceMode: ResourceMode): Set<String> {
+        packageInfo // populates originalExtractNativeLibs
+        // Every library is compressed another way then, see routeNativeLibrariesIfCompressionChanged
+        val librariesChange = extractsNativeLibraries(resourceMode) != (originalExtractNativeLibs ?: true)
+        return inputEntries.entries.filter { (name, entry) ->
+            entry.isFile && name !in deletedArchiveEntries && when (name.substringBefore('/')) {
+                NATIVE_LIBRARY_DIRECTORY -> !librariesChange && !isStrippedLibrary(name)
+                // The profile belongs to the DEX files, and is replaced with them
+                "assets" -> name !in BaselineProfile.ENTRIES
+                else -> false
+            } && resolveInside(otherResourcesRootDirectory, name)?.exists() == false
+        }.mapTo(HashSet()) { it.key }
     }
 
     override fun getUncompressedFiles(resourceMode: ResourceMode): Set<String> {

@@ -16,6 +16,7 @@ import app.morphe.patcher.PatcherBehavior
 import app.morphe.patcher.PatcherConfig
 import app.morphe.patcher.PatcherResult
 import app.morphe.patcher.apk.CompressedDexFiles
+import app.morphe.patcher.apk.CopiedEntries
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.resource.PathPatterns
 import app.morphe.patcher.resource.ResourceIds
@@ -228,16 +229,29 @@ class ResourcePatchContext internal constructor(
     }
 
     /**
+     * Starts copying entries of the input APK that no patch changed to [outputApk], which [writeApk] then
+     * writes the rest of the patched APK to.
+     */
+    internal fun copyUnchangedEntries(outputApk: File, timings: PhaseTimings) =
+        CopiedEntries(config.apkFile, resourceCoder.unchangedRawEntries(config.resourceMode), outputApk, timings)
+
+    /**
      * Compile resources in [PatcherConfig.apkFiles] and write the patched APK with [dexFiles], as [get]
      * followed by [app.morphe.patcher.apk.ApkUtils.applyTo] would.
      *
      * @param outputApk The file to write the patched APK to.
      * @param dexFiles The patched DEX files, compressed in the background.
+     * @param copiedEntries The entries [copyUnchangedEntries] copies to [outputApk].
      * @param timings Where the steps of writing the APK are measured.
      */
-    internal fun writeApk(outputApk: File, dexFiles: CompressedDexFiles, timings: PhaseTimings) {
+    internal fun writeApk(
+        outputApk: File,
+        dexFiles: CompressedDexFiles,
+        copiedEntries: CopiedEntries,
+        timings: PhaseTimings
+    ) {
         if (config.resourceMode == ResourceMode.FULL) logger.info("Compiling modified resources")
-        resourceCoder.writeApk(outputApk, config.patchedFiles, config.resourceMode, omitEntry, dexFiles, timings)
+        resourceCoder.writeApk(outputApk, config.patchedFiles, config.resourceMode, omitEntry, dexFiles, copiedEntries, timings)
     }
 
     /**

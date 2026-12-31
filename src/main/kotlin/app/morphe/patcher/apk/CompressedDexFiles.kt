@@ -8,8 +8,9 @@ package app.morphe.patcher.apk
 import app.morphe.patcher.PatcherResult.PatchedDexFile
 import app.morphe.patcher.dex.DexBytesInputStream
 import app.morphe.patcher.logging.PhaseTimings
+import app.morphe.patcher.util.SharedTasks
 import app.morphe.patcher.util.closeAll
-import app.morphe.patcher.util.forEachInParallel
+import app.morphe.patcher.util.joinUninterruptibly
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import com.reandroid.arsc.value.DataType
 import java.io.Closeable
@@ -20,6 +21,7 @@ import java.util.logging.Logger
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import kotlin.concurrent.thread
 
 /**
  * Whether [Patcher.writeApk][app.morphe.patcher.Patcher.writeApk] compresses the patched DEX files while
@@ -77,7 +79,7 @@ internal fun storedDexFilesIn(inputApk: File, exceptNames: Set<String>, dir: Fil
  * @param timings Where compressing and waiting for it are measured.
  * @param overlap Whether to start compressing at once rather than in [await].
  * @param storedEntries Entries the archive also stores, as the baseline profile, which belongs to the
- *   DEX files written.
+ *   DEX files written. They are made while the DEX files are compressed.
  */
 internal class CompressedDexFiles(
     dexFiles: Collection<PatchedDexFile>,
@@ -85,14 +87,29 @@ internal class CompressedDexFiles(
     private val storeUncompressed: Boolean,
     private val timings: PhaseTimings,
     overlap: Boolean = true,
-    private val storedEntries: Map<String, ByteArray> = emptyMap()
+    private val storedEntries: () -> Map<String, ByteArray> = { emptyMap() }
 ) : Closeable {
     private val dexFiles = dexFiles.toList()
 
     @Volatile
     private var failure: Throwable? = null
 
-    private val thread: Thread? = if (this.dexFiles.isEmpty() && storedEntries.isEmpty()) {
+    private val writer by lazy {
+        archive.absoluteFile.parentFile?.mkdirs()
+        DexArchiveWriter(archive)
+    }
+
+    /** Each adds entries to the archive in the order they are done in, which the patched APK sorts. */
+    private val tasks = SharedTasks(this.dexFiles.map { dexFile ->
+        { writer.add(dexFile.stream.use { stream -> compressEntry(dexFile.name, stream) }) }
+    } + {
+        storedEntries().forEach { (name, contents) ->
+            val crc = CRC32().apply { update(contents) }.value
+            writer.add(DexArchiveWriter.Entry(name, DexArchiveWriter.STORED, crc, contents.size, contents, contents.size))
+        }
+    })
+
+    private val thread: Thread? = if (this.dexFiles.isEmpty() && storedEntries().isEmpty()) {
         null
     } else {
         Thread(::compress, "Morphe DEX compression").apply {
@@ -104,16 +121,11 @@ internal class CompressedDexFiles(
     private fun compress() {
         try {
             timings.measure("dexCompress") {
-                archive.absoluteFile.parentFile?.mkdirs()
-                // The entries are written in the order they are done in, which the patched APK sorts.
-                DexArchiveWriter(archive).use { writer ->
-                    storedEntries.forEach { (name, contents) ->
-                        val crc = CRC32().apply { update(contents) }.value
-                        writer.add(DexArchiveWriter.Entry(name, DexArchiveWriter.STORED, crc, contents.size, contents, contents.size))
-                    }
-                    dexFiles.forEachInParallel { dexFile ->
-                        writer.add(dexFile.stream.use { stream -> compressEntry(dexFile.name, stream) })
-                    }
+                writer.use {
+                    // Two threads are done before the resources are encoded, which more would only slow down.
+                    thread(isDaemon = true, name = "Morphe DEX compression 2", block = tasks::run)
+                    tasks.run()
+                    tasks.results()
                 }
             }
         } catch (throwable: Throwable) {
@@ -133,19 +145,6 @@ internal class CompressedDexFiles(
     private fun closeStreams() =
         dexFiles.map { it.stream }.closeAll(Logger.getLogger(CompressedDexFiles::class.java.name))
 
-    private fun joinUninterruptibly() {
-        val thread = thread ?: return
-        var interrupted = false
-        while (thread.isAlive) {
-            try {
-                thread.join()
-            } catch (_: InterruptedException) {
-                interrupted = true
-            }
-        }
-        if (interrupted) Thread.currentThread().interrupt()
-    }
-
     /**
      * Waits for the DEX files to be compressed, first starting to compress them if that has not started.
      *
@@ -156,7 +155,9 @@ internal class CompressedDexFiles(
         if (thread == null) return null
         timings.measure("dexWait") {
             if (thread.state == Thread.State.NEW) thread.start()
-            joinUninterruptibly()
+            // Nothing else is left to do, so what is not compressed yet is compressed on all cores.
+            tasks.runOnAllCores()
+            thread.joinUninterruptibly()
         }
         failure?.let { throw it }
         return archive
@@ -167,7 +168,7 @@ internal class CompressedDexFiles(
      * the archive.
      */
     override fun close() {
-        joinUninterruptibly()
+        thread?.joinUninterruptibly()
         closeStreams()
         archive.delete()
     }

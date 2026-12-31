@@ -14,7 +14,9 @@ import app.morphe.patcher.apk.ApkSigner
 import app.morphe.patcher.apk.ApkSigningBlock
 import app.morphe.patcher.apk.ApkUtils
 import app.morphe.patcher.apk.ApkUtils.applyTo
+import app.morphe.patcher.apk.ApkUtils.writeAlignedApk
 import app.morphe.patcher.apk.CompressedDexFiles
+import app.morphe.patcher.apk.CopiedEntries
 import app.morphe.patcher.apk.overlapDexCompression
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.patch.Patch
@@ -35,6 +37,7 @@ import app.morphe.patcher.resource.coder.ResourceTestApk
 import com.android.apksig.KeyConfig
 import com.android.apksig.util.DataSources
 import com.android.tools.build.apkzlib.zip.ZFile
+import com.reandroid.apk.ApkModule
 import com.reandroid.arsc.chunk.TableBlock
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcodes
@@ -637,6 +640,75 @@ internal class WriteApkTest {
         }
         assertContentEquals("kept ".repeat(50).toByteArray(), read(written, "assets/kept.txt"))
         assertSigns(written)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["raw", "up front", "on request"])
+    fun `native libraries and assets that patches read, change, replace and delete are written as applyTo writes them`(
+        decoding: String
+    ) {
+        val names = listOf("kept", "read", "changed", "replaced", "deleted", "last").flatMap { name ->
+            listOf("lib/arm64-v8a/lib$name.so", "assets/$name.bin")
+        }
+        val input = inputApk {
+            names.forEachIndexed { index, name ->
+                val contents = ByteArray(20_000 + index) { (it % (index + 5)).toByte() }
+                if (index % 3 == 0) addStored(name, contents) else add(name, String(contents, Charsets.US_ASCII))
+            }
+        }
+        fun ResourcePatchContext.changeFiles() = names.forEach { name ->
+            when {
+                "read" in name -> get(name).readBytes()
+                "changed" in name -> get(name).appendText("changed")
+                "replaced" in name -> get(name, false).apply { parentFile.mkdirs() }.writeText("replaced ".repeat(50))
+                "deleted" in name -> delete(name)
+            }
+        }
+        val patches = {
+            setOf(
+                when (decoding) {
+                    "raw" -> rawResourcePatch("Change files") { execute { changeFiles() } }
+                    "up front" -> resourcePatch("Change files") { execute { changeFiles() } }.builtFor("1.15.1")
+                    else -> resourcePatch("Change files") { execute { changeFiles() } }.builtFor(ON_REQUEST)
+                }
+            )
+        }
+
+        val (applied, written) = patchBothWays(input, Config(), patches)
+
+        val entries = assertSameApk(applied, written)
+        assertEquals(names.filter { "deleted" !in it }.toSet(), entries.keys.intersect(names.toSet()))
+        assertCopiedAsTheyAre(input, written, *names.filter { "kept" in it || "read" in it || "last" in it }.toTypedArray())
+        assertContentEquals("replaced ".repeat(50).toByteArray(), read(written, "lib/arm64-v8a/libreplaced.so"))
+        assertSigns(written)
+    }
+
+    @Test
+    fun `entries copied ahead that change are written again and nothing is left if writing never ends`() {
+        val input = inputApk {
+            add("lib/arm64-v8a/libfoo.so", "library ".repeat(1000))
+            add("assets/data.bin", "data ".repeat(1000))
+        }
+        val output = tempDir.resolve("copied.apk")
+        val timings = PhaseTimings(Logger.getLogger(WriteApkTest::class.java.name), "test")
+        val names = setOf("lib/arm64-v8a/libfoo.so", "assets/data.bin", "assets/missing.bin")
+
+        CopiedEntries(input, names, output, timings).use { copied ->
+            val head = assertNotNull(copied.take())
+            assertNull(copied.take(), "the APK is handed over once")
+            ApkModule.loadApkFile(input).use { module ->
+                module.zipEntryMap.remove("assets/data.bin")
+                module.writeAlignedApk(output, null, head)
+            }
+        }
+        assertEquals(entriesOf(input) - "assets/data.bin", entriesOf(output))
+        assertAligned(output)
+
+        output.writeText("an older file")
+        CopiedEntries(input, emptySet(), output, timings).use { copied -> assertNull(copied.take()) }
+        assertEquals("an older file", output.readText())
+        CopiedEntries(input, names, output, timings).close()
+        assertFalse(output.exists(), "what was copied is deleted")
     }
 
     @Test

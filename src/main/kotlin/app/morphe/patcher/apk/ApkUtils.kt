@@ -23,6 +23,7 @@ import com.android.tools.build.apkzlib.zip.ZFileOptions
 import com.android.tools.build.apkzlib.zip.compress.DeflateExecutionCompressor
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.WriteProgress
+import com.reandroid.archive.writer.ApkFileHead
 import com.reandroid.archive.writer.ZipAligner
 import java.io.ByteArrayInputStream
 import java.io.Closeable
@@ -114,12 +115,14 @@ object ApkUtils {
      * Writes this module to [file] aligned as [applyTo] aligns, so that it has nothing left to move.
      *
      * @param progress Counts the entries as they are written, up to the number of entries of the module.
+     * @param head What [file] begins with, if entries of this module were copied into it already.
      */
-    internal fun ApkModule.writeAlignedApk(file: File, progress: TaskProgress? = null) = createApkFileWriter(file).apply {
-        zipAligner = ZipAligner().apply {
-            setDefaultAlignment(DEFAULT_ALIGNMENT)
-            setFileAlignment({ it.endsWith(LIBRARY_EXTENSION) }, LIBRARY_ALIGNMENT)
-        }
+    internal fun ApkModule.writeAlignedApk(
+        file: File,
+        progress: TaskProgress? = null,
+        head: ApkFileHead? = null
+    ) = (if (head != null) createApkFileWriter(head) else createApkFileWriter(file)).apply {
+        zipAligner = newZipAligner()
         if (progress != null) {
             setWriteProgress(object : WriteProgress {
                 override fun onCompressFile(path: String, mode: Int, writtenBytes: Long) = Unit
@@ -128,6 +131,14 @@ object ApkUtils {
             })
         }
     }.write()
+
+    /** Begins to write [file], with entries aligned as [writeAlignedApk] aligns them. */
+    internal fun newApkHead(file: File) = ApkFileHead(file, newZipAligner())
+
+    private fun newZipAligner() = ZipAligner().apply {
+        setDefaultAlignment(DEFAULT_ALIGNMENT)
+        setFileAlignment({ it.endsWith(LIBRARY_EXTENSION) }, LIBRARY_ALIGNMENT)
+    }
 
     /**
      * Applies the [PatcherResult] to the given [apkFile].
