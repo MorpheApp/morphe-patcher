@@ -10,6 +10,7 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.builder.BuilderSwitchPayload
 import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.MethodImplementation
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.SwitchPayload
@@ -21,11 +22,14 @@ import java.util.BitSet
  * the exception handlers of the try blocks around instructions that can throw.
  *
  * A register that is not live can be overwritten without changing what the method does.
+ *
+ * @param implementation The instructions, which can also be code that is not added to [method] yet.
  */
-internal class RegisterLiveness(method: Method) {
-    private val implementation = requireNotNull(method.implementation) {
-        "Method has no implementation: $method"
-    }
+internal class RegisterLiveness(private val implementation: MethodImplementation, method: Method) {
+    constructor(method: Method) : this(
+        requireNotNull(method.implementation) { "Method has no implementation: $method" },
+        method
+    )
 
     val registerCount = implementation.registerCount
 

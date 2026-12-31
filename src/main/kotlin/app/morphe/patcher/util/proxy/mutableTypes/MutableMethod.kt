@@ -113,8 +113,10 @@ class MutableMethod(method: Method) :
         if (owners.none { it === owner }) owners += owner
     }
 
-    private fun instructionAdded(instruction: Instruction) {
-        (addedInstructions ?: ArrayList<Instruction>().also { addedInstructions = it }) += instruction
+    private fun instructionAdded(instruction: Instruction) = instructionsAdded(listOf(instruction))
+
+    private fun instructionsAdded(instructions: List<Instruction>) {
+        (addedInstructions ?: ArrayList<Instruction>().also { addedInstructions = it }) += instructions
         instructionsChanged()
     }
 
@@ -156,6 +158,12 @@ class MutableMethod(method: Method) :
         override fun addInstruction(instruction: BuilderInstruction) {
             super.addInstruction(instruction)
             instructionAdded(instruction)
+        }
+
+        override fun insertInstructions(index: Int, instructions: List<BuilderInstruction>) {
+            if (instructions.isEmpty()) return
+            super.insertInstructions(index, instructions)
+            instructionsAdded(instructions)
         }
 
         override fun replaceInstruction(index: Int, replacementInstruction: BuilderInstruction) {

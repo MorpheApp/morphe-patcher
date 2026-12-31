@@ -12,15 +12,10 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
-import app.morphe.patcher.util.smali.SMALI_API_LEVEL
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
-import com.android.tools.smali.smali.smaliFlexLexer
-import com.android.tools.smali.smali.smaliParser
-import org.antlr.runtime.Token
-import java.io.StringReader
 
 /**
  * Adds a method to this class using smali code.
@@ -123,33 +118,44 @@ internal fun MutableClass.addMethod(
  * The number of `v` registers that smali instructions use.
  */
 internal fun localRegisterCount(smali: String): Int {
-    // A regular expression is not used because obfuscated classes, fields and methods
-    // can have the name of a register, such as: La;->v20()V
-    val lexer = smaliFlexLexer(StringReader(smali), SMALI_API_LEVEL)
     var highestRegister = -1
-    var previousType = Token.EOF
-    while (true) {
-        val token = lexer.nextToken()
-        val tokenType = token.type
-        if (tokenType == Token.EOF) break
-        if (token.channel == Token.HIDDEN_CHANNEL) continue
-
-        // The lexer also reads the name of a member or of a label as a register,
-        // if it looks like one. These follow an arrow or a colon.
-        val isName = previousType == smaliParser.ARROW || previousType == smaliParser.COLON
-        previousType = tokenType
-        if (tokenType != smaliParser.REGISTER || isName) continue
-
-        val text = token.text
-        if (text[0] == 'v') {
-            highestRegister = maxOf(highestRegister, text.substring(1).toInt())
+    // The last character before a word that is not a space or of a comment.
+    var previous = ' '
+    var position = 0
+    while (position < smali.length) {
+        val char = smali[position]
+        var end = position + 1
+        when {
+            char == '#' -> while (end < smali.length && smali[end] != '\n') end++
+            char == '"' -> {
+                while (end < smali.length && smali[end] != '"') end += if (smali[end] == '\\') 2 else 1
+                end++
+            }
+            isWordPart(char) -> {
+                while (end < smali.length && isWordPart(smali[end])) end++
+                // The name of a member or of a label can look like a register, such as: La;->v20()V
+                // A member is part of the word its class is in, unless there is a space after the arrow.
+                if (char == 'v' && previous != ':' && previous != '>') {
+                    val number = smali.substring(position + 1, end)
+                    if (number.isNotEmpty() && number.all { it in '0'..'9' }) {
+                        highestRegister = maxOf(highestRegister, number.toInt())
+                    }
+                }
+            }
         }
+        if (!char.isWhitespace() && char != '#') previous = smali[minOf(end, smali.length) - 1]
+        position = end
     }
 
     // One more than the highest register, in case the highest register
     // holds a long or a double that also uses the register after it.
     return if (highestRegister < 0) 0 else highestRegister + 2
 }
+
+/**
+ * If [char] is part of a word of smali code, which is a register, an opcode, or a reference up to its signature.
+ */
+private fun isWordPart(char: Char) = !char.isWhitespace() && char !in "\"#,:.(){}="
 
 internal fun List<CharSequence>.sameTypes(other: List<CharSequence>) =
     size == other.size && indices.all { this[it].toString() == other[it].toString() }

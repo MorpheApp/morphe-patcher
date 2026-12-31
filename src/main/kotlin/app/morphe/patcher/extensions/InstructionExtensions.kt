@@ -15,7 +15,6 @@ import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patcher.util.smali.InlineSmaliCompiler
 import app.morphe.patcher.util.smali.TemporaryRegisters
 import app.morphe.patcher.util.smali.UncompilableInstructionsException
-import app.morphe.patcher.util.smali.toInstruction
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
@@ -38,7 +37,7 @@ object InstructionExtensions {
     fun MutableMethodImplementation.addInstructions(
         index: Int,
         instructions: List<BuilderInstruction>
-    ) = instructions.asReversed().forEach { addInstruction(index, it) }
+    ) = insertInstructions(index, instructions)
 
     /**
      * Add instructions to a method.
@@ -146,7 +145,7 @@ object InstructionExtensions {
      */
     private fun MutableMethod.compileInstruction(index: Int, smaliInstruction: String): BuilderInstruction =
         try {
-            smaliInstruction.toInstruction(this)
+            compile(smaliInstruction).instructions.first()
         } catch (e: UncompilableInstructionsException) {
             val prepared = TemporaryRegisters.prepare(
                 this, index, smaliInstruction, fitRegisters = true, canAddInstructions = false
@@ -248,9 +247,11 @@ object InstructionExtensions {
 
     /**
      * Compiles smali instructions for this method.
+     *
+     * @throws UncompilableInstructionsException If the registers must be fit to the instructions before.
      */
     private fun MutableMethod.compile(smaliInstructions: String) =
-        InlineSmaliCompiler.compileMethod(smaliInstructions, this).implementation as MutableMethodImplementation
+        InlineSmaliCompiler.compileFittingMethod(smaliInstructions, this)
 
     /**
      * Compiled after the smali instructions, so a label after the last instruction is on an instruction.

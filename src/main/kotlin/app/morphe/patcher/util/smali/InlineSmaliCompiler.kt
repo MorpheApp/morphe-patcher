@@ -8,12 +8,12 @@
 
 package app.morphe.patcher.util.smali
 
-import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.util.numberOfParameterRegisters
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
-import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.writer.builder.DexBuilder
 import com.android.tools.smali.smali.InvalidToken
 import com.android.tools.smali.smali.smaliFlexLexer
@@ -52,27 +52,64 @@ class InlineSmaliCompiler {
             registers: Int,
             forStaticMethod: Boolean
         ): List<BuilderInstruction> = compileMethod(instructions, parameters, registers, forStaticMethod)
-            .instructions.map { it as BuilderInstruction }
+            .instructions.toList()
 
         /**
          * Compiles smali code for [method], with its parameters and registers.
          *
          * @param addedRegisters Registers to compile with in addition to the registers of [method].
-         * @return A method with the compiled code.
+         * @return The compiled code.
          */
-        internal fun compileMethod(instructions: String, method: MutableMethod, addedRegisters: Int = 0): Method = compileMethod(
+        internal fun compileMethod(
+            instructions: String,
+            method: MutableMethod,
+            addedRegisters: Int = 0
+        ): MutableMethodImplementation = compileMethod(
             instructions,
             method.parameters.joinToString("") { it },
             method.implementation!!.registerCount + addedRegisters,
             AccessFlags.STATIC.isSet(method.accessFlags)
         )
 
+        /**
+         * Compiles smali code for [method], or fails for registers that do not fit their instructions
+         * without the smali parser, which takes long only to tell what is wrong with the code.
+         *
+         * @throws UncompilableInstructionsException If the code can be compiled only after changing it with
+         * [TemporaryRegisters.prepare], or not at all.
+         */
+        internal fun compileFittingMethod(instructions: String, method: MutableMethod): MutableMethodImplementation {
+            val parameters = method.parameters.joinToString("") { it }
+            val registers = method.implementation!!.registerCount
+            val isStatic = AccessFlags.STATIC.isSet(method.accessFlags)
+
+            InlineSmaliAssembler.assemble(instructions, parameters, registers, isStatic)?.let { return it }
+            if (TemporaryRegisters.hasUnfitRegisters(instructions, registers - method.numberOfParameterRegisters)) {
+                throw UncompilableInstructionsException(
+                    "Registers do not fit their instructions:\n${instructions.trimIndent()}"
+                )
+            }
+            return parseMethod(instructions, parameters, registers, isStatic)
+        }
+
         private fun compileMethod(
             instructions: String,
             parameters: String,
             registers: Int,
             forStaticMethod: Boolean
-        ): Method {
+        ): MutableMethodImplementation =
+            InlineSmaliAssembler.assemble(instructions, parameters, registers, forStaticMethod)
+                ?: parseMethod(instructions, parameters, registers, forStaticMethod)
+
+        /**
+         * Compiles smali code with the smali parser, which supports all of the smali language.
+         */
+        internal fun parseMethod(
+            instructions: String,
+            parameters: String,
+            registers: Int,
+            forStaticMethod: Boolean
+        ): MutableMethodImplementation {
             val input =
                 METHOD_TEMPLATE.format(
                     Locale.ENGLISH,
@@ -128,7 +165,7 @@ class InlineSmaliCompiler {
             if (errors.isNotEmpty()) {
                 throw UncompilableInstructionsException("Could not compile the instructions:\n${describeErrors()}")
             }
-            return classDef.methods.first()
+            return classDef.methods.first().implementation as MutableMethodImplementation
         }
     }
 }
