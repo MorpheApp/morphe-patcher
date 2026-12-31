@@ -1,3 +1,20 @@
+# [2.10.0-dev.4](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.3...v2.10.0-dev.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* Update ARSCLib and smali dependencies ([2ade418](https://github.com/MorpheApp/morphe-patcher/commit/2ade418b15b4ec346ab4fb6a2eb4c9afbf845f06))
+
+
+### Performance Improvements
+
+* Add inline smali without the smali parser ([1f3cb26](https://github.com/MorpheApp/morphe-patcher/commit/1f3cb2617826676ad1257a338656cd197aeb05fa))
+* Encode the resources in less time ([603880a](https://github.com/MorpheApp/morphe-patcher/commit/603880ab52a3640b668ab780e01d0b75a44194bd))
+* Find the live registers of a method seven times faster ([2f62332](https://github.com/MorpheApp/morphe-patcher/commit/2f62332200fb0052ad37fae7b8c43d65cc527029))
+* Match fingerprints on all cores and against fewer changed classes ([029ee0a](https://github.com/MorpheApp/morphe-patcher/commit/029ee0abfa6731efabf7494867b5408c3a7fb83a))
+* Read the resources in the background ([0b3ee83](https://github.com/MorpheApp/morphe-patcher/commit/0b3ee832985b8a9ab7360566da9188f8f43b93d9))
+* Write the APK and the DEX files on all cores ([23cb1b9](https://github.com/MorpheApp/morphe-patcher/commit/23cb1b9f61dbb718115dc3f9c525959641056843))
+
 # [2.10.0-dev.3](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.2...v2.10.0-dev.3) (2026-12-28)
 
 
