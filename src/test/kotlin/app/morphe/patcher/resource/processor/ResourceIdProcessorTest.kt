@@ -108,6 +108,27 @@ internal object ResourceIdProcessorTest {
     }
 
     @Test
+    fun `process finds an id that the bytes of a file do not show`() {
+        val layouts = mapOf(
+            "at.xml" to """<View id="&#64;+id/at"/>""",
+            "plus.xml" to """<View id="@&#x2B;id/plus"/>""",
+            "slash.xml" to """<View id="@+id&#47;slash"/>""",
+            "none.xml" to """<View id="@id/none"/>"""
+        )
+        val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
+            layoutXml = layouts + ("utf16.xml" to "")
+        )
+        val utf16 = resDir.resolve("res/layout/utf16.xml")
+        utf16.writeText("""<?xml version="1.0" encoding="UTF-16"?><View id="@+id/utf16"/>""", Charsets.UTF_16)
+
+        val ids = process(publicXmlManager, resDir, createdResourceFiles).keys
+
+        assertEquals(listOf("at", "plus", "slash", "utf16"), ids.filter { it.first == "id" }.map { it.second }.sorted())
+        layouts.forEach { (name, layout) -> assertEquals(layout, resDir.resolve("res/layout/$name").readText()) }
+        assertContains(utf16.readText(), "@+id/utf16", message = "the file is UTF-8 now")
+    }
+
+    @Test
     fun `process declares only the resources of a values file`() {
         val (publicXmlManager, resDir, createdResourceFiles) = setupEnvironment(
             valuesXml = mapOf(

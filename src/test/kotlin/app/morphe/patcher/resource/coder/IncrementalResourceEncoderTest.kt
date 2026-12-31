@@ -256,6 +256,33 @@ internal class IncrementalResourceEncoderTest {
         assertEquals(crcOf(apk, "res/drawable/icon.png"), crcOf(output, "res/drawable/icon.png"))
     }
 
+    @Test
+    fun `the rebuild after the incremental encoder failed renames the package`(@TempDir tempDir: File) {
+        fun rename(name: String, fail: Boolean): Pair<String, Map<String, Boolean>> {
+            val directory = tempDir.resolve(name).apply { mkdirs() }
+            val (_, coder) = decode(Mode.ON_REQUEST, directory)
+            coder.failIncrementalForTest = fail
+            coder.getFile("AndroidManifest.xml", null, true).edit { it.replace("com.test.app", "app.morphe.test") }
+
+            val output = coder.encodeResources(directory.resolve("out").apply { mkdirs() }) { false }
+            return ApkModule.loadApkFile(output).use { module ->
+                module.tableBlock.pickOne().name to module.inputSources.associate { it.alias to it.isUncompressed }
+            }
+        }
+
+        val expected = rename("incremental", fail = false)
+        assertTrue(warnings.isEmpty(), "The incremental encoder fell back: ${warnings.map { it.message }}")
+        assertEquals("app.morphe.test", expected.first)
+
+        val rebuilt = rename("rebuilt", fail = true)
+        assertTrue(warnings.any { it.message.orEmpty().contains("rebuilding the table") }, "The incremental encoder did not fall back")
+        assertEquals("app.morphe.test", rebuilt.first)
+        expected.second.forEach { (name, uncompressed) ->
+            assertEquals(uncompressed, rebuilt.second[name] ?: uncompressed, "$name is stored as in the input APK")
+        }
+        assertTrue(rebuilt.second.values.any { it }, "some entry is stored uncompressed")
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mode::class)
     fun `a string of another package still refers to a string of the renamed package`(mode: Mode, @TempDir tempDir: File) {

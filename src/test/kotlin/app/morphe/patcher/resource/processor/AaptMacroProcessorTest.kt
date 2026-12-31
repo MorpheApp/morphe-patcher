@@ -129,6 +129,21 @@ internal object AaptMacroProcessorTest {
     }
 
     @Test
+    fun `process extracts macros whose namespace is written with a character reference`() {
+        val addedResources = mutableSetOf<File>()
+
+        setupAndProcess(
+            """<layer-list xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:aapt="http://schemas.android.com&#47;aapt">
+                <item><aapt:attr name="android:drawable"><shape/></aapt:attr></item>
+            </layer-list>""",
+            addedResources
+        )
+
+        assertEquals(2, addedResources.size, "$addedResources")
+    }
+
+    @Test
     fun `process leaves values files alone and still extracts from drawables`() {
         val resDir = tempDir.resolve("res_${System.nanoTime()}")
         val aaptXml = { root: String ->

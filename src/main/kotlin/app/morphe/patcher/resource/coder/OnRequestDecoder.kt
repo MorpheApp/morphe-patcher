@@ -45,14 +45,11 @@ internal const val OVERLAYABLE_XML = "res/values/overlayable.xml"
 private val DEX_FILE_NAME = Regex("classes\\d*\\.dex")
 
 /**
- * Writes which entries of the archive are stored uncompressed, as the decoder of every resource does.
+ * Which entries of the archive are stored uncompressed, as the decoder of every resource finds them.
  */
-internal fun ApkModule.writeUncompressedFiles(workingDir: File) {
-    val uncompressedFiles = UncompressedFiles().apply {
-        addCommonExtensions()
-        addPath(zipEntryMap)
-    }
-    workingDir.resolve(UncompressedFiles.JSON_FILE).writeJson(uncompressedFiles.toJson())
+internal fun ApkModule.uncompressedInputFiles() = UncompressedFiles().apply {
+    addCommonExtensions()
+    addPath(zipEntryMap)
 }
 
 /**
@@ -280,21 +277,14 @@ internal class OnRequestDecoder(
         currentState().module.packageBlock(decodablePackage)
 
     /**
-     * Writes the `package.json` of every package, which tells packages apart in the working directory.
+     * Writes the `package.json` of [decodablePackage] unless it exists. It tells packages apart in the working
+     * directory when the resource table is rebuilt from it, which is the only use of it, so it is not written
+     * before that or before a patch requests it.
      */
-    fun writePackageInfo() {
-        val tableBlock = currentState().module.tableBlock
-        packages.values.forEach { decodablePackage ->
-            val packageBlock = tableBlock.first { it.matches(decodablePackage) }
-            val file = decodablePackage.directory.resolve(PackageBlock.FILE_NAME_JSON)
-            file.writeJson(packageBlock.toJson(false, true))
-        }
+    fun writePackageInfo(decodablePackage: DecodablePackage) {
+        val file = decodablePackage.directory.resolve(PackageBlock.FILE_NAME_JSON)
+        if (!file.exists()) file.writeJson(packageBlockOf(decodablePackage).toJson(false, true))
     }
-
-    /**
-     * Writes which entries of the archive are stored uncompressed.
-     */
-    fun writeUncompressedFiles() = currentState().module.writeUncompressedFiles(workingDir)
 
     /**
      * Decodes the manifest to `AndroidManifest.xml` in the working directory.

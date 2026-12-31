@@ -20,6 +20,18 @@ fun File.parseXml(action: (XmlPullParser) -> Unit) {
     }
 }
 
+/**
+ * If an XML file can have [text], which must be ASCII, in what a parser reads from it. This only looks at the
+ * bytes, which is many times faster than parsing them, so the text can be anywhere, such as in a comment.
+ */
+internal fun File.mayContainXmlText(text: String): Boolean {
+    val bytes = readBytes()
+    // Every byte becomes a character of the same value.
+    val content = String(bytes, Charsets.ISO_8859_1)
+    // A character reference can spell any text, and every ASCII character of UTF-16 has a null byte.
+    return text in content || "&#" in content || bytes.contains(0)
+}
+
 fun File.writeXml(action: (XmlSerializer) -> Unit) {
     val serializer = XPP_FACTORY.newSerializer()
     utf8Writer().use { writer ->

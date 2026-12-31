@@ -11,6 +11,7 @@ import app.morphe.patcher.resource.PublicXmlIds
 import app.morphe.patcher.resource.PublicXmlManager
 import app.morphe.patcher.resource.fileResourceTypes
 import app.morphe.patcher.resource.isRawResource
+import app.morphe.patcher.resource.mayContainXmlText
 import app.morphe.patcher.resource.parseXml
 import app.morphe.patcher.resource.utf8Writer
 import app.morphe.patcher.resource.xml.BinaryXmlState
@@ -116,12 +117,14 @@ internal class ResourceIdProcessor(
      * resolves character references, so a declaration that is spelled with one is found too.
      */
     private fun readDeclarations(file: File): Declarations {
-        // The pull parser reads UTF-8 only, while the document parser detects the encoding.
-        if (file.isUtf16()) file.convertToUtf8()
-
         val collector = DeclarationCollector()
         // Only a values file declares resources by name. In any other file, a name is one of the app's.
         val isValuesFile = ApkUtil.isValuesDirectoryName(file.parentFile.name, true)
+        if (!isValuesFile && !file.mayContainXmlText(BinaryXmlState.NEW_ID_PREFIX)) return collector.declarationsOf(file)
+
+        // The pull parser reads UTF-8 only, while the document parser detects the encoding.
+        if (file.isUtf16()) file.convertToUtf8()
+
         val openTags = ArrayList<String>()
         file.parseXml { parser ->
             var eventType = parser.eventType

@@ -221,8 +221,8 @@ internal class ResourceXmlStore(private val host: ResourceXmlHost) {
             writeOutManifest()
             return
         }
-        val pkg = packageName ?: host.packageName
-        writeOutWhere { it.packageName == pkg && it.path == alias }
+        val key = Key(packageName ?: host.packageName, alias)
+        if (key in binary || key in values) writeOutWhere { it == key }
     }
 
     /**

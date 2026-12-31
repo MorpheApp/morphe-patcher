@@ -60,9 +60,11 @@ import com.reandroid.apk.ApkModuleRawDecoder
 import com.reandroid.apk.ApkModuleXmlDecoder
 import com.reandroid.apk.ApkModuleXmlEncoder
 import com.reandroid.apk.ApkUtil
+import com.reandroid.apk.UncompressedFiles as ApkUncompressedFiles
 import com.reandroid.apk.xmlencoder.XMLEncodeSource
 import com.reandroid.archive.Archive
 import com.reandroid.archive.ArchiveFile
+import com.reandroid.archive.BlockInputSource
 import com.reandroid.archive.FileInputSource
 import com.reandroid.archive.InputSource
 import com.reandroid.archive.block.ApkSignatureBlock
@@ -483,6 +485,15 @@ internal class ArsclibResourceCoder(
      */
     private var originalExtractNativeLibs: Boolean? = null
 
+    /**
+     * The files the input APK stores uncompressed, when resources are decoded on request. The decoder of every
+     * resource writes them to the working directory instead.
+     */
+    private var uncompressedInputFiles: ApkUncompressedFiles? = null
+
+    /** `android:extractNativeLibs` as the patched manifest declares it, once [extractsNativeLibraries] read it. */
+    private var patchedExtractNativeLibs: Boolean? = null
+
     /** Read once from the module the input APK is first loaded into. */
     private var packageInfoOrNull: PackageInfo? = null
 
@@ -622,7 +633,7 @@ internal class ArsclibResourceCoder(
     private fun decodeRawResources(onRequest: Boolean): PackageMetadata {
         if (onRequest) {
             // Nothing is staged up front: getFile and decode extract what patches ask for.
-            ApkModule.loadApkFile(apkFile).use { it.writeUncompressedFiles(workingDir) }
+            ApkModule.loadApkFile(apkFile).use { uncompressedInputFiles = it.uncompressedInputFiles() }
             otherResourcesRootDirectory.mkdirs()
             rawEntriesOnRequest = apkEntryNames.filterTo(HashSet()) { name ->
                 !name.endsWith("/") && name != "AndroidManifest.xml" && name != "resources.arsc" &&
@@ -764,8 +775,7 @@ internal class ArsclibResourceCoder(
         holdInputModule = true
         val decoder = OnRequestDecoder(workingDir, ::inputModule, timings)
 
-        timings.measure("packageJson") { decoder.writePackageInfo() }
-        timings.measure("uncompressedJson") { decoder.writeUncompressedFiles() }
+        uncompressedInputFiles = timings.measure("uncompressed") { module.uncompressedInputFiles() }
         // The manifest is decoded once something reads it as a file, see ensureManifestDecoded.
 
         timings.measure("mkdirs") {
@@ -886,12 +896,16 @@ internal class ArsclibResourceCoder(
      * `android:extractNativeLibs` as the patched manifest declares it. Without a decoded manifest,
      * as in [ResourceMode.RAW_ONLY], it is the value of the input APK, read with the package metadata
      * when patching starts.
+     *
+     * Only used after the patches are done, so the manifest is read once. Reading it again after the encoder
+     * took the input module would parse the whole resource table again.
      */
     private fun extractsNativeLibraries(resourceMode: ResourceMode): Boolean {
         if (resourceMode != ResourceMode.FULL) return originalExtractNativeLibs ?: true
-        return xmlStore.readManifest { manifest ->
+        return patchedExtractNativeLibs ?: xmlStore.readManifest { manifest ->
             manifest.elements("application").firstOrNull()?.attribute("android:extractNativeLibs")?.toBooleanStrictOrNull()
-        } ?: true
+                ?: true
+        }.also { patchedExtractNativeLibs = it }
     }
 
     /**
@@ -1058,7 +1072,13 @@ internal class ArsclibResourceCoder(
                 ensureManifestDecoded()
                 // The rebuild reads every values file, so whatever was not decoded on request is decoded now.
                 // No patch edits what is decoded now, so the files are not read back for a checksum.
-                onRequestDecoder?.packages?.values?.forEach { decodeOnRequest(it, it.paths.toList(), checksums = false) }
+                onRequestDecoder?.let { decoder ->
+                    decoder.packages.values.forEach {
+                        decodeOnRequest(it, it.paths.toList(), checksums = false)
+                        decoder.writePackageInfo(it)
+                    }
+                }
+                uncompressedInputFiles?.let { workingDir.resolve(ApkUncompressedFiles.JSON_FILE).writeJson(it.toJson()) }
 
                 // The rebuild reads the ids from public.xml, which was decoded from the table just now,
                 // so the ids given to new resources are given again, in the same order.
@@ -1071,6 +1091,7 @@ internal class ArsclibResourceCoder(
                 // Finish the processing the incremental path limited to the changed files.
                 unescaper.process(unescaper.stringsFiles() - changedFiles.toSet())
                 modifiedResResources += renamer.process()
+                renamer.renamePackageInfo()
             }
 
             if (incremental) {
@@ -1093,6 +1114,8 @@ internal class ArsclibResourceCoder(
                 }
             }
 
+            // Falling back did this already
+            if (!incremental) renamer.renamePackageInfo()
             modifiedResResources += xmlStore.writeOutAll()
             ensureManifestDecoded()
             encodeResourcesFully(outputApk, packageRenamed, omitEntry, write, timings).also { timings.log() }
@@ -1178,7 +1201,8 @@ internal class ArsclibResourceCoder(
                 originalNameOf = pathMap::getOriginalName,
                 // A values file that was not decoded never held the resources it leaves out.
                 isAddition = { file -> fileSnapshotCache[pathKey(file)] == null },
-                timings = timings
+                timings = timings,
+                uncompressedFiles = uncompressedInputFiles
             )
 
             val scanDuration = measureTime {
@@ -1767,11 +1791,15 @@ internal class ArsclibResourceCoder(
             timings.measure("sort") { zipEntryMap.autoSortApkFiles() }
             // ARSCLib encodes the XML files it was given as text while it writes them, one after another.
             // They are encoded on all cores first. The resource table no longer changes, and encoding a file
-            // only reads it.
+            // only reads it, so the table is encoded beside them. A table that is still to be refreshed is not.
             timings.measure("encodeXml") {
+                val table = (zipEntryMap.getInputSource(TableBlock.FILE_NAME) as? BlockInputSource<*>)
+                    ?.takeUnless { it.isAutoRefresh }
                 val xmlSources = zipEntryMap.listInputSources().filterIsInstance<XMLEncodeSource>()
                 timings.count("encodeXmlCount", xmlSources.size.toLong())
-                xmlSources.forEachInParallel { source -> source.length }
+                (listOfNotNull(table) + xmlSources).forEachInParallel { source ->
+                    if (source is BlockInputSource<*>) source.encodeAhead() else source.length
+                }
             }
             val copiedHead = copiedEntries.take()
             timings.measure("write") {
@@ -1800,7 +1828,11 @@ internal class ArsclibResourceCoder(
     }
 
     override fun getUncompressedFiles(resourceMode: ResourceMode): Set<String> {
-        val uncompressedJsonFile = workingDir.resolve("uncompressed-files.json")
+        uncompressedInputFiles?.let {
+            return UncompressedFiles(it.paths, it.extensions, pathMap, uncompressedOverrides.toSet())
+        }
+
+        val uncompressedJsonFile = workingDir.resolve(ApkUncompressedFiles.JSON_FILE)
         if (!uncompressedJsonFile.exists()) return uncompressedOverrides.toSet()
 
         // Defensive copy: close() clears the backing set, and applyTo commonly runs after the
@@ -1858,7 +1890,15 @@ internal class ArsclibResourceCoder(
             val file = packageDirectories[pkgName]?.resolve(aliasedPath) ?: throw PatchException("Package $pkgName not found")
             // What a patch changed of the file as a document is written out, so that the file holds it.
             xmlStore.writeOut(aliasedPath, pkgName)
-            if (copy) onRequestDecoder?.packages?.get(pkgName)?.let { decodeOnRequest(it, listOf(aliasedPath)) }
+            if (copy) onRequestDecoder?.let { decoder ->
+                decoder.packages[pkgName]?.let { decodablePackage ->
+                    if (aliasedPath == PackageBlock.FILE_NAME_JSON) {
+                        decoder.writePackageInfo(decodablePackage)
+                    } else {
+                        decodeOnRequest(decodablePackage, listOf(aliasedPath))
+                    }
+                }
+            }
             file
         } else if (aliasedPath == MANIFEST_PATH) {
             // Decoded here when resources are decoded on request. Raw mode never decodes it, so a manifest
@@ -1924,6 +1964,7 @@ internal class ArsclibResourceCoder(
         onRequestDecoder?.let { decoder ->
             val decodablePackage = decoder.packages[pkgName] ?: throw PatchException("Package $pkgName not found")
             if (matcher.matches(MANIFEST_PATH)) ensureManifestDecoded()
+            if (matcher.matches(PackageBlock.FILE_NAME_JSON)) decoder.writePackageInfo(decodablePackage)
             xmlStore.writeOutMatching(pkgName, matcher::matches)
             decodeOnRequest(decodablePackage, decodablePackage.matchingPaths(matcher).toList())
             extractRootEntriesOnRequest(decoder.rootEntries.filter(matcher::matches))

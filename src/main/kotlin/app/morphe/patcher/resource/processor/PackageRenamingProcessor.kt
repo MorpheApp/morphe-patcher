@@ -16,7 +16,7 @@ import java.util.logging.Logger
 
 /**
  * Rewrites references to a renamed package in resource XML. The declarations of the name itself,
- * in `public.xml` and `package.json`, are the caller's, see [renameDeclarations].
+ * in `public.xml` and `package.json`, are the caller's, see [renameDeclarations] and [renamePackageInfo].
  */
 internal class PackageRenamingProcessor(
     private val get: (String, String) -> File,
@@ -39,18 +39,23 @@ internal class PackageRenamingProcessor(
     }
 
     /**
-     * Updates the declarations of the package name: `public.xml` through [publicXmlManager] and
-     * `package.json`.
+     * Updates the declaration of the package name in `public.xml` through [publicXmlManager].
      */
     fun renameDeclarations(publicXmlManager: PublicXmlManager) = renameDeclarations(PublicXmlIds(publicXmlManager))
 
     /**
-     * Updates the declarations of the package name: the public ids through [publicIds] and
-     * `package.json`.
+     * Updates the declaration of the package name of the public ids through [publicIds].
      */
     fun renameDeclarations(publicIds: PublicIds) {
+        if (originalPackageName != newPackageName) publicIds.changePackageName(newPackageName)
+    }
+
+    /**
+     * Updates the declaration of the package name in `package.json`, which only rebuilding the resource
+     * table from the working directory reads.
+     */
+    fun renamePackageInfo() {
         if (originalPackageName == newPackageName) return
-        publicIds.changePackageName(newPackageName)
         get("package.json", originalPackageName).apply {
             val packageJson = JSONObject(this)
             packageJson.put("package_name", newPackageName)

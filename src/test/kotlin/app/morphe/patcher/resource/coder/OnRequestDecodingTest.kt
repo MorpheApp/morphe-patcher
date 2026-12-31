@@ -122,6 +122,15 @@ internal class OnRequestDecodingTest {
     }
 
     @Test
+    fun `package json is written when it is read`() {
+        val upFront = decodedCoder("up-front", onRequest = false)
+        val onRequest = decodedCoder("on-request")
+
+        assertFalse(onRequest.packageDirectory.resolve("package.json").exists())
+        assertEquals(upFront.getFile("package.json").readText(), onRequest.getFile("package.json").readText())
+    }
+
+    @Test
     fun `listing names what can be decoded without decoding it`() {
         val coder = decodedCoder()
 

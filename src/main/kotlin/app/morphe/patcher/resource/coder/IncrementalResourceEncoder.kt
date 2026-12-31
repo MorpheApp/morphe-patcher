@@ -18,9 +18,11 @@ import com.reandroid.apk.xmlencoder.XMLEncodeSource
 import app.morphe.patcher.resource.xml.BinaryXmlState
 import app.morphe.patcher.resource.xml.ValuesEdits
 import com.reandroid.archive.Archive
+import com.reandroid.archive.BlockInputSource
 import com.reandroid.archive.ByteInputSource
 import com.reandroid.archive.FileInputSource
 import com.reandroid.arsc.chunk.PackageBlock
+import com.reandroid.arsc.chunk.TableBlock
 import com.reandroid.arsc.chunk.TypeBlock
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import com.reandroid.arsc.chunk.xml.ResXmlDocument
@@ -61,6 +63,7 @@ import kotlin.time.measureTime
  * @param isAddition Whether a values file was written by a patch without being decoded. Such a file
  * only adds resources to its configuration or replaces them, as it never held the others.
  * @param timings The timings the steps of encoding are measured into, if any.
+ * @param uncompressedFiles The files the APK stores uncompressed, or null to read them from the working directory.
  */
 internal class IncrementalResourceEncoder(
     private val module: ApkModule,
@@ -70,7 +73,8 @@ internal class IncrementalResourceEncoder(
     private val isNewFile: (File) -> Boolean,
     private val originalNameOf: (String) -> String?,
     private val isAddition: (File) -> Boolean = { false },
-    private val timings: PhaseTimings? = null
+    private val timings: PhaseTimings? = null,
+    private val uncompressedFiles: UncompressedFiles? = null
 ) {
     private val logger = Logger.getLogger(IncrementalResourceEncoder::class.java.name)
 
@@ -130,8 +134,16 @@ internal class IncrementalResourceEncoder(
             value?.dataType == DataType.STRING && value.dataAsString?.let(archive::contains) == true
         }
 
-        val uncompressedFiles = workingDir.resolve(UncompressedFiles.JSON_FILE)
-        if (uncompressedFiles.isFile) module.uncompressedFiles.fromJson(uncompressedFiles)
+        if (uncompressedFiles != null) {
+            module.uncompressedFiles.apply {
+                clearPaths()
+                clearExtensions()
+                merge(uncompressedFiles)
+            }
+        } else {
+            val json = workingDir.resolve(UncompressedFiles.JSON_FILE)
+            if (json.isFile) module.uncompressedFiles.fromJson(json)
+        }
 
         packageDirectories.forEach { (packageName, packageDirectory) ->
             if (packageName !in packagesToEncode) return@forEach
@@ -272,9 +284,10 @@ internal class IncrementalResourceEncoder(
         // which would move every string after them. A styled one keeps its text for its spans.
         timings.measure("stringPool") { tableBlock.stringPool.listUnused().forEach { if (!it.hasStyle()) it.set("") } }
 
-        // Written without this, the table's styled strings came out misaligned, although the
-        // archive refreshes the table again when it writes it.
+        // Refreshed once here, as nothing changes the table after this, rather than by the archive when it
+        // writes the table.
         timings.measure("refresh") { tableBlock.refresh() }
+        (module.zipEntryMap.getInputSource(TableBlock.FILE_NAME) as? BlockInputSource<*>)?.isAutoRefresh = false
         encodedEntries += "resources.arsc"
     }
 
@@ -407,33 +420,45 @@ internal class IncrementalResourceEncoder(
         valuesCoder: XmlCoder.ValuesXml,
         isDefinedByFile: (Entry) -> Boolean
     ): Pair<Int, Int> {
-        val existing = typeBlock.listEntries(true).associateByTo(HashMap()) { it.name }
-        var encoded = 0
+        // Looked up one by one, as an edit changes a few resources out of thousands. All of them before the
+        // first is encoded, which can add an entry of a name that is looked up later.
         val elements = edits.encodableElements()
-        elements.forEach { element ->
-            if (encodeElement(element, typeBlock, valuesCoder, existing) != null) encoded++
+        val existing = elements.map { typeBlock.definedEntry(it.getAttributeValue("name")) }
+        val removed = edits.removed.mapNotNull { name -> typeBlock.definedEntry(name) }
+
+        var encoded = 0
+        elements.forEachIndexed { index, element ->
+            if (encodeElement(element, typeBlock, valuesCoder, existing[index]) != null) encoded++
         }
-        edits.removed.forEach { name ->
-            existing[name]?.let { if (!isDefinedByFile(it)) it.empty() }
-        }
+        removed.forEach { entry -> if (!isDefinedByFile(entry)) entry.empty() }
         return encoded to elements.size
+    }
+
+    /**
+     * The entry of this configuration that has the [name] and is not empty.
+     */
+    private fun TypeBlock.definedEntry(name: String?): Entry? {
+        if (name == null) return null
+        return packageBlock.specStringPool.getEntries(id, name).asSequence()
+            .filter { entry -> entry.typeBlock === this && !entry.isNull }
+            .maxByOrNull { entry -> entry.id }
     }
 
     /**
      * Encodes a resource of a values file into its entry, unless the entry already holds the string it declares.
      *
-     * @param existing The entries of the configuration, by name.
+     * @param existing The entry of the configuration that has the name of the resource, if any.
      * @return The entry if it was encoded, or null if it already held the value.
      */
     private fun encodeElement(
         element: XMLElement,
         typeBlock: TypeBlock,
         valuesCoder: XmlCoder.ValuesXml,
-        existing: Map<String?, Entry>
+        existing: Entry?
     ): Entry? {
-        val name = element.getAttributeValue("name")
-        if (existing[name]?.takeIf { it.holdsString(element) } != null) return null
+        if (existing != null && existing.holdsString(element)) return null
 
+        val name = element.getAttributeValue("name")
         val entry = typeBlock.getOrCreateDefinedEntry(name)
             ?: throw XmlEncodeException("Undefined entry name: " + element.debugText)
         // Nothing of the bag that is replaced may stay in the new one.
@@ -474,9 +499,10 @@ internal class IncrementalResourceEncoder(
                 val element = XMLElement.parseElement(parser)
                 // Keeps a comment apart from the next resource, and declares nothing.
                 if (element.name == "skip" || element.name == "eat-comment") continue
-                val entry = encodeElement(element, typeBlock, valuesCoder, existing)
+                val held = existing[element.getAttributeValue("name")]
+                val entry = encodeElement(element, typeBlock, valuesCoder, held)
                 if (entry == null) {
-                    declared += existing.getValue(element.getAttributeValue("name"))
+                    declared += held!!
                 } else {
                     declared += entry
                     encoded += entry
