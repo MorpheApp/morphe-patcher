@@ -1,3 +1,10 @@
+# [2.10.0-dev.7](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.6...v2.10.0-dev.7) (2027-01-01)
+
+
+### Bug Fixes
+
+* Add smali to the compile classpath of projects that use the patcher ([0d520ab](https://github.com/MorpheApp/morphe-patcher/commit/0d520ab83acc3017dbfc22caa15d09c4a879bfcd))
+
 # [2.10.0-dev.6](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.5...v2.10.0-dev.6) (2027-01-01)
 
 
