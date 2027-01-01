@@ -1,3 +1,10 @@
+# [2.10.0-dev.5](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.4...v2.10.0-dev.5) (2027-01-01)
+
+
+### Features
+
+* Check the types of registers when verifying DEX files ([#363](https://github.com/MorpheApp/morphe-patcher/issues/363)) ([c99a081](https://github.com/MorpheApp/morphe-patcher/commit/c99a081410db1bb5b6db88ac074a7a7a2ebdfd22))
+
 # [2.10.0-dev.4](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.3...v2.10.0-dev.4) (2026-12-31)
 
 
