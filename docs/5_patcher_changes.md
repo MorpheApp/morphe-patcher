@@ -5,6 +5,56 @@ attribute of the patch bundle manifest. A warning is logged when an older bundle
 
 ## 2.10.0
 
+### 🧭 Find what sets or uses the value of a register
+
+`findRegisterSource()` finds the instruction that sets the value a register has at an index, and `findRegisterUse()`
+finds the instruction that uses a value after it is set. They follow the value through branches, loops and moves
+to other registers, so they replace searches by index, which can find a different value in the same register.
+
+```kt
+// Before. Finds the last field read above the call, which can be a different value.
+val titleField = method.instructions
+    .take(setTextIndex)
+    .last { it.opcode == Opcode.IGET_OBJECT }
+    .getReference<FieldReference>()
+
+// After. Finds the field that is passed to the call.
+val titleField = method.findRegisterSource(
+    setTextIndex,
+    method.getInstruction(setTextIndex).registersUsed[1],
+    fieldAccess(opcode = Opcode.IGET_OBJECT)
+).fieldReference
+```
+
+`findAllRegisterSources()` and `findAllRegisterUses()` return every match, such as both branches of an `if`/`else`,
+and `findAllParameterUses()` finds what uses a parameter.
+
+See [Advanced APIs](4_apis.md) for details.
+
+### 🏷️ Catch exceptions in smali code
+
+Smali code added with `addInstructions()` and `replaceInstructions()` can use `.catch` and `.catchall`.
+Before, they were left out without an error.
+
+```kt
+addInstructions(
+    0,
+    """
+        :try_start
+        invoke-static { }, $extensionMethod
+        :try_end
+        .catch Ljava/lang/Exception; {:try_start .. :try_end} :continue
+        :continue
+        nop
+    """
+)
+```
+
+Code that jumps to an instruction replaced with `replaceInstructions()` now jumps to the instruction that
+replaces it, the same as with `replaceInstruction()`. Before, it skipped the new instructions.
+
+See [Advanced APIs](4_apis.md) for details.
+
 ### 🩺 `--verify-with-sdk` checks the types of registers
 
 When patching with `--verify-with-sdk`, patched code that Android rejects with a `VerifyError` now fails the
@@ -44,6 +94,50 @@ addInstructions(index, "invoke-static { v$register, p1 }, $extensionMethod")
 ```
 
 See [Advanced APIs](4_apis.md) for details.
+
+### 🔎 Match classes with `matchAllClasses()`
+
+`matchAllClasses()` returns the mutable class of each method a fingerprint matches, and each class only once.
+
+```kt
+// Before.
+SessionFingerprint.matchAll().map { it.classDef }.distinctBy { it.type }.forEach { classDef -> }
+
+// After.
+SessionFingerprint.matchAllClasses().forEach { classDef -> }
+```
+
+See [Fingerprinting](2_2_1_fingerprinting.md) for details.
+
+### 🗑️ Remove classes with `removeClasses()`
+
+`removeClasses()` removes classes from the patched APK, and returns how many were removed.
+
+```kt
+removeClasses("Lcom/example/ads/AdActivity;")
+
+removeClasses { it.type.startsWith("Lcom/example/ads/") }
+```
+
+References to the classes are not changed, so make sure that no remaining code uses them. Do not use a class
+or fingerprint match that was found before its class was removed.
+
+### ✅ `--validate` checks the interfaces added with `addPatchInterface()`
+
+When patching with `--validate`, patching fails if a class does not implement every method of an interface
+added with `addPatchInterface()`. Calling such a method from extension code would crash the app.
+
+### 📦 Morphe Patcher is on Maven Central
+
+Morphe Patcher is published to Maven Central as `io.github.morpheapp:morphe-patcher`, so a GitHub token is no longer
+needed. New versions are also still published to GitHub Packages as `app.morphe:morphe-patcher`.
+
+**Migrate:** use version 2.3.0 or newer of the patches Gradle plugin, and change the `morphe-patcher` entry
+of `gradle/libs.versions.toml`:
+
+```toml
+morphe-patcher = { module = "io.github.morpheapp:morphe-patcher", version.ref = "morphe-patcher" }
+```
 
 ## 2.8.0
 
@@ -179,6 +273,21 @@ replaceStrings(string("content://", StringComparisonType.STARTS_WITH)) { method,
 
 See [Advanced APIs](4_apis.md) for details.
 
+### 🔏 Keep the original signature
+
+`retainOriginalV1Signature()` and `retainOriginalV2Signature()` keep the original signature of the app in the
+patched APK, for apps that read their own signature from the APK file. An APK that keeps the v2 signature
+does not install on Android 8, so declare a `minSdk` of 28 for its app targets.
+
+```kt
+execute {
+    retainOriginalV1Signature()
+    retainOriginalV2Signature()
+}
+```
+
+See [Advanced APIs](4_apis.md) for details.
+
 ## 2.4.0
 
 ### 🔌 Add extension interface methods with `addPatchInterface()`
@@ -204,6 +313,33 @@ playerClass.addPatchInterface(
         return-wide v0
     """
 )
+```
+
+See [Advanced APIs](4_apis.md) for details.
+
+### 🔎 More fingerprint fields can use another fingerprint
+
+`definingClass`, `superclass`, `interfaces`, `returnType` and `parameters` of a fingerprint can be lambdas,
+so they can use the match of another fingerprint.
+
+```kt
+object ContainerPropertiesFingerprint : Fingerprint(
+    returnType = { ContainerPropertiesToStringFingerprint.originalClassDef },
+    parameters = listOf("I", "I"),
+)
+```
+
+See [Fingerprinting](2_2_1_fingerprinting.md) for details.
+
+### 🗄️ Read the OBB files of a bundle
+
+`packageMetadata.obbFiles` has the OBB files of the bundle that is patched, such as an `.xapk`. It is empty
+if the bundle has none, or if a plain APK is patched.
+
+```kt
+val obbFile = packageMetadata.obbFiles.entries
+    .firstOrNull { it.key.endsWith(".obb", ignoreCase = true) }?.value
+    ?: throw PatchException("This patch needs the OBB file of the app")
 ```
 
 See [Advanced APIs](4_apis.md) for details.
@@ -287,12 +423,76 @@ Code that calls a helper of a library that still needs a context can use the dep
 with(resourceContext) { libraryHelper() }
 ```
 
+### 📃 Edit XML files with `resourceXml()`
+
+`resourceXml()` edits an XML file of the APK without decoding it to text, so it is much faster than `document()`.
+`readXml()` reads XML that is bundled with the patches, to copy elements from it.
+
+```kt
+// Before.
+document("res/values/strings.xml").use { document ->
+    val strings = document.getElementsByTagName("string")
+    (0 until strings.length).map { strings.item(it) as Element }
+        .first { it.getAttribute("name") == "app_name" }
+        .textContent = "Morphe"
+}
+
+// After.
+resourceXml("res/values/strings.xml").use { strings ->
+    strings.resource("app_name").text = "Morphe"
+}
+```
+
+See [Advanced APIs](4_apis.md) for details.
+
 ### 🗂️ Only what patches use is decoded
 
 A patch does not declare what it uses, so what it uses is decoded when it first needs it. Anything no patch
 uses is copied to the patched APK as it is, and using only other files of the APK, such as native libraries,
 keeps the manifest and `resources.arsc` as they are. A patch built with the old patch types is decoded as
 before.
+
+## 2.1.0
+
+### 🔗 `methodReference` and `fieldReference` of an instruction match
+
+`methodReference` and `fieldReference` return the reference of a matched method call or field access.
+Unlike `getMethodCalled()` and `getFieldAccessed()`, they do not look up the method or field, and do not make
+its class mutable.
+
+```kt
+val calledName = ShowAdsFingerprint.instructionMatches.first().methodReference.name
+```
+
+See [Fingerprinting](2_2_1_fingerprinting.md) for details.
+
+### 🏷️ `ExternalLabel` for an index or an instruction match
+
+`ExternalLabel` can be declared with an instruction index or an instruction match, and not only with an
+instruction. The index is the index before the new instructions are added.
+
+```kt
+ExternalLabel("skip", skipIndex)
+ExternalLabel("skip", ShowAdsFingerprint.instructionMatches.last())
+```
+
+### ✅ Optional checks with `validate`
+
+`validate` is true when patching with `--validate`. Patches can use it for checks that are only useful
+while developing the patches.
+
+```kt
+if (validate) {
+    checkExtensionResourcesExist()
+}
+```
+
+See [Advanced APIs](4_apis.md) for details.
+
+### ☕ Patches must be compiled for Java 17 or older
+
+A patch bundle with classes compiled for a newer version than Java 17 fails to load. This includes the
+dependencies that are bundled with the patches.
 
 ## 2.0.0
 
@@ -371,6 +571,27 @@ filters = listOf(
 
 See [Fingerprinting](2_2_1_fingerprinting.md) for details.
 
+### 📺 Form factor of an app
+
+`Compatibility` has a `formFactor`, for apps that use the same package name for different devices, such as
+a phone app and its Wear OS app. The default is `FormFactor.MOBILE`, and null is every form factor.
+
+```kt
+val COMPATIBILITY_EXAMPLE_TV = Compatibility(
+    name = "Example TV",
+    packageName = "com.example",
+    formFactor = FormFactor.TV,
+    targets = listOf(AppTarget("1.0.0"))
+)
+```
+
+See [Patch anatomy](2_2_patch_anatomy.md) for details.
+
+### ✅ `--validate` checks fingerprints
+
+When patching with `--validate`, a fingerprint fails if it matches more than one method, and fingerprints that
+are slow to match are logged.
+
 ## 1.16.0
 
 ### ↩️ `returnEarly()` and `returnLate()`
@@ -394,4 +615,4 @@ If no register is free, `cloneParameters()` and `addFreeRegisters(Int)` add regi
 val freeRegister = method.findFreeRegister(insertIndex, viewRegister)
 ```
 
-See [Advanced APIs](4_apis.md) for details.
+Since 2.8.0, almost all patches can use temporary registers instead. See [Advanced APIs](4_apis.md) for details.
