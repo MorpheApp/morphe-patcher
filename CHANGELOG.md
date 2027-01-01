@@ -1,3 +1,10 @@
+# [2.10.0-dev.6](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.5...v2.10.0-dev.6) (2027-01-01)
+
+
+### Features
+
+* Find what sets or uses the value of a register ([1cd668d](https://github.com/MorpheApp/morphe-patcher/commit/1cd668d65fa9a2398448daf78f50cbb16fbf1a38))
+
 # [2.10.0-dev.5](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.4...v2.10.0-dev.5) (2027-01-01)
 
 
