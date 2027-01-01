@@ -9,6 +9,7 @@
 package app.morphe.patcher.util.proxy.mutableTypes
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.util.ControlFlowGraph
 import app.morphe.patcher.util.PatchClasses
 import app.morphe.patcher.util.RegisterLiveness
 import app.morphe.patcher.util.RegisterShift
@@ -81,6 +82,28 @@ class MutableMethod(method: Method) :
         get() = liveness ?: RegisterLiveness(this).also { liveness = it }
 
     /**
+     * This method, or [sourceMethod] if the instructions are still the same. Reading the instructions
+     * of it does not create the mutable implementation.
+     */
+    internal val readableMethod: Method
+        get() = if (isImplementationCreated) this else sourceMethod
+
+    /**
+     * The value of [controlFlowGraph], or null if it was not made since the last change
+     * of the instructions or catch blocks.
+     */
+    private var graph: ControlFlowGraph? = null
+
+    /**
+     * Which instructions can run after each other. It is kept until the instructions or catch blocks change.
+     */
+    internal val controlFlowGraph: ControlFlowGraph
+        get() = graph ?: ControlFlowGraph(
+            requireNotNull(readableMethod.implementation) { "Method has no implementation: $this" },
+            this
+        ).also { graph = it }
+
+    /**
      * The values of the instructions that [PatchClasses] looks classes up by, or null if they were not
      * collected since the last change of the instructions.
      */
@@ -124,16 +147,18 @@ class MutableMethod(method: Method) :
         val stamp = ChangeStamps.next()
         instructionsChangeStamp = stamp
         liveness = null
+        graph = null
         indexValues = null
         owners.forEach { owner -> owner.methodsChanged(stamp) }
     }
 
     /**
-     * Catch blocks change which registers are live, but not the instructions,
+     * Catch blocks change which registers are live and the paths through the method, but not the instructions,
      * so the instructions keep their change stamp.
      */
     private fun catchBlocksChanged() {
         liveness = null
+        graph = null
     }
 
     /**

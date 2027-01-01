@@ -16,18 +16,19 @@ a fingerprint is declared.
 6. 🗂️ Decode resources when they are needed with `decode(String...)` and `listDecodableFiles(String)`
 7. 🧮 Use temporary registers `t0`, `t1`, ... in injected code, use any register in any instruction, or find free registers with `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
 8. 🔬 Get the registers of an instruction with `registersUsed`
-9. ↩️ Override the return value of a method with `returnEarly()` and `returnLate()`
-10. ➕ Add a method with smali code to a class with `addMethod()`
-11. 🔌 Let extension code call obfuscated app code with `addPatchInterface()`
-12. 🔁 Change every matching instruction in all methods with `matchAllMethodIndicesForEach()`
-13. ✏️ Replace strings in all methods with `replaceStrings()`
-14. 🏷️ Insert code that jumps to existing code with `addInstructions()` and `ExternalLabel`, or runs at a branch target with `addInstructionsAtControlFlowLabel()`
-15. 🔤 Find classes by the strings they contain with `classDefByStrings(String)`
-16. 🆔 Look up resource ids with `resourceId(ResourceType, String)` and `hasResourceId(ResourceType, String)`
-17. ✅ Run extra checks while developing patches with `validate`
-18. 🩺 Find patched code that Android rejects with `--verify-with-sdk`
-19. 🔏 Keep the original signature for apps that check it with `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
-20. 🧰 Small helpers: `getReference()`, `getMutableMethod()`, `p0Register`
+9. 🧭 Find what sets or uses the value of a register with `findRegisterSource()` and `findRegisterUse()`
+10. ↩️ Override the return value of a method with `returnEarly()` and `returnLate()`
+11. ➕ Add a method with smali code to a class with `addMethod()`
+12. 🔌 Let extension code call obfuscated app code with `addPatchInterface()`
+13. 🔁 Change every matching instruction in all methods with `matchAllMethodIndicesForEach()`
+14. ✏️ Replace strings in all methods with `replaceStrings()`
+15. 🏷️ Insert code that jumps to existing code with `addInstructions()` and `ExternalLabel`, or runs at a branch target with `addInstructionsAtControlFlowLabel()`
+16. 🔤 Find classes by the strings they contain with `classDefByStrings(String)`
+17. 🆔 Look up resource ids with `resourceId(ResourceType, String)` and `hasResourceId(ResourceType, String)`
+18. ✅ Run extra checks while developing patches with `validate`
+19. 🩺 Find patched code that Android rejects with `--verify-with-sdk`
+20. 🔏 Keep the original signature for apps that check it with `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
+21. 🧰 Small helpers: `getReference()`, `getMutableMethod()`, `p0Register`
 
 ### 🧰 APIs
 
@@ -581,6 +582,78 @@ execute {
 
 For a call that is not static, the first register is the instance the method is called on, and the
 parameters follow. A `long` or `double` parameter uses two registers, and both are listed.
+
+#### 🧭 `findRegisterSource()` and `findRegisterUse()`
+
+These functions follow the value of a register from a known instruction:
+
+- `findRegisterSource(Int, Int?, InstructionFilter)`: here is where the value is used, find what sets it.
+- `findRegisterUse(Int, Int?, InstructionFilter)`: here is where the value is set, find what uses it.
+
+All paths through the method are followed, with their branches, loops, switches and exception handlers.
+The order of the instructions does not matter. A value can be set after the instruction that uses it, such as
+in a loop, and a search by index can find a write of the same register that is replaced before it is used.
+Moves of the value to other registers and casts are followed as well.
+
+The filter is the same as in a fingerprint, such as `fieldAccess()`, `methodCall()` or `literal()`, without a
+location. The match has the index and the instruction, and the same helpers as a match of a fingerprint.
+
+```kt
+import app.morphe.patcher.util.findRegisterSource
+import app.morphe.patcher.util.findRegisterUse
+
+execute {
+    ShowTitleFingerprint.let {
+        // Find the field of the title, which is the second register of the call to setText().
+        val setTextCall = it.instructionMatches.last()
+        val titleField = it.method.findRegisterSource(
+            setTextCall.index,
+            setTextCall.instruction.registersUsed[1],
+            fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = "this")
+        ).fieldReference
+    }
+
+    FeatureFlagFingerprint.let {
+        // Find the call that the id of a feature flag is passed to.
+        val flagCall = it.method.findRegisterUse(
+            it.instructionMatches.first().index,
+            filter = methodCall(returnType = "Z")
+        )
+    }
+}
+```
+
+The register can be left out if it is the only register the instruction reads for `findRegisterSource()`,
+or the register the instruction writes for `findRegisterUse()`. For a method call that is its result.
+
+A value can be set in more than one place, such as in both branches of an `if`/`else`:
+
+- Sources that the filter does not match are ignored, such as a branch that sets `null`.
+- Sources that set the same value count as one, such as two reads of the same field.
+- Otherwise a `PatchException` lists the different sources. Use a filter that matches only one of them, or
+  `findAllRegisterSources()`, which returns all of them.
+
+`findRegisterUse()` also throws if more than one instruction matches, and `findAllRegisterUses()` returns all of them.
+
+All of these throw a `PatchException` if nothing matches. Each has a variant that returns null instead, such as
+`findRegisterSourceOrNull()` and `findAllRegisterSourcesOrNull()`.
+
+To change a value or add code where it is set, always use `findAllRegisterSources()`. All branches must be changed,
+also if they set the same value. Add the code from the highest index to the lowest, as added code
+moves the instructions after it.
+
+```kt
+method.findAllRegisterSources(callIndex, register, literal(1))
+    .map { it.index }
+    .sortedDescending()
+    .forEach { index -> method.addInstruction(index + 1, "const/4 v$register, 0x0") }
+```
+
+Some values are not set by an instruction that can be found this way:
+
+- A parameter has no source. Use `findAllParameterUses(Int, InstructionFilter)` to find what uses a parameter.
+- The source of a new object is its `new-instance` instruction. The call of the constructor is a use of it.
+- Only one method is searched, and values stored in fields or arrays are not followed.
 
 #### ↩️ `returnEarly()` and `returnLate()`
 
