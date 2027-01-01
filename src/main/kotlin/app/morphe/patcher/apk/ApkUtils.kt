@@ -445,9 +445,9 @@ object ApkUtils {
      * Reads the keystore in [keyStoreDetails], whichever [ApkSigner.KeyStoreType] it is.
      *
      * @throws IllegalArgumentException If the keystore format is not recognized or the password of a JKS
-     * keystore is invalid.
-     * @throws IOException If the keystore is damaged or the password of a PKCS12 or BKS keystore is invalid,
-     * which BouncyCastle does not tell apart.
+     * or PKCS12 keystore is invalid.
+     * @throws IOException If the keystore is damaged or the password of a BKS keystore is invalid, which
+     * BouncyCastle does not tell apart. On Android that goes for a PKCS12 keystore as well.
      */
     fun readKeyStore(keyStoreDetails: KeyStoreDetails): KeyStore {
         val data = keyStoreDetails.keyStore.readBytes()

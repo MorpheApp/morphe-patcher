@@ -62,9 +62,9 @@ internal class ApkSignerTest {
 
         assertEquals(type, KeyStoreType.of(data))
         assertEquals(certificate, read("password").getCertificate("alias"))
-        // BouncyCastle reports a wrong password as a damaged file.
-        if (type == KeyStoreType.JKS) assertFailsWith<IllegalArgumentException> { read("wrong") }
-        else assertFailsWith<IOException> { read("wrong") }
+        // BouncyCastle reports the wrong password of a BKS keystore as a damaged file.
+        if (type == KeyStoreType.BKS) assertFailsWith<IOException> { read("wrong") }
+        else assertFailsWith<IllegalArgumentException> { read("wrong") }
     }
 
     @Test
