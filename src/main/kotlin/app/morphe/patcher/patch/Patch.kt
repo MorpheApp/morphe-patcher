@@ -1239,10 +1239,10 @@ sealed class PatchLoader(
         private val logger = Logger.getLogger(PatchLoader::class.java.name)
 
         /**
-         * The newest class file version patches can be compiled for, which is that of Java 17.
-         * Morphe Manager runs patches in an embedded Java 17 VM, which cannot load newer classes.
+         * The newest class file version patches can be compiled for, which is that of Java 21.
+         * Morphe Desktop runs on Java 21 or newer, and Morphe Manager runs patches in an embedded Java 25 VM.
          */
-        private const val MAX_CLASS_FILE_VERSION = 61
+        private const val MAX_CLASS_FILE_VERSION = 65
 
         /**
          * The most classes named when a bundle has classes that are too new.
@@ -1388,7 +1388,7 @@ sealed class PatchLoader(
             val message = buildString {
                 appendLine(
                     "Patch bundle $bundle (${bundle.file}) has classes compiled for a newer Java version than " +
-                        "Java ${javaVersion(MAX_CLASS_FILE_VERSION)}, which Morphe Manager cannot load. " +
+                        "Java ${javaVersion(MAX_CLASS_FILE_VERSION)}, which not every Morphe app can load. " +
                         "Compile the patches and the dependencies they bundle for " +
                         "Java ${javaVersion(MAX_CLASS_FILE_VERSION)} or older:"
                 )

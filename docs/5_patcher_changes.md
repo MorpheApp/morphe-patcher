@@ -492,7 +492,7 @@ See [Advanced APIs](4_apis.md) for details.
 ### ☕ Patches must be compiled for Java 17 or older
 
 A patch bundle with classes compiled for a newer version than Java 17 fails to load. This includes the
-dependencies that are bundled with the patches.
+dependencies that are bundled with the patches. Since 2.10.0 the limit is Java 21.
 
 ## 2.0.0
 
