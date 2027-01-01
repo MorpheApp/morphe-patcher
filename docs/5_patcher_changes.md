@@ -13,6 +13,11 @@ when the patched app crashed.
 
 See [Advanced APIs](4_apis.md) for details.
 
+### 📦 No need to declare smali
+
+Patches projects now get the matching smali version from Morphe Patcher. With version 2.4.0 or newer
+of the patches Gradle plugin, remove the `smali` entry from `gradle/libs.versions.toml`.
+
 ## 2.9.0
 
 ### 🧮 Any register in any instruction

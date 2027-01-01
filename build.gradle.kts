@@ -75,13 +75,15 @@ dependencies {
         exclude(group = "xerces", module = "xmlParserAPIs")
     }
 
+    // Patches use the smali types of the public API, such as instructions and opcodes.
+    api(libs.smali)
+
     implementation(libs.bcpkix.jdk18on)
     implementation(libs.apksig)
     implementation(libs.apkzlib)
     implementation(libs.arsclib)
     implementation(libs.guava)
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.smali)
 
     // Only the tests reach past the reflection the standard library has
     testImplementation(libs.kotlin.reflect)
