@@ -25,8 +25,9 @@ a fingerprint is declared.
 15. 🔤 Find classes by the strings they contain with `classDefByStrings(String)`
 16. 🆔 Look up resource ids with `resourceId(ResourceType, String)` and `hasResourceId(ResourceType, String)`
 17. ✅ Run extra checks while developing patches with `validate`
-18. 🔏 Keep the original signature for apps that check it with `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
-19. 🧰 Small helpers: `getReference()`, `getMutableMethod()`, `p0Register`
+18. 🩺 Find patched code that Android rejects with `--verify-with-sdk`
+19. 🔏 Keep the original signature for apps that check it with `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
+20. 🧰 Small helpers: `getReference()`, `getMutableMethod()`, `p0Register`
 
 ### 🧰 APIs
 
@@ -1009,6 +1010,35 @@ required to patch the app and do not need to run every time for the end user. Fo
 - Verify that app resources used by extension code exist in the target app.
 - Verify that certain features are or are not present in the target app.
 - Other optional checks that are slow or only useful for development.
+
+#### 🩺 `--verify-with-sdk`
+
+Patching can succeed and still write code that Android rejects, and the app then crashes when it uses the
+patched class. The `--verify-with-sdk` parameter of Morphe Desktop CLI checks the patched app for this. It needs
+an Android SDK, which is found with `ANDROID_HOME` or given as `--verify-with-sdk=/path/to/sdk`.
+
+The patched DEX files are checked with:
+
+- `dexdump` and `d8` of the SDK build tools.
+- A check of the class hierarchy, such as a superclass that does not exist, or a class that is in two DEX files.
+- A check of what each register holds, with the rules Android uses. It finds what causes a `VerifyError`, such as
+  an object of the wrong class used for a field or method, a wrong argument type, a register of a `long` used as
+  an `int`, or a `move-result-object` after a method that returns nothing.
+
+A problem is reported with the method and instruction that has it, and what the register holds:
+
+```
+In Lcom/example/Player;->play(Lcom/example/Video;)V (classes2.dex): iget-object
+Lcom/example/Player;->title:Ljava/lang/String; at instruction 1 needs Lcom/example/Player; in v0,
+which holds Lcom/example/Video;.
+```
+
+Every method is checked, and not only patched ones, as changing a class can break other code that uses it.
+Problems that the original app already has are not reported.
+
+Registers are checked against the classes of Android only if the SDK has a platform installed, such as
+`platforms/android-36`. The newest installed platform is used. Without one a warning is logged, and only
+problems that do not depend on the classes of Android are found.
 
 #### 🔏 `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
 
