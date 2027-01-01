@@ -17,6 +17,7 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableField
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11n
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableCallSiteReference
@@ -256,11 +257,15 @@ internal class SdkDexVerifierHierarchyTest {
             )
     )
 
-    private fun implementation(code: List<Instruction>) =
-        ImmutableMethodImplementation(1, code + ImmutableInstruction10x(Opcode.RETURN_VOID), null, null)
+    /** The code starts with null in the only register, which can be used as an object of any class. */
+    private fun implementation(code: List<Instruction>) = ImmutableMethodImplementation(
+        1, listOf(ImmutableInstruction11n(Opcode.CONST_4, 0, 0)) + code + ImmutableInstruction10x(Opcode.RETURN_VOID),
+        null, null
+    )
 
-    private fun invoke(opcode: Opcode, type: String, name: String = "run") =
-        ImmutableInstruction35c(opcode, 1, 0, 0, 0, 0, 0, ImmutableMethodReference(type, name, null, "V"))
+    private fun invoke(opcode: Opcode, type: String, name: String = "run") = ImmutableInstruction35c(
+        opcode, if (opcode == Opcode.INVOKE_STATIC) 0 else 1, 0, 0, 0, 0, 0, ImmutableMethodReference(type, name, null, "V")
+    )
 
     private fun invokeCustom(handle: MethodHandleReference) = ImmutableInstruction35c(
         Opcode.INVOKE_CUSTOM, 0, 0, 0, 0, 0, 0,

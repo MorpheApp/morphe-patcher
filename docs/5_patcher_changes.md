@@ -3,6 +3,16 @@
 Patches built for an older Morphe Patcher keep the old behavior, decided by the `Patcher-Version`
 attribute of the patch bundle manifest. A warning is logged when an older bundle gets a newer behavior.
 
+## 2.10.0
+
+### 🩺 `--verify-with-sdk` checks the types of registers
+
+When patching with `--verify-with-sdk`, patched code that Android rejects with a `VerifyError` now fails the
+verification, such as a field or method used with an object of the wrong class. Before, this was only noticed
+when the patched app crashed.
+
+See [Advanced APIs](4_apis.md) for details.
+
 ## 2.9.0
 
 ### 🧮 Any register in any instruction
