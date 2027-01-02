@@ -76,7 +76,10 @@ private fun PatchClasses.replaceConstStrings(
 
     // The indexes have the strings the classes had when they were indexed. A single condition with the
     // classes of all filters also finds mutable classes whose changed methods can have a matching string.
-    val condition = PatchClasses.IndexCondition(matcher.indexedClasses(getClassesByReferenceMap())) { values ->
+    val condition = PatchClasses.IndexCondition(
+        matcher.indexedClasses(getClassesByReferenceMap()),
+        matcher.indexedClasses(getClassesByAddedStrings())
+    ) { values ->
         values.strings.any { string -> matcher.filterIndexOf(string) >= 0 }
     }
     val candidates = candidateConditionClasses(listOf(condition))

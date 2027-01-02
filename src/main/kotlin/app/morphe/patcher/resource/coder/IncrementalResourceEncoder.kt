@@ -9,6 +9,7 @@ import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.logging.measure
 import app.morphe.patcher.logging.toLogString
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.resource.isRawResource
 import com.reandroid.apk.ApkModule
 import com.reandroid.apk.ApkUtil
 import com.reandroid.apk.UncompressedFiles
@@ -17,11 +18,14 @@ import com.reandroid.apk.xmlencoder.XMLEncodeSource
 import app.morphe.patcher.resource.xml.BinaryXmlState
 import app.morphe.patcher.resource.xml.ValuesEdits
 import com.reandroid.archive.Archive
+import com.reandroid.archive.BlockInputSource
 import com.reandroid.archive.ByteInputSource
 import com.reandroid.archive.FileInputSource
 import com.reandroid.arsc.chunk.PackageBlock
+import com.reandroid.arsc.chunk.TableBlock
 import com.reandroid.arsc.chunk.TypeBlock
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
+import com.reandroid.arsc.chunk.xml.ResXmlDocument
 import com.reandroid.arsc.coder.XmlSanitizer
 import com.reandroid.arsc.coder.xml.XmlCoder
 import com.reandroid.arsc.coder.xml.XmlEncodeException
@@ -31,7 +35,6 @@ import com.reandroid.arsc.value.Entry
 import com.reandroid.arsc.value.ResConfig
 import com.reandroid.arsc.value.DataType
 import com.reandroid.utils.io.IOUtil
-import com.reandroid.xml.StyleDocument
 import com.reandroid.xml.XMLElement
 import com.reandroid.xml.XMLFactory
 import com.reandroid.xml.XMLUtil
@@ -60,6 +63,7 @@ import kotlin.time.measureTime
  * @param isAddition Whether a values file was written by a patch without being decoded. Such a file
  * only adds resources to its configuration or replaces them, as it never held the others.
  * @param timings The timings the steps of encoding are measured into, if any.
+ * @param uncompressedFiles The files the APK stores uncompressed, or null to read them from the working directory.
  */
 internal class IncrementalResourceEncoder(
     private val module: ApkModule,
@@ -69,7 +73,8 @@ internal class IncrementalResourceEncoder(
     private val isNewFile: (File) -> Boolean,
     private val originalNameOf: (String) -> String?,
     private val isAddition: (File) -> Boolean = { false },
-    private val timings: PhaseTimings? = null
+    private val timings: PhaseTimings? = null,
+    private val uncompressedFiles: UncompressedFiles? = null
 ) {
     private val logger = Logger.getLogger(IncrementalResourceEncoder::class.java.name)
 
@@ -129,8 +134,16 @@ internal class IncrementalResourceEncoder(
             value?.dataType == DataType.STRING && value.dataAsString?.let(archive::contains) == true
         }
 
-        val uncompressedFiles = workingDir.resolve(UncompressedFiles.JSON_FILE)
-        if (uncompressedFiles.isFile) module.uncompressedFiles.fromJson(uncompressedFiles)
+        if (uncompressedFiles != null) {
+            module.uncompressedFiles.apply {
+                clearPaths()
+                clearExtensions()
+                merge(uncompressedFiles)
+            }
+        } else {
+            val json = workingDir.resolve(UncompressedFiles.JSON_FILE)
+            if (json.isFile) module.uncompressedFiles.fromJson(json)
+        }
 
         packageDirectories.forEach { (packageName, packageDirectory) ->
             if (packageName !in packagesToEncode) return@forEach
@@ -271,9 +284,10 @@ internal class IncrementalResourceEncoder(
         // which would move every string after them. A styled one keeps its text for its spans.
         timings.measure("stringPool") { tableBlock.stringPool.listUnused().forEach { if (!it.hasStyle()) it.set("") } }
 
-        // Written without this, the table's styled strings came out misaligned, although the
-        // archive refreshes the table again when it writes it.
+        // Refreshed once here, as nothing changes the table after this, rather than by the archive when it
+        // writes the table.
         timings.measure("refresh") { tableBlock.refresh() }
+        (module.zipEntryMap.getInputSource(TableBlock.FILE_NAME) as? BlockInputSource<*>)?.isAutoRefresh = false
         encodedEntries += "resources.arsc"
     }
 
@@ -364,13 +378,23 @@ internal class IncrementalResourceEncoder(
             resourceEntry.getOrCreate(EncodeUtil.getQualifiersFromResFile(file)).setDataAsString(archiveName)
         }
 
-        val source = if (file.extension == "xml") {
+        val source = if (file.isCompiledAs(archiveName)) {
             XMLEncodeSource(packageBlock, XMLFileParserSource(archiveName, file))
         } else {
             FileInputSource(file, archiveName).also { it.method = Archive.STORED }
         }
         module.add(source)
         encodedEntries += archiveName
+    }
+
+    /**
+     * Whether a resource file is compiled to binary XML. As aapt does it, an XML file in `res/raw` stays the
+     * text it is, unless the app has it compiled there.
+     */
+    private fun File.isCompiledAs(archiveName: String): Boolean {
+        if (extension != "xml") return false
+        if (!isRawResource()) return true
+        return module.zipEntryMap.getInputSource(archiveName)?.let(ResXmlDocument::isResXmlBlock) == true
     }
 
     /**
@@ -396,36 +420,48 @@ internal class IncrementalResourceEncoder(
         valuesCoder: XmlCoder.ValuesXml,
         isDefinedByFile: (Entry) -> Boolean
     ): Pair<Int, Int> {
-        val existing = typeBlock.listEntries(true).associateByTo(HashMap()) { it.name }
-        var encoded = 0
+        // Looked up one by one, as an edit changes a few resources out of thousands. All of them before the
+        // first is encoded, which can add an entry of a name that is looked up later.
         val elements = edits.encodableElements()
-        elements.forEach { element ->
-            if (encodeElement(element, typeBlock, valuesCoder, existing) != null) encoded++
+        val existing = elements.map { typeBlock.definedEntry(it.getAttributeValue("name")) }
+        val removed = edits.removed.mapNotNull { name -> typeBlock.definedEntry(name) }
+
+        var encoded = 0
+        elements.forEachIndexed { index, element ->
+            if (encodeElement(element, typeBlock, valuesCoder, existing[index]) != null) encoded++
         }
-        edits.removed.forEach { name ->
-            existing[name]?.let { if (!isDefinedByFile(it)) it.empty() }
-        }
+        removed.forEach { entry -> if (!isDefinedByFile(entry)) entry.empty() }
         return encoded to elements.size
+    }
+
+    /**
+     * The entry of this configuration that has the [name] and is not empty.
+     */
+    private fun TypeBlock.definedEntry(name: String?): Entry? {
+        if (name == null) return null
+        return packageBlock.specStringPool.getEntries(id, name).asSequence()
+            .filter { entry -> entry.typeBlock === this && !entry.isNull }
+            .maxByOrNull { entry -> entry.id }
     }
 
     /**
      * Encodes a resource of a values file into its entry, unless the entry already holds the string it declares.
      *
-     * @param existing The entries of the configuration, by name.
+     * @param existing The entry of the configuration that has the name of the resource, if any.
      * @return The entry if it was encoded, or null if it already held the value.
      */
     private fun encodeElement(
         element: XMLElement,
         typeBlock: TypeBlock,
         valuesCoder: XmlCoder.ValuesXml,
-        existing: Map<String?, Entry>
+        existing: Entry?
     ): Entry? {
-        val name = element.getAttributeValue("name")
-        if (existing[name]?.takeIf { it.holdsString(element) } != null) return null
+        if (existing != null && existing.holdsString(element)) return null
 
+        val name = element.getAttributeValue("name")
         val entry = typeBlock.getOrCreateDefinedEntry(name)
             ?: throw XmlEncodeException("Undefined entry name: " + element.debugText)
-        // Encoding a bag over an existing one appends its children instead.
+        // Nothing of the bag that is replaced may stay in the new one.
         if (entry.isComplex) entry.empty()
         valuesCoder.encodeEntry(element, typeBlock)
         entry.restoreArchiveName()
@@ -461,9 +497,12 @@ internal class IncrementalResourceEncoder(
         try {
             while (XMLUtil.ensureStartTag(parser) == XmlPullParser.START_TAG) {
                 val element = XMLElement.parseElement(parser)
-                val entry = encodeElement(element, typeBlock, valuesCoder, existing)
+                // Keeps a comment apart from the next resource, and declares nothing.
+                if (element.name == "skip" || element.name == "eat-comment") continue
+                val held = existing[element.getAttributeValue("name")]
+                val entry = encodeElement(element, typeBlock, valuesCoder, held)
                 if (entry == null) {
-                    declared += existing.getValue(element.getAttributeValue("name"))
+                    declared += held!!
                 } else {
                     declared += entry
                     encoded += entry
@@ -499,11 +538,13 @@ internal class IncrementalResourceEncoder(
         val text = element.textContent
         // A reference or a coded value is encoded as such, never as a plain string.
         if (text.isEmpty() || text[0] == '@' || text[0] == '?') return false
+        // The tags of a styled string are no part of a plain one with the same characters.
+        if (value.dataAsPoolString?.hasStyle() == true) return false
         val current = value.dataAsString ?: return false
 
         // Text without an escape or quoting encodes to itself.
         return (text == current && text[0] != '"' && text.indexOf('\\') < 0) ||
-            current == XmlSanitizer.unEscapeUnQuote(StyleDocument.copyInner(element).getXml(false))
+            current == XmlSanitizer.unEscapeUnQuote(text)
     }
 
     /**
@@ -531,9 +572,6 @@ internal class IncrementalResourceEncoder(
 }
 
 /**
- * Whether the app may use sparse entry tables, which cannot be read below Android 8.
- */
-/**
  * Whether a configuration is one a patch added, told apart by a mobile country or network code no device reports.
  */
 internal fun isPatchedConfiguration(qualifiers: String): Boolean {
@@ -541,6 +579,9 @@ internal fun isPatchedConfiguration(qualifiers: String): Boolean {
     return config.mcc in PATCH_MOBILE_CODES || config.mnc in PATCH_MOBILE_CODES
 }
 
+/**
+ * Whether the app may use sparse entry tables, which cannot be read below Android 8.
+ */
 internal fun ApkModule.useSparseEntries(): Boolean {
     val minSdk = androidManifest.minSdkVersion
     return minSdk != null && minSdk >= SPARSE_ENTRIES_MIN_SDK

@@ -129,6 +129,21 @@ internal object AaptMacroProcessorTest {
     }
 
     @Test
+    fun `process extracts macros whose namespace is written with a character reference`() {
+        val addedResources = mutableSetOf<File>()
+
+        setupAndProcess(
+            """<layer-list xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:aapt="http://schemas.android.com&#47;aapt">
+                <item><aapt:attr name="android:drawable"><shape/></aapt:attr></item>
+            </layer-list>""",
+            addedResources
+        )
+
+        assertEquals(2, addedResources.size, "$addedResources")
+    }
+
+    @Test
     fun `process leaves values files alone and still extracts from drawables`() {
         val resDir = tempDir.resolve("res_${System.nanoTime()}")
         val aaptXml = { root: String ->
@@ -168,6 +183,23 @@ internal object AaptMacroProcessorTest {
         assertEquals(listOf($$"$test_icon__0.xml", "test_icon.xml"), resDir.resolve("drawable").list()!!.sorted())
         assertFalse(drawable.readText(Charsets.UTF_8).contains("aapt:attr"))
         assertContains(drawable.readText(Charsets.UTF_8), $$"@drawable/$test_icon__0")
+    }
+
+    @Test
+    fun `process leaves raw files alone`() {
+        val macros = """<vector xmlns:aapt="http://schemas.android.com/aapt"><aapt:attr name="a"><b/></aapt:attr></vector>"""
+        val rawFiles = mapOf("res/raw/macros.xml" to macros, "res/raw-de/text.xml" to "<not closed").map { (path, text) ->
+            tempDir.resolve(path).apply {
+                parentFile.mkdirs()
+                writeText(text)
+            }
+        }
+        val resources = rawFiles.toMutableSet()
+
+        AaptMacroProcessor(tempDir::resolve, resources).process()
+
+        assertEquals(rawFiles.toSet(), resources)
+        assertEquals(macros, rawFiles.first().readText())
     }
 
     @Test

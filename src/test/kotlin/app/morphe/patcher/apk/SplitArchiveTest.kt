@@ -2,6 +2,8 @@ package app.morphe.patcher.apk
 
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
@@ -50,6 +52,17 @@ internal class SplitArchiveTest {
         assertEquals("base.apk", base)
     }
 
+    @ParameterizedTest
+    @CsvSource("split_database.apk, base.apk", "split_database.apk, com.example.app.apk", "database-master.apk, base-master.apk")
+    fun `a module whose name ends with base is not the base`(feature: String, base: String) {
+        val found = withArchive(
+            feature to module(MANIFEST to manifest(split = "database")),
+            base to module(MANIFEST to manifest(split = null))
+        ) { SplitArchive.baseModule(it)?.name }
+
+        assertEquals(base, found)
+    }
+
     @Test
     fun `past the conventional names the base goes by its manifest`() {
         val base = withArchive(
@@ -90,10 +103,41 @@ internal class SplitArchiveTest {
         assertEquals(
             setOf("split_config.armeabi_v7a.apk", "split_config.x86_64.apk"),
             unneeded(
-                device(abi = "arm64-v8a"),
+                device("arm64-v8a"),
                 "base.apk", "split_config.arm64_v8a.apk", "split_config.armeabi_v7a.apk", "split_config.x86_64.apk"
             )
         )
+    }
+
+    @Test
+    fun `an ABI is not taken for one whose name contains it`() {
+        assertEquals(
+            setOf("split_config.x86_64.apk"),
+            unneeded(device("x86"), "split_config.x86.apk", "split_config.x86_64.apk")
+        )
+        assertEquals(
+            setOf("split_config.x86.apk"),
+            unneeded(device("x86_64", "x86"), "split_config.x86.apk", "split_config.x86_64.apk")
+        )
+    }
+
+    @Test
+    fun `the native libraries of the next ABI are needed if the archive lacks the preferred one`() {
+        val device = device("arm64-v8a", "armeabi-v7a", "armeabi")
+
+        assertEquals(
+            setOf("split_config.x86.apk"),
+            unneeded(device, "base.apk", "split_config.armeabi_v7a.apk", "split_config.x86.apk")
+        )
+        assertEquals(
+            setOf("split_config.armeabi.apk"),
+            unneeded(device, "split_config.armeabi.apk", "split_config.armeabi_v7a.apk")
+        )
+    }
+
+    @Test
+    fun `native libraries are all kept if the device runs none of them`() {
+        assertEquals(emptySet(), unneeded(device("arm64-v8a"), "split_config.x86.apk", "split_config.x86_64.apk"))
     }
 
     @Test
@@ -123,6 +167,15 @@ internal class SplitArchiveTest {
         assertEquals(
             setOf("split_config.de.apk"),
             unneeded(device(locales = listOf("uk-UA", "en-US")), "split_config.uk.apk", "split_config.en.apk", "split_config.de.apk")
+        )
+    }
+
+    @ParameterizedTest
+    @CsvSource("id-ID, in", "id-ID, id", "in-ID, in", "he-IL, iw", "he-IL, he", "iw-IL, he", "yi, ji", "fil-PH, tl", "tl-PH, fil")
+    fun `a language is needed under its obsolete code too`(locale: String, split: String) {
+        assertEquals(
+            setOf("split_config.de.apk"),
+            unneeded(device(locales = listOf(locale)), "split_config.$split.apk", "split_config.de.apk")
         )
     }
 
@@ -158,8 +211,11 @@ internal class SplitArchiveTest {
         )
     }
 
-    private fun device(abi: String = "arm64-v8a", locales: List<String> = listOf("en-US"), densityDpi: Int = 420) =
-        TargetDevice(listOf(abi), locales, densityDpi)
+    private fun device(
+        vararg abis: String = arrayOf("arm64-v8a"),
+        locales: List<String> = listOf("en-US"),
+        densityDpi: Int = 420
+    ) = TargetDevice(abis.toList(), locales, densityDpi)
 
     /** The modules [device] has no use for in an archive of [names], none a base unless given. */
     private fun unneeded(device: TargetDevice, vararg names: String, base: String? = null): Set<String> {

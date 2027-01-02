@@ -6,10 +6,13 @@
 package app.morphe.patcher.resource.coder
 
 import com.reandroid.apk.ApkModule
+import com.reandroid.archive.ByteInputSource
 import com.reandroid.arsc.chunk.PackageBlock
+import com.reandroid.arsc.chunk.PolicyFlag
 import com.reandroid.arsc.chunk.xml.ResXmlDocument
 import com.reandroid.arsc.value.ResConfig
 import com.reandroid.arsc.value.DataType
+import com.reandroid.xml.XMLFactory
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -17,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.StringReader
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.logging.Handler
@@ -74,8 +78,12 @@ internal class IncrementalResourceEncoderTest {
     }
 
     /** Decodes a fresh input APK with a coder on the requested path. */
-    private fun decode(mode: Mode, tempDir: File, secondPackage: Boolean = false): Pair<File, ArsclibResourceCoder> {
-        val apk = ResourceTestApk.build(tempDir, secondPackage = secondPackage)
+    private fun decode(
+        mode: Mode,
+        tempDir: File,
+        secondPackage: Boolean = false,
+        apk: File = ResourceTestApk.build(tempDir, secondPackage = secondPackage)
+    ): Pair<File, ArsclibResourceCoder> {
         val coder = ArsclibResourceCoder(
             tempDir.resolve("working").apply { mkdirs() },
             apk,
@@ -248,6 +256,33 @@ internal class IncrementalResourceEncoderTest {
         assertEquals(crcOf(apk, "res/drawable/icon.png"), crcOf(output, "res/drawable/icon.png"))
     }
 
+    @Test
+    fun `the rebuild after the incremental encoder failed renames the package`(@TempDir tempDir: File) {
+        fun rename(name: String, fail: Boolean): Pair<String, Map<String, Boolean>> {
+            val directory = tempDir.resolve(name).apply { mkdirs() }
+            val (_, coder) = decode(Mode.ON_REQUEST, directory)
+            coder.failIncrementalForTest = fail
+            coder.getFile("AndroidManifest.xml", null, true).edit { it.replace("com.test.app", "app.morphe.test") }
+
+            val output = coder.encodeResources(directory.resolve("out").apply { mkdirs() }) { false }
+            return ApkModule.loadApkFile(output).use { module ->
+                module.tableBlock.pickOne().name to module.inputSources.associate { it.alias to it.isUncompressed }
+            }
+        }
+
+        val expected = rename("incremental", fail = false)
+        assertTrue(warnings.isEmpty(), "The incremental encoder fell back: ${warnings.map { it.message }}")
+        assertEquals("app.morphe.test", expected.first)
+
+        val rebuilt = rename("rebuilt", fail = true)
+        assertTrue(warnings.any { it.message.orEmpty().contains("rebuilding the table") }, "The incremental encoder did not fall back")
+        assertEquals("app.morphe.test", rebuilt.first)
+        expected.second.forEach { (name, uncompressed) ->
+            assertEquals(uncompressed, rebuilt.second[name] ?: uncompressed, "$name is stored as in the input APK")
+        }
+        assertTrue(rebuilt.second.values.any { it }, "some entry is stored uncompressed")
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mode::class)
     fun `a string of another package still refers to a string of the renamed package`(mode: Mode, @TempDir tempDir: File) {
@@ -417,6 +452,80 @@ internal class IncrementalResourceEncoderTest {
         }
     }
 
+    /** The test app with two overlayables, of which only the first has an actor. */
+    private fun apkWithOverlayables(tempDir: File): File {
+        val apk = tempDir.resolve("overlayables.apk")
+        ApkModule.loadApkFile(ResourceTestApk.build(tempDir)).use { module ->
+            module.tableBlock.pickOne().overlayableList.parse(
+                XMLFactory.newPullParser(
+                    StringReader(
+                        """<resources><overlayable name="Theme" actor="overlay://theme"><policy type="public">""" +
+                                """<item type="color" name="accent"/></policy></overlayable>""" +
+                                """<overlayable name="Texts"><policy type="system|vendor">""" +
+                                """<item type="string" name="app_name"/></policy></overlayable></resources>"""
+                    )
+                )
+            )
+            module.tableBlock.refreshFull()
+            module.writeApk(apk)
+        }
+        return apk
+    }
+
+    /** The overlayables of the app: the name, the actor, and the resources by the policies they are for. */
+    private fun overlayablesOf(apk: File) = ApkModule.loadApkFile(apk).use { module ->
+        val pkg = module.tableBlock.pickOne()
+        (0 until pkg.overlayableList.size()).map { pkg.overlayableList.get(it) }.map { overlayable ->
+            Triple(
+                overlayable.name,
+                overlayable.actor.orEmpty(),
+                overlayable.policies().asSequence().associate { policy ->
+                    PolicyFlag.toString(policy.flags) to
+                            (0 until policy.size()).map { pkg.tableBlock.getResource(policy.get(it).get()).name }
+                }
+            )
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
+    fun `overlayables of the app can be changed`(mode: Mode, @TempDir tempDir: File) {
+        val (apk, coder) = decode(mode, tempDir, apk = apkWithOverlayables(tempDir))
+        val theme = Triple("Theme", "overlay://theme", mapOf("public" to listOf("accent")))
+        val texts = Triple("Texts", "", mapOf("system|vendor" to listOf("app_name")))
+        assertEquals(listOf(theme, texts), overlayablesOf(apk))
+
+        assertTrue("res/values/overlayable.xml" in coder.listDecodableFiles("res/values/*.xml"))
+        coder.getFile("res/values/overlayable.xml", null, true).edit { it.replace("overlay://theme", "overlay://other") }
+
+        val output = encode(coder, mode, tempDir)
+
+        assertEquals(listOf(theme.copy(second = "overlay://other"), texts), overlayablesOf(output))
+    }
+
+    @Test
+    fun `overlayables a patch declares are merged into those of the app`(@TempDir tempDir: File) {
+        val (_, coder) = decode(Mode.ON_REQUEST, tempDir, apk = apkWithOverlayables(tempDir))
+
+        // Written without reading what the app declares.
+        coder.getFile("res/values/overlayable.xml", null, false).apply { parentFile.mkdirs() }.writeText(
+            """<resources><overlayable name="Theme"><policy type="odm">""" +
+                    """<item type="string" name="app_name"/></policy></overlayable></resources>"""
+        )
+
+        val output = encode(coder, Mode.ON_REQUEST, tempDir)
+
+        assertEquals(
+            listOf(
+                Triple(
+                    "Theme", "overlay://theme", mapOf("public" to listOf("accent"), "odm" to listOf("app_name"))
+                ),
+                Triple("Texts", "", mapOf("system|vendor" to listOf("app_name")))
+            ),
+            overlayablesOf(output)
+        )
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mode::class)
     fun `a new file of every type is encoded`(mode: Mode, @TempDir tempDir: File) {
@@ -480,6 +589,114 @@ internal class IncrementalResourceEncoderTest {
                 assertEquals(dataType, entry.resValue.dataType)
             }
             assertEquals("Hello", pkg.string("", "hello"), "the types the app has are kept")
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
+    fun `resources are declared as aapt reads them`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir)
+        fun add(path: String, xml: String) =
+            coder.getFile(path, null, true).edit { it.replace("</resources>", "$xml</resources>") }
+
+        // The enums and flags of an attribute are ids.
+        add(
+            "res/values/attrs.xml",
+            """<attr name="side"><enum name="left" value="1"/><enum name="right" value="2"/></attr>
+               <!-- Tags that keep comments apart declare nothing. --> <skip/> <eat-comment/>
+               <attr name="edges"><flag name="top" value="0x1"/><flag name="bottom" value="0x2"/></attr>"""
+        )
+        add("res/values/arrays.xml", """<integer-array name="numbers"><item>1</item><item>0x10</item></integer-array>""")
+        // An id can be declared wherever it is used, and not only by android:id.
+        add(
+            "res/values/styles.xml",
+            """<style name="Declared"><item name="side">right</item><item name="edges">top|bottom</item>
+                   <item name="android:layout_below">@+id/in_style</item></style>"""
+        )
+        coder.getFile("res/layout/main.xml", null, true).edit {
+            it.replace(
+                "/>",
+                """><View name="not_declared" android:layout_below="@+id/in_layout" android:background="?myAttr"
+                       android:foreground="?android:colorAccent" android:text="?"/></LinearLayout>"""
+            )
+        }
+        val rawXml = "<config>\n  <!-- Read as text --> <item name=\"a\"/>\n</config>\n"
+        coder.getFile("res/raw/config.xml", null, true).apply {
+            parentFile.mkdirs()
+            writeText(rawXml)
+        }
+
+        val output = encode(coder, mode, tempDir)
+
+        assertEquals(rawXml, bytesOf(output, "res/raw/config.xml").decodeToString())
+        ApkModule.loadApkFile(output).use { module ->
+            val pkg = module.tableBlock.pickOne()
+            listOf("left", "right", "top", "bottom", "in_style", "in_layout").forEach { name ->
+                assertNotNull(pkg.getEntry("", "id", name)?.takeUnless { it.isNull }, "id/$name has a value")
+            }
+            assertEquals(
+                setOf("attr", "string", "color", "style", "array", "plurals", "layout", "drawable", "id", "raw"),
+                pkg.listSpecTypePairs().map { it.typeName }.toSet(),
+                "only elements of values files declare resources"
+            )
+
+            fun items(type: String, name: String) = pkg.getEntry("", type, name)!!.resTableMapEntry.value.listItems()
+            assertEquals(listOf(1, 16), items("array", "numbers").map { it.data })
+            fun id(type: String, name: String) = pkg.getResource(type, name).resourceId
+            assertEquals(
+                mapOf(id("attr", "side") to 2, id("attr", "edges") to 3, LAYOUT_BELOW to id("id", "in_style")),
+                items("style", "Declared").associate { it.nameId to it.data }
+            )
+
+            val view = ResXmlDocument().run {
+                readBytes(ByteArrayInputStream(bytesOf(output, "res/layout/main.xml")))
+                documentElement.getElement("View")
+            }
+            fun attribute(name: String) = view.searchAttributeByName(name)
+            assertEquals(id("id", "in_layout"), attribute("layout_below").data)
+            assertEquals(DataType.ATTRIBUTE to id("attr", "myAttr"), attribute("background").run { dataType to data })
+            assertEquals(DataType.ATTRIBUTE to COLOR_ACCENT, attribute("foreground").run { dataType to data })
+            assertEquals("?", attribute("text").dataAsString)
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class, names = ["FULL_REBUILD"], mode = EnumSource.Mode.EXCLUDE)
+    fun `an XML file the app has compiled in res raw stays compiled`(mode: Mode, @TempDir tempDir: File) {
+        val apk = tempDir.resolve("compiled.apk")
+        ApkModule.loadApkFile(ResourceTestApk.build(tempDir)).use { module ->
+            val document = ResXmlDocument().apply {
+                packageBlock = module.tableBlock.pickOne()
+                parse(XMLFactory.newPullParser("<config/>"))
+                refreshFull()
+            }
+            document.packageBlock.getOrCreate("", "raw", "config").setDataAsString("res/raw/config.xml")
+            module.add(ByteInputSource(document.bytes, "res/raw/config.xml"))
+            module.writeApk(apk)
+        }
+        val (_, coder) = decode(mode, tempDir, apk = apk)
+        coder.getFile("res/raw/config.xml", null, true).writeText("<edited/>")
+
+        val output = encode(coder, mode, tempDir)
+
+        val document = ResXmlDocument().apply {
+            readBytes(ByteArrayInputStream(bytesOf(output, "res/raw/config.xml")))
+        }
+        assertEquals("edited", document.documentElement.name)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mode::class)
+    fun `a styled string is replaced by text that spells its tags`(mode: Mode, @TempDir tempDir: File) {
+        val (_, coder) = decode(mode, tempDir)
+        coder.getFile("res/values/strings.xml", null, true).edit {
+            it.replace("A <b>bold</b> word", "A &lt;b&gt;bold&lt;/b&gt; word")
+        }
+
+        ApkModule.loadApkFile(encode(coder, mode, tempDir)).use { module ->
+            val string = module.tableBlock.pickOne().getEntry("", "string", "styled")!!.resValue.dataAsPoolString
+            assertFalse(string.hasStyle())
+            assertEquals("A <b>bold</b> word", string.get())
         }
     }
 
@@ -668,5 +885,11 @@ internal class IncrementalResourceEncoderTest {
             }
         }
         sort()
+    }
+
+    private companion object {
+        /** The ids of `android:layout_below` and `android:colorAccent`. */
+        const val LAYOUT_BELOW = 0x01010185
+        const val COLOR_ACCENT = 0x01010435
     }
 }

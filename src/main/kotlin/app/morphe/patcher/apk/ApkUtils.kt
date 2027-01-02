@@ -11,6 +11,7 @@ import app.morphe.patcher.apk.ApkSigner.newApkSigner
 import app.morphe.patcher.apk.ApkSigner.newPrivateKeyCertificatePair
 import app.morphe.patcher.logging.PhaseTimings
 import app.morphe.patcher.profile.BaselineProfile
+import app.morphe.patcher.util.closeAll
 import com.android.apksig.ApkVerifier
 import com.android.apksig.apk.ApkFormatException
 import com.android.tools.build.apkzlib.zip.AlignmentRules
@@ -22,6 +23,7 @@ import com.android.tools.build.apkzlib.zip.ZFileOptions
 import com.android.tools.build.apkzlib.zip.compress.DeflateExecutionCompressor
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.WriteProgress
+import com.reandroid.archive.writer.ApkFileHead
 import com.reandroid.archive.writer.ZipAligner
 import java.io.ByteArrayInputStream
 import java.io.Closeable
@@ -113,12 +115,14 @@ object ApkUtils {
      * Writes this module to [file] aligned as [applyTo] aligns, so that it has nothing left to move.
      *
      * @param progress Counts the entries as they are written, up to the number of entries of the module.
+     * @param head What [file] begins with, if entries of this module were copied into it already.
      */
-    internal fun ApkModule.writeAlignedApk(file: File, progress: TaskProgress? = null) = createApkFileWriter(file).apply {
-        zipAligner = ZipAligner().apply {
-            setDefaultAlignment(DEFAULT_ALIGNMENT)
-            setFileAlignment({ it.endsWith(LIBRARY_EXTENSION) }, LIBRARY_ALIGNMENT)
-        }
+    internal fun ApkModule.writeAlignedApk(
+        file: File,
+        progress: TaskProgress? = null,
+        head: ApkFileHead? = null
+    ) = (if (head != null) createApkFileWriter(head) else createApkFileWriter(file)).apply {
+        zipAligner = newZipAligner()
         if (progress != null) {
             setWriteProgress(object : WriteProgress {
                 override fun onCompressFile(path: String, mode: Int, writtenBytes: Long) = Unit
@@ -127,6 +131,14 @@ object ApkUtils {
             })
         }
     }.write()
+
+    /** Begins to write [file], with entries aligned as [writeAlignedApk] aligns them. */
+    internal fun newApkHead(file: File) = ApkFileHead(file, newZipAligner())
+
+    private fun newZipAligner() = ZipAligner().apply {
+        setDefaultAlignment(DEFAULT_ALIGNMENT)
+        setFileAlignment({ it.endsWith(LIBRARY_EXTENSION) }, LIBRARY_ALIGNMENT)
+    }
 
     /**
      * Applies the [PatcherResult] to the given [apkFile].
@@ -209,9 +221,7 @@ object ApkUtils {
                         targetApkZFile.add(dexFile.name, dexFile.stream, !storeDexUncompressed)
                     }
                 } finally {
-                    dexFiles.forEach { dexFile ->
-                        runCatching { dexFile.stream.close() }
-                    }
+                    dexFiles.map { it.stream }.closeAll(logger)
                 }
             }
 
@@ -434,7 +444,10 @@ object ApkUtils {
     /**
      * Reads the keystore in [keyStoreDetails], whichever [ApkSigner.KeyStoreType] it is.
      *
-     * @throws IllegalArgumentException If the keystore format is not recognized or its password is invalid.
+     * @throws IllegalArgumentException If the keystore format is not recognized or the password of a JKS
+     * or PKCS12 keystore is invalid.
+     * @throws IOException If the keystore is damaged or the password of a BKS keystore is invalid, which
+     * BouncyCastle does not tell apart. On Android that goes for a PKCS12 keystore as well.
      */
     fun readKeyStore(keyStoreDetails: KeyStoreDetails): KeyStore {
         val data = keyStoreDetails.keyStore.readBytes()
@@ -511,7 +524,8 @@ object ApkUtils {
             } else {
                 emptyList()
             }
-        } catch (_: ApkFormatException) {
+        } catch (e: ApkFormatException) {
+            logger.warning("The APK $apkFile is malformed: $e")
             emptyList()
         } catch (e: IOException) {
             logger.warning("Failed to read $apkFile for verification: $e")

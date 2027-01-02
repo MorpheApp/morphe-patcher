@@ -27,6 +27,7 @@ import com.reandroid.apk.ApkBundle
 import com.reandroid.apk.ApkModule
 import com.reandroid.app.AndroidManifest
 import com.reandroid.archive.ArchiveFile
+import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import com.reandroid.arsc.chunk.xml.ResXmlElement
 import com.reandroid.arsc.value.DataType
 import com.reandroid.utils.HexUtil
@@ -86,14 +87,16 @@ class ApkMerger(
     ) {
         outputFile.safelyDelete()
         val extracted = inputFile.isFile
-        val dir = if (extracted) extractModules(inputFile, outputFile, device, onStep) else inputFile
+        val dir = if (extracted) toTmpDir(inputFile, outputFile) else inputFile
         try {
+            if (extracted) extractModules(inputFile, dir, device, onStep)
             ApkBundle().use { bundle ->
                 bundle.setAPKLogger(StepLogger(onStep))
                 val merged = readingResources {
                     bundle.loadApkDirectory(dir, false)
                     logger.info("Found modules: " + bundle.apkModuleList.size)
-                    bundle.mergeModules(!validateModules)
+                    if (validateModules) requireSameApp(bundle.apkModuleList)
+                    bundle.mergeModules()
                 }
                 merged.use {
                     if (resDirName != null) {
@@ -163,6 +166,25 @@ class ApkMerger(
      * @param obbFiles The OBB files of the archive, see [extractObbFiles].
      */
     class MergedBundle internal constructor(val apk: File, val obbFiles: Map<String, File>)
+
+    // Android does not install such modules together either
+    private fun requireSameApp(modules: List<ApkModule>) {
+        val manifests = modules.filter { it.hasAndroidManifest() }.sortedBy { it.moduleName }
+            .associate { it.moduleName to it.androidManifest }
+
+        fun requireSame(property: String, valueOf: (AndroidManifestBlock) -> Any?) {
+            val moduleOf = LinkedHashMap<Any, String>()
+            manifests.forEach { (module, manifest) -> valueOf(manifest)?.let { moduleOf.putIfAbsent(it, module) } }
+            if (moduleOf.size > 1) {
+                throw IOException(
+                    "The modules do not belong together, their $property differs: " +
+                            moduleOf.entries.joinToString { (value, module) -> "$value ($module)" }
+                )
+            }
+        }
+        requireSame("package name") { it.packageName }
+        requireSame("version code") { manifest -> manifest.versionCode?.let { manifest.longVersionCode() } }
+    }
 
     // ARSCLib fails with these on resources it cannot make sense of, which tells the user nothing
     private inline fun <T> readingResources(block: () -> T): T = try {
@@ -289,11 +311,9 @@ class ApkMerger(
         }
     }
 
-    // Only the modules are extracted, the root of the archive being where they sit. Next to the
-    // output, which the caller can write to, rather than the archive, which may be anywhere
+    // Only the modules are extracted, the root of the archive being where they sit
     @Throws(IOException::class)
-    private fun extractModules(file: File, outputFile: File, device: TargetDevice?, onStep: (Step) -> Unit): File {
-        val dir = toTmpDir(file, outputFile)
+    private fun extractModules(file: File, dir: File, device: TargetDevice?, onStep: (Step) -> Unit) {
         logger.info("Extracting to: $dir")
         dir.mkdirs()
         val root = dir.toPath().normalize()
@@ -317,7 +337,6 @@ class ApkMerger(
                 }
             }
         }
-        return dir
     }
 
     private fun fixFilePermissions(archive: ArchiveFile) {
@@ -329,6 +348,7 @@ class ApkMerger(
         }
     }
 
+    // Next to the output, which the caller can write to, rather than the archive, which may be anywhere
     private fun toTmpDir(file: File, outputFile: File): File {
         val name = HexUtil.toHex8("tmp_", file.name.hashCode())
         val tmp = outputFile.absoluteFile.parentFile?.let { File(it, name) } ?: File(name)
@@ -358,6 +378,9 @@ class ApkMerger(
                 manifestElement.removeAttributeIf { it.name == name }
                 applicationElement.removeAttributeIf { it.name == name }
             }
+
+            // Android does not find an activity of a split that is not installed, which none is anymore
+            applicationElement.elements.forEach { it.removeAttributesWithId(ID_SPLIT_NAME) }
 
             applicationElement.removeElementsIf { element ->
                 if (element.name != AndroidManifest.TAG_meta_data) return@removeElementsIf false
@@ -411,6 +434,9 @@ class ApkMerger(
          * The directory of a bundle that holds the OBB files of the app, which patches can read.
          */
         private const val OBB_DIRECTORY = "Android/obb/"
+
+        /** `android:splitName`, absent from the public constants of ARSCLib. */
+        private const val ID_SPLIT_NAME = 0x01010549
 
         /** The line ARSCLib logs for each module it merges. */
         private val MERGING_LINE = Regex("Merging: (.+)")

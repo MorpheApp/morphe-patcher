@@ -34,13 +34,15 @@ class MutableClass(classDef: ClassDef) :
     // Methods
     private val methodsDelegate = lazy { MethodSet(this, classDef.methods.map { method -> method.toMutable() }) }
     private val _methods: MutableSet<MutableMethod> by methodsDelegate
-    private val _directMethods by lazy { _methods.filter { method -> MethodUtil.isDirect(method) }.toMutableSet() }
-    private val _virtualMethods by lazy { _methods.filter { method -> !MethodUtil.isDirect(method) }.toMutableSet() }
+    private val _directMethods by lazy { MembersOfKind(_methods) { method -> MethodUtil.isDirect(method) } }
+    private val _virtualMethods by lazy { MembersOfKind(_methods) { method -> !MethodUtil.isDirect(method) } }
 
     // Fields
-    private val _fields by lazy { classDef.fields.map { field -> field.toMutable() }.toMutableSet() }
-    private val _staticFields by lazy { _fields.filter { field -> FieldUtil.isStatic(field) }.toMutableSet() }
-    private val _instanceFields by lazy { _fields.filter { field -> !FieldUtil.isStatic(field) }.toMutableSet() }
+    private val _fields: MutableSet<MutableField> by lazy {
+        MemberSet(classDef.fields.map { field -> field.toMutable() })
+    }
+    private val _staticFields by lazy { MembersOfKind(_fields) { field -> FieldUtil.isStatic(field) } }
+    private val _instanceFields by lazy { MembersOfKind(_fields) { field -> !FieldUtil.isStatic(field) } }
 
     /**
      * If the mutable methods were created. Until then, the methods
@@ -61,27 +63,80 @@ class MutableClass(classDef: ClassDef) :
     }
 
     /**
+     * The methods or the fields of a mutable class.
+     *
+     * A member can change after it was added, such as when it is given another name. This changes its hash
+     * code, after which a hash set does not find it, so the members are in a list.
+     */
+    private open class MemberSet<T>(members: List<T>) : AbstractMutableSet<T>() {
+        private val members = members.distinct().toMutableList()
+
+        override val size: Int
+            get() = members.size
+
+        override fun contains(element: T): Boolean = members.contains(element)
+
+        override fun add(element: T): Boolean = !members.contains(element) && members.add(element)
+
+        override fun remove(element: T): Boolean = members.remove(element)
+
+        override fun iterator(): MutableIterator<T> = members.iterator()
+    }
+
+    /**
      * The methods of a mutable class, which tells the class when a method is added,
      * and tells each added method about the class.
      */
     private class MethodSet(
         private val owner: MutableClass,
         methods: List<MutableMethod>
-    ) : LinkedHashSet<MutableMethod>(methods.size * 2) {
+    ) : MemberSet<MutableMethod>(methods) {
         init {
-            methods.forEach { method -> addWithoutChange(method) }
-        }
-
-        private fun addWithoutChange(method: MutableMethod): Boolean {
-            if (!super.add(method)) return false
-            method.addOwner(owner)
-            return true
+            forEach { method -> method.addOwner(owner) }
         }
 
         override fun add(element: MutableMethod): Boolean {
-            if (!addWithoutChange(element)) return false
+            if (!super.add(element)) return false
+            element.addOwner(owner)
             owner.methodsChanged(ChangeStamps.next())
             return true
+        }
+    }
+
+    /**
+     * The members of a class that are of one kind, such as the virtual methods.
+     *
+     * These are the members of the class and not a copy of them, since the DEX writer reads the members by
+     * their kind. A member added to or removed from either set is also added to or removed from the other,
+     * and a member whose access flags change can become one of another kind.
+     *
+     * Iterating goes over the members there are when it starts, so members can be added while iterating.
+     */
+    private class MembersOfKind<T>(
+        private val members: MutableSet<T>,
+        private val isOfKind: (T) -> Boolean
+    ) : AbstractMutableSet<T>() {
+        override val size: Int
+            get() = members.count(isOfKind)
+
+        override fun contains(element: T): Boolean = isOfKind(element) && members.contains(element)
+
+        override fun add(element: T): Boolean = members.add(element)
+
+        override fun remove(element: T): Boolean = isOfKind(element) && members.remove(element)
+
+        override fun iterator(): MutableIterator<T> {
+            val iterator = members.filterTo(ArrayList(), isOfKind).iterator()
+            return object : MutableIterator<T> by iterator {
+                private var last: T? = null
+
+                override fun next(): T = iterator.next().also { last = it }
+
+                override fun remove() {
+                    iterator.remove()
+                    members.remove(last!!)
+                }
+            }
         }
     }
 

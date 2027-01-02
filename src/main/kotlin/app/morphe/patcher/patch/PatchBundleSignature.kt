@@ -84,8 +84,8 @@ object PatchBundleSignature {
         val (publicKey, signature) = try {
             require(parts.size == 3)
             Ed25519PublicKeyParameters(decoder.decode(parts[1])) to decoder.decode(parts[2])
-        } catch (_: IllegalArgumentException) {
-            throw SecurityException("The signature of the patch bundle $file is malformed")
+        } catch (exception: IllegalArgumentException) {
+            throw SecurityException("The signature of the patch bundle $file is malformed", exception)
         }
 
         val verified = Ed25519Signer().run {

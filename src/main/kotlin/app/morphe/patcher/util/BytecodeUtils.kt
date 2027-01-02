@@ -30,12 +30,8 @@ package app.morphe.patcher.util
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.InstructionFilter
-import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.externalLabelIndex
-import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.extensions.InstructionExtensions.removeInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.PatchException
@@ -57,6 +53,7 @@ import com.android.tools.smali.dexlib2.iface.reference.Reference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.util.MethodUtil
+import com.android.tools.smali.util.StringUtils
 
 /**
  * Iterate across all method indexes that match an [InstructionFilter].
@@ -152,26 +149,7 @@ fun MutableMethod.addInstructionsAtControlFlowLabel(
     instructions: String,
     vararg externalLabels: ExternalLabel
 ) {
-    // Resolve the label indices before the original instruction is duplicated,
-    // and move labels at or after the insert index past the duplicated instruction.
-    // A label for the original instruction then points to the duplicate, which is kept.
-    val adjustedLabels = externalLabels.map { label ->
-        val targetIndex = externalLabelIndex(label)
-        ExternalLabel(label.name, if (targetIndex >= insertIndex) targetIndex + 1 else targetIndex)
-    }.toTypedArray()
-
-    // Duplicate original instruction and add to +1 index.
-    addInstruction(insertIndex + 1, getInstruction(insertIndex))
-
-    // Add patch code at same index as duplicated instruction,
-    // so it uses the original instruction control flow label.
-    addInstructions(insertIndex + 1, instructions, *adjustedLabels)
-
-    // Remove original non duplicated instruction.
-    removeInstruction(insertIndex)
-
-    // Original instruction is now after the inserted patch instructions,
-    // and the original control flow label is on the first instruction of the patch code.
+    addInstructions(insertIndex, instructions, externalLabels, atLabel = true)
 }
 
 /**
@@ -240,7 +218,7 @@ fun Method.cloneParameters() = cloneParameters(
  */
 internal fun Method.cloneParameters(mutableClass : MutableClass) : MutableMethod {
     check (!AccessFlags.STATIC.isSet(accessFlags) || parameters.isNotEmpty()) {
-        "Static method has no no parameter registers to preserve"
+        "Static method has no parameter registers to preserve"
     }
 
     val clonedMethod = cloneMutable(
@@ -363,9 +341,12 @@ fun Method.cloneMutable(
             var destReg = oldFirstParameterRegister
             var pReg = 0
 
+            // The destination register of /from16 is at most v255.
+            fun moveFormat() = if (destReg > 255) "/16" else "/from16"
+
             // Handle `this`.
             if (isNotStatic) {
-                addInstructions(insertIndex++, "move-object/from16 v$destReg, p0")
+                addInstructions(insertIndex++, "move-object${moveFormat()} v$destReg, p0")
                 addedInstructions++
                 destReg += 1
                 pReg += 1
@@ -374,20 +355,20 @@ fun Method.cloneMutable(
             // Handle method parameters.
             for (parameter in parameters) {
                 val opcode = when (parameter.type) {
-                    "J", "D" -> "move-wide/from16"
+                    "J", "D" -> "move-wide"
                     else -> {
                         if (parameter.type.startsWith('L') || parameter.type.startsWith('[')) {
-                            "move-object/from16"
+                            "move-object"
                         } else {
-                            "move/from16"
+                            "move"
                         }
                     }
                 }
 
-                addInstructions(insertIndex++, "$opcode v$destReg, p$pReg")
+                addInstructions(insertIndex++, "$opcode${moveFormat()} v$destReg, p$pReg")
                 addedInstructions++
 
-                val width = if (opcode.startsWith("move-wide")) 2 else 1
+                val width = if (opcode == "move-wide") 2 else 1
                 destReg += width
                 pReg += width
             }
@@ -740,7 +721,7 @@ fun MutableMethod.returnLate(value: Void?) {
 private fun MutableMethod.overrideReturnValue(value: String?, returnLate: Boolean) {
     val instructions = if (value != null && (returnType == "Ljava/lang/String;" || returnType == "Ljava/lang/CharSequence;")) {
         """
-            const-string v0, "$value"
+            const-string v0, "${StringUtils.escapeString(value)}"
             return-object v0
         """
     } else when (returnType.first()) {
@@ -756,21 +737,22 @@ private fun MutableMethod.overrideReturnValue(value: String?, returnLate: Boolea
             "return-void"
         }
 
-        'B', 'Z' -> {
+        'Z' -> {
             """
                 const/4 v0, $value
                 return v0
             """
         }
 
-        'S', 'C' -> {
+        'B', 'S' -> {
             """
                 const/16 v0, $value
                 return v0
             """
         }
 
-        'I', 'F' -> {
+        // A char is unsigned, and const/16 changes a char above 0x7fff to a negative number.
+        'C', 'I', 'F' -> {
             """
                 const v0, $value
                 return v0
@@ -800,6 +782,11 @@ private fun MutableMethod.overrideReturnValue(value: String?, returnLate: Boolea
             addInstructionsAtControlFlowLabel(index, instructions)
         }
     } else {
+        // A method that only throws can have fewer registers than the value it is declared to return.
+        val missingRegisters = 2 - implementation!!.registerCount
+        if (missingRegisters > 0 && (returnType == "J" || returnType == "D")) {
+            addRegistersBeforeParameters(missingRegisters)
+        }
         addInstructions(0, instructions)
     }
 }
@@ -808,7 +795,7 @@ private fun MutableMethod.overrideReturnValue(value: String?, returnLate: Boolea
  * Remove the given AccessFlags from the field.
  */
 fun MutableField.removeFlags(vararg flags: AccessFlags) {
-    val bitField = flags.map { it.value }.reduce { acc, flag -> acc or flag }
+    val bitField = flags.fold(0) { acc, flag -> acc or flag.value }
     this.accessFlags = this.accessFlags and bitField.inv()
 }
 

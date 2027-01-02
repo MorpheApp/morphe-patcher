@@ -1,16 +1,16 @@
 [versions]
 android = "4.1.1.4"
 android-tools = "9.1.1"
-arsclib = "07bc67108b"
-bcpkix-jdk18on = "1.77"
+arsclib = "cee82d6692"
+bcpkix-jdk18on = "1.87"
 binary-compatibility-validator = "0.18.2"
-guava = "33.5.0-jre"
+guava = "33.8.0-jre"
 junit = "5.10.1"
 kotlin = "2.4.21"
 kotlinx-coroutines-core = "1.10.2"
 maven-publish = "0.37.0"
 mockk = "1.14.13"
-smali = "a68ae1212f"
+smali = "3f70846653"
 
 [libraries]
 android = { module = "com.google.android:android", version.ref = "android" }

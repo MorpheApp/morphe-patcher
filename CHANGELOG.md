@@ -1,3 +1,104 @@
+# [2.10.0-dev.7](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.6...v2.10.0-dev.7) (2027-01-01)
+
+
+### Bug Fixes
+
+* Add smali to the compile classpath of projects that use the patcher ([0d520ab](https://github.com/MorpheApp/morphe-patcher/commit/0d520ab83acc3017dbfc22caa15d09c4a879bfcd))
+
+# [2.10.0-dev.6](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.5...v2.10.0-dev.6) (2027-01-01)
+
+
+### Features
+
+* Find what sets or uses the value of a register ([1cd668d](https://github.com/MorpheApp/morphe-patcher/commit/1cd668d65fa9a2398448daf78f50cbb16fbf1a38))
+
+# [2.10.0-dev.5](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.4...v2.10.0-dev.5) (2027-01-01)
+
+
+### Features
+
+* Check the types of registers when verifying DEX files ([#363](https://github.com/MorpheApp/morphe-patcher/issues/363)) ([c99a081](https://github.com/MorpheApp/morphe-patcher/commit/c99a081410db1bb5b6db88ac074a7a7a2ebdfd22))
+
+# [2.10.0-dev.4](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.3...v2.10.0-dev.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* Update ARSCLib and smali dependencies ([2ade418](https://github.com/MorpheApp/morphe-patcher/commit/2ade418b15b4ec346ab4fb6a2eb4c9afbf845f06))
+
+
+### Performance Improvements
+
+* Add inline smali without the smali parser ([1f3cb26](https://github.com/MorpheApp/morphe-patcher/commit/1f3cb2617826676ad1257a338656cd197aeb05fa))
+* Encode the resources in less time ([603880a](https://github.com/MorpheApp/morphe-patcher/commit/603880ab52a3640b668ab780e01d0b75a44194bd))
+* Find the live registers of a method seven times faster ([2f62332](https://github.com/MorpheApp/morphe-patcher/commit/2f62332200fb0052ad37fae7b8c43d65cc527029))
+* Match fingerprints on all cores and against fewer changed classes ([029ee0a](https://github.com/MorpheApp/morphe-patcher/commit/029ee0abfa6731efabf7494867b5408c3a7fb83a))
+* Read the resources in the background ([0b3ee83](https://github.com/MorpheApp/morphe-patcher/commit/0b3ee832985b8a9ab7360566da9188f8f43b93d9))
+* Write the APK and the DEX files on all cores ([23cb1b9](https://github.com/MorpheApp/morphe-patcher/commit/23cb1b9f61dbb718115dc3f9c525959641056843))
+
+# [2.10.0-dev.3](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.2...v2.10.0-dev.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* Update smali to write valid DEX files of version 041 and newer ([145c7ed](https://github.com/MorpheApp/morphe-patcher/commit/145c7ed5d348c06854776309dc8b7c1c6327cf22))
+
+# [2.10.0-dev.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.10.0-dev.1...v2.10.0-dev.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* Accept every position of a float slider with a fine step ([4f994da](https://github.com/MorpheApp/morphe-patcher/commit/4f994da0ca9d727db9e0bc53c8fa507f2b1628ff))
+* Accept multi-dimensional arrays in smali method and field signatures ([2d3891e](https://github.com/MorpheApp/morphe-patcher/commit/2d3891ed6936af61754b1a1509f888686c51c4d5))
+* Clear the matches of fingerprints declared on several threads ([b33f66a](https://github.com/MorpheApp/morphe-patcher/commit/b33f66a8eff3581e58e9d66b55d16e3af755b837))
+* Clone methods that have parameter registers above v255 ([6d7eec9](https://github.com/MorpheApp/morphe-patcher/commit/6d7eec9236e3cabe4e0c8ffc3f6bf7b0e5cccc07))
+* Compare versions with large numbers and different pre-releases ([2f6d868](https://github.com/MorpheApp/morphe-patcher/commit/2f6d868767be08aca4b979c1d5662208d6c7da00))
+* Correct several problems of merging split APKs ([a04aa32](https://github.com/MorpheApp/morphe-patcher/commit/a04aa32721f1b8239153d29afc11628efa08bc2d))
+* Correct several problems of XML documents ([eab10fd](https://github.com/MorpheApp/morphe-patcher/commit/eab10fdd2b3cd3bb80a5843869f882a635e184ee))
+* Create signing certificates with a valid serial number and any name ([da7edc7](https://github.com/MorpheApp/morphe-patcher/commit/da7edc70944ac459d7ce482f44bafc46095bbb0a))
+* Declare the resources and ids of patches as aapt does ([76c0e18](https://github.com/MorpheApp/morphe-patcher/commit/76c0e18ebcc834b8a016815b1cb65d88e1d7f3ae))
+* Do not take a module named database for the base of a split archive ([8fb520d](https://github.com/MorpheApp/morphe-patcher/commit/8fb520d601b04385130d41b463c167f6512a209b))
+* Find inherited members in addPatchInterface ([cb2aaf5](https://github.com/MorpheApp/morphe-patcher/commit/cb2aaf55b376c01f612535fc29589f970317f337))
+* Keep the language splits of bundles named after obsolete language codes ([1fc5351](https://github.com/MorpheApp/morphe-patcher/commit/1fc53512baf70dbdbb3c3ef9a01c0921e95fe824))
+* Keep the match of the class fingerprint when all methods are matched ([a833910](https://github.com/MorpheApp/morphe-patcher/commit/a833910ddd7d0ca374011b8fdd46f953639c7858))
+* Keep the native libraries of the next ABI if a bundle lacks the preferred one ([5142075](https://github.com/MorpheApp/morphe-patcher/commit/51420759b0adf5269cda97203246a4613a821660))
+* Leave out deleted resource directories and stripped architectures ([24d4a2e](https://github.com/MorpheApp/morphe-patcher/commit/24d4a2ebaddcc5034ed8c876bfc56788ebe2a07d))
+* Log exceptions that were ignored ([9ade4eb](https://github.com/MorpheApp/morphe-patcher/commit/9ade4eb6aee438cb08b4042f16afceb4644b2925))
+* Match fingerprint strings no matter the order they are declared in ([d407f61](https://github.com/MorpheApp/morphe-patcher/commit/d407f61d0878a83bdfec53d368debfc3dca093d5))
+* Name the type an option expects ([55b12a0](https://github.com/MorpheApp/morphe-patcher/commit/55b12a06ff7bb66461cc13546c90b719e7435e13))
+* Read the version of apps that declare none or keep it in the resources ([e2812c6](https://github.com/MorpheApp/morphe-patcher/commit/e2812c6fd23925b602e681e4ae28d8796331b5e5))
+* Report classes of a patch bundle that cannot be loaded ([3272a6e](https://github.com/MorpheApp/morphe-patcher/commit/3272a6eae6307ddabaeef4496c9dda22eaf517c3))
+* Report errors thrown by a patch as a failure of the patch ([042da9c](https://github.com/MorpheApp/morphe-patcher/commit/042da9c7279e570cd0e4facc538a1e6f96873730))
+* Report no bad receivers for calls that are valid ([262f7bd](https://github.com/MorpheApp/morphe-patcher/commit/262f7bd95d95404c5b7a9b131b4c0bd60897116a))
+* Return a long or double early from a method with one register ([e51fdc7](https://github.com/MorpheApp/morphe-patcher/commit/e51fdc746a8acf9c150f6b53dfe256a15b4f03e6))
+* Return null from matchOrNull if the class fingerprint does not match ([5f9af2e](https://github.com/MorpheApp/morphe-patcher/commit/5f9af2e0146b79e78e784ffe4352c272dc5d86e0))
+* Say what is wrong with smali code that has a syntax error ([6901bbd](https://github.com/MorpheApp/morphe-patcher/commit/6901bbd82dbf43f2787da337b16154cf495cf985))
+* Update ARSCLib and smali dependencies ([39f3f2f](https://github.com/MorpheApp/morphe-patcher/commit/39f3f2f73509e916709c3eff11d555be6941528a))
+* Verify patched apps that declare an Android version older than 7 ([2b80235](https://github.com/MorpheApp/morphe-patcher/commit/2b80235cc123e24b6dccd3808bdb105d488798c4))
+* Write every method and field added to a class ([62786bf](https://github.com/MorpheApp/morphe-patcher/commit/62786bf1709956ce488b991f158721839fbe2400))
+
+# [2.10.0-dev.1](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.2...v2.10.0-dev.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* Add code at the control flow label of a switch or a distant goto ([8ed03f7](https://github.com/MorpheApp/morphe-patcher/commit/8ed03f7edfe7eb2e28dc0998e7d7c993f9c1c0d0))
+* Add the try blocks of added code ([e25f728](https://github.com/MorpheApp/morphe-patcher/commit/e25f728f6dfc39e936f65a87fd955e0bd3d29d09))
+* Compare a string with a type reference as equal if the text is the same ([0abec49](https://github.com/MorpheApp/morphe-patcher/commit/0abec492732e4b02b37a75f6363cf7cb742e2385))
+* Do not use up a register if getFreeRegister4Bit fails ([a4300b0](https://github.com/MorpheApp/morphe-patcher/commit/a4300b012b25230406b1d23ebd0938631340ec5d))
+* Jump to the added code from the cases of an added switch ([ce44121](https://github.com/MorpheApp/morphe-patcher/commit/ce441219c8a23beb5f4abc37ba39b9f8c8047cfc))
+* Keep the labels of added code if a payload is aligned differently ([2012dc7](https://github.com/MorpheApp/morphe-patcher/commit/2012dc7c73af857dd30054f469a4bfe9240e59a7))
+* Keep the labels of instructions replaced with replaceInstructions ([0f97f81](https://github.com/MorpheApp/morphe-patcher/commit/0f97f81fad82d5d8311a288eb60b40cb7cf060e2))
+* Match instance-of with the old instanceOf functions ([02db189](https://github.com/MorpheApp/morphe-patcher/commit/02db189d42df5b9c4df68e42db3878c3d7f562e0))
+* Return any byte or char value with returnEarly and returnLate ([9c07ad9](https://github.com/MorpheApp/morphe-patcher/commit/9c07ad952abc650287b2293063dd36f12d31f469))
+* Return strings with special characters with returnEarly and returnLate ([cbb489a](https://github.com/MorpheApp/morphe-patcher/commit/cbb489a3f8bffdc58b15fdcb6d7f0461b820d401))
+* Support invoke-polymorphic and invoke-custom in added code ([cef69f3](https://github.com/MorpheApp/morphe-patcher/commit/cef69f38da4a4fc7a3ca6499ca720670bad30ae8))
+
+
+### Features
+
+* Add `namedDependencies` to list the patches applied with a patch ([a4aee43](https://github.com/MorpheApp/morphe-patcher/commit/a4aee433b4be3f68c6e06890a3a9685f5dd3cee5))
+
 ## [2.9.2](https://github.com/MorpheApp/morphe-patcher/compare/v2.9.1...v2.9.2) (2026-12-27)
 
 

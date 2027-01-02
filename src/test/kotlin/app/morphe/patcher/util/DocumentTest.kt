@@ -8,8 +8,12 @@ package app.morphe.patcher.util
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import org.xml.sax.InputSource
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.StringReader
+import java.io.StringWriter
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -129,13 +133,31 @@ internal object DocumentTest {
         tempFile.writeText(simpleXml)
 
         val document1 = Document(tempFile)
-        @Suppress("UNUSED_VARIABLE")
         val document2 = Document(tempFile)
+        document1.documentElement.setAttribute("from", "1")
+        document2.documentElement.setAttribute("from", "2")
 
         // First close should fail because another instance is reading
         assertThrows<IllegalStateException> {
             document1.close()
         }
+
+        // The file is not blocked for the other instance, nor for one a later patch opens.
+        document2.close()
+        Document(tempFile).use { assertEquals("2", it.documentElement.getAttribute("from")) }
+    }
+
+    @Test
+    fun `Document is written once when it is closed twice`() {
+        val tempFile = File(tempDir, "closed.xml")
+        tempFile.writeText(simpleXml)
+
+        Document(tempFile).use { document ->
+            document.close()
+            tempFile.writeText("<later/>")
+        }
+
+        assertEquals("<later/>", tempFile.readText())
     }
 
     @Test
@@ -322,5 +344,23 @@ internal object DocumentTest {
 
         assertNotNull(document.documentElement)
         assertEquals(1, document.getElementsByTagName("element").length)
+    }
+
+    @Test
+    fun `Document saves the document type, processing instructions and entities`() {
+        listOf(
+            "<!DOCTYPE root>",
+            "<!DOCTYPE root SYSTEM \"root.dtd\">",
+            "<!DOCTYPE root PUBLIC \"-//Test//EN\" \"root.dtd\">",
+            "<!DOCTYPE root [<!ENTITY name 'value'>]>"
+        ).forEach { documentType ->
+            val document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .apply { setEntityResolver { _, _ -> InputSource(StringReader("")) } }
+                .parse("<?xml version=\"1.0\"?>$documentType<?target data?><root><?empty?></root>".byteInputStream())
+
+            val written = StringWriter().also { XmlWriter(it).writeDocument(document) }.toString()
+            assertEquals(documentType, Regex("<!DOCTYPE.*?>(?=<\\?target)", RegexOption.DOT_MATCHES_ALL).find(written)?.value?.replace(Regex("\\s*]"), "]"))
+            assertTrue(written.endsWith("<?target data?><root><?empty?></root>"), written)
+        }
     }
 }

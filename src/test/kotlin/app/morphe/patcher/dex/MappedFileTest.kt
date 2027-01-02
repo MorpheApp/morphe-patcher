@@ -156,4 +156,23 @@ internal class MappedFileTest {
             mapped.buffer.getInt(0)
         }
     }
+
+    @Test
+    fun `the mapping used on Android reads and writes the file`() {
+        file.writeBytes(ByteArray(64) { it.toByte() })
+
+        // Only used without the FFM API, which the tests can have.
+        val constructor = Class.forName("app.morphe.patcher.dex.RandomAccessMappedFile")
+            .getConstructor(File::class.java).apply { isAccessible = true }
+        val mapped = constructor.newInstance(file) as MappedFile
+        assertEquals(file, mapped.originalFile)
+        assertEquals(64, mapped.buffer.capacity())
+        assertEquals(5, mapped.buffer.get(5))
+        mapped.buffer.put(5, 100)
+        mapped.force()
+        mapped.close()
+        mapped.close()
+
+        assertEquals(100, file.readBytes()[5])
+    }
 }

@@ -106,7 +106,9 @@ internal class ResourceXmlStore(private val host: ResourceXmlHost) {
         val isValues = isValuesPath(alias)
         if (!copy && !isValues) throw IllegalArgumentException("Only a values file can be opened without reading it: $path")
 
-        if (decoder == null || !alias.startsWith("res/")) return openText(Key(pkg, alias), host.file(path, pkg, copy), isValues)
+        if (decoder == null || !alias.startsWith("res/")) {
+            return openText(Key(pkg, alias), host.file(path, pkg, copy), isValues && !copy)
+        }
 
         val decodablePackage = decoder.packages[pkg] ?: throw PatchException("Package $pkg not found")
         val key = Key(pkg, alias)
@@ -149,6 +151,9 @@ internal class ResourceXmlStore(private val host: ResourceXmlHost) {
         return openBinary(key, state)
     }
 
+    /**
+     * Marks a file as open, which is left for last when opening it, as nothing closes a file that could not be read.
+     */
     private fun claim(key: Key) {
         if (!open.add(key)) {
             throw IllegalStateException("${key.path} is already open. Close it before opening it again.")
@@ -172,8 +177,8 @@ internal class ResourceXmlStore(private val host: ResourceXmlHost) {
         edits: ValuesEdits,
         copy: Boolean
     ): ResourceXml {
-        claim(key)
         val table = if (copy) decodablePackage.valuesFiles[key.path]?.let { decoder.valuesTable(decodablePackage, it) } else null
+        claim(key)
         return ValuesXmlDocument(table, edits) {
             synchronized(this) {
                 if (edits.isEmpty) values.remove(key)
@@ -191,8 +196,7 @@ internal class ResourceXmlStore(private val host: ResourceXmlHost) {
             file.parentFile?.mkdirs()
             file.writeText("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n</resources>\n")
         }
-        claim(key)
-        return TextXmlDocument.read(file) { closed(key) }
+        return TextXmlDocument.read(file) { closed(key) }.also { claim(key) }
     }
 
     private fun closed(key: Key) {
@@ -217,8 +221,8 @@ internal class ResourceXmlStore(private val host: ResourceXmlHost) {
             writeOutManifest()
             return
         }
-        val pkg = packageName ?: host.packageName
-        writeOutWhere { it.packageName == pkg && it.path == alias }
+        val key = Key(packageName ?: host.packageName, alias)
+        if (key in binary || key in values) writeOutWhere { it == key }
     }
 
     /**
@@ -296,7 +300,7 @@ internal class ResourceXmlStore(private val host: ResourceXmlHost) {
         val file = decodablePackage.directory.resolve(edits.path)
         file.parentFile.mkdirs()
         val document = TextXmlDocument.detached("resources")
-        edits.elements.values.forEach { document.root.insertNode(document.root.children.size, it.copyTo(document)) }
+        edits.elements.values.forEach { document.root.appendNode(it.copyTo(document)) }
         file.utf8Writer().use { document.root.writeDocument(it) }
 
         if (edits.path in decodablePackage.valuesFiles) {

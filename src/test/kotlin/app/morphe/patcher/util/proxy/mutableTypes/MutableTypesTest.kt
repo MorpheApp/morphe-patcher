@@ -11,6 +11,9 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableField.Companion.toMutab
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethodParameter.Companion.toMutable
 import app.morphe.patcher.util.proxy.mutableTypes.MutableAnnotationElement.Companion.toMutable
+import app.morphe.patcher.util.smali.assembleClass
+import app.morphe.patcher.util.smali.assembleMethod
+import app.morphe.patcher.util.smali.writeAndRead
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
@@ -24,8 +27,14 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableArrayEncodedValue
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableStringEncodedValue
 import com.android.tools.smali.dexlib2.AnnotationVisibility
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11n
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11x
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableTypeReference
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -277,6 +286,131 @@ internal object MutableClassTest {
         assertEquals(2, mutableClass.methods.size)
         assertEquals(1, mutableClass.directMethods.size)
         assertEquals(1, mutableClass.virtualMethods.size)
+    }
+
+    private fun classWithMembersOfEachKind() = assembleClass(
+        """
+            .class public LTest;
+            .super Ljava/lang/Object;
+            .field public static staticField:I
+            .field public instanceField:I
+            .method private direct()V
+                .registers 1
+                return-void
+            .end method
+            .method public virtual()V
+                .registers 1
+                return-void
+            .end method
+        """.trimIndent()
+    ).toMutable().apply {
+        // A patch that uses the members of each kind before the class is changed.
+        assertEquals(listOf("staticField"), staticFields.map { it.name })
+        assertEquals(listOf("instanceField"), instanceFields.map { it.name })
+        assertEquals(listOf("direct"), directMethods.map { it.name })
+        assertEquals(listOf("virtual"), virtualMethods.map { it.name })
+    }
+
+    private fun field(name: String, accessFlags: Int = AccessFlags.PUBLIC.value) =
+        ImmutableField("LTest;", name, "I", accessFlags, null, null, null).toMutable()
+
+    private fun method(name: String, accessFlags: Int = AccessFlags.PUBLIC.value) =
+        assembleMethod(registers = 1, "return-void", static = false).apply {
+            setName(name)
+            setAccessFlags(accessFlags)
+        }
+
+    @Test
+    fun `members added to a class are written with their kind`() {
+        val mutableClass = classWithMembersOfEachKind()
+
+        mutableClass.fields += field("addedField")
+        mutableClass.fields += field("addedStaticField", AccessFlags.PUBLIC.value or AccessFlags.STATIC.value)
+        mutableClass.instanceFields += field("addedInstanceField")
+        mutableClass.methods += method("addedMethod")
+        mutableClass.methods += method("addedDirectMethod", AccessFlags.PRIVATE.value)
+        mutableClass.virtualMethods += method("addedVirtualMethod")
+
+        listOf(mutableClass, writeAndRead(mutableClass.forWriting())).forEach { classDef ->
+            assertEquals(
+                setOf("staticField", "addedStaticField"),
+                classDef.staticFields.map { it.name }.toSet()
+            )
+            assertEquals(
+                setOf("instanceField", "addedField", "addedInstanceField"),
+                classDef.instanceFields.map { it.name }.toSet()
+            )
+            assertEquals(5, classDef.fields.count())
+            assertEquals(
+                setOf("direct", "addedDirectMethod"),
+                classDef.directMethods.map { it.name }.toSet()
+            )
+            assertEquals(
+                setOf("virtual", "addedMethod", "addedVirtualMethod"),
+                classDef.virtualMethods.map { it.name }.toSet()
+            )
+            assertEquals(5, classDef.methods.count())
+        }
+    }
+
+    @Test
+    fun `members removed from a class are not written`() {
+        val mutableClass = classWithMembersOfEachKind()
+
+        assertTrue(mutableClass.methods.removeIf { it.name == "virtual" })
+        assertTrue(mutableClass.directMethods.removeIf { it.name == "direct" })
+        assertTrue(mutableClass.fields.remove(mutableClass.staticFields.single()))
+        mutableClass.instanceFields.clear()
+
+        listOf(mutableClass, writeAndRead(mutableClass.forWriting())).forEach { classDef ->
+            assertEquals(emptyList(), classDef.methods.toList())
+            assertEquals(emptyList(), classDef.fields.toList())
+        }
+    }
+
+    @Test
+    fun `a method is written with the kind its access flags have`() {
+        val mutableClass = classWithMembersOfEachKind()
+
+        mutableClass.directMethods.single().setAccessFlags(AccessFlags.PUBLIC.value)
+
+        listOf(mutableClass, writeAndRead(mutableClass.forWriting())).forEach { classDef ->
+            assertEquals(emptyList(), classDef.directMethods.toList())
+            assertEquals(setOf("direct", "virtual"), classDef.virtualMethods.map { it.name }.toSet())
+        }
+    }
+
+    @Test
+    fun `members can be added while iterating over the members of a kind`() {
+        val mutableClass = classWithMembersOfEachKind()
+
+        mutableClass.virtualMethods.forEach { mutableClass.methods += method("${it.name}Copy") }
+        mutableClass.instanceFields.forEach { mutableClass.fields += field("${it.name}Copy") }
+
+        assertEquals(listOf("virtual", "virtualCopy"), mutableClass.virtualMethods.map { it.name })
+        assertEquals(listOf("instanceField", "instanceFieldCopy"), mutableClass.instanceFields.map { it.name })
+    }
+
+    @Test
+    fun `a renamed member is still found in its class`() {
+        val mutableClass = classWithMembersOfEachKind()
+        val method = mutableClass.virtualMethods.single()
+        val field = mutableClass.staticFields.single()
+
+        method.setName("renamed")
+        field.setName("renamed")
+
+        assertTrue(method in mutableClass.methods)
+        assertTrue(field in mutableClass.fields)
+        assertFalse(mutableClass.methods.add(method), "added twice")
+        assertFalse(mutableClass.fields.add(field), "added twice")
+        // The name the members had before can be used again.
+        assertTrue(mutableClass.methods.add(method("virtual")))
+
+        assertTrue(mutableClass.methods.remove(method))
+        assertTrue(mutableClass.fields.remove(field))
+        assertEquals(listOf("direct", "virtual"), mutableClass.methods.map { it.name })
+        assertEquals(listOf("instanceField"), mutableClass.fields.map { it.name })
     }
 }
 
@@ -717,5 +851,37 @@ internal object MutableAnnotationElementTest {
         mutableElement.setName("newName")
 
         assertEquals("newName", mutableElement.name)
+    }
+
+    @Test
+    fun `swapped instructions and added catch blocks of a method are written`() {
+        val method = ImmutableMethod(
+            "LTest;", "test", null, "V", AccessFlags.PUBLIC.value or AccessFlags.STATIC.value, null, null,
+            ImmutableMethodImplementation(
+                1,
+                listOf(
+                    ImmutableInstruction10x(Opcode.NOP),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ImmutableInstruction11x(Opcode.MOVE_EXCEPTION, 0),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID)
+                ),
+                null, null
+            )
+        ).toMutable()
+        val implementation = method.implementation!!
+
+        implementation.swapInstructions(0, 1)
+        assertEquals(listOf(Opcode.CONST_4, Opcode.NOP), implementation.instructions.take(2).map { it.opcode })
+
+        val (start, middle, end, handler) = listOf(0, 1, 2, 3).map(implementation::newLabelForIndex)
+        implementation.addCatch("Ljava/lang/Exception;", start, middle, handler)
+        implementation.addCatch(ImmutableTypeReference("Ljava/lang/Error;"), start, middle, handler)
+        implementation.addCatch(middle, end, handler)
+
+        assertEquals(
+            listOf("0 Ljava/lang/Exception;", "0 Ljava/lang/Error;", "1 null"),
+            implementation.tryBlocks.map { "${it.startCodeAddress} ${it.exceptionHandlers.single().exceptionType}" }
+        )
     }
 }

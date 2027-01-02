@@ -8,22 +8,27 @@
 
 package app.morphe.patcher.util.smali
 
-import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.util.numberOfParameterRegisters
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
-import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.writer.builder.DexBuilder
-import com.android.tools.smali.smali.LexerErrorInterface
+import com.android.tools.smali.smali.InvalidToken
 import com.android.tools.smali.smali.smaliFlexLexer
 import com.android.tools.smali.smali.smaliParser
 import com.android.tools.smali.smali.smaliTreeWalker
 import org.antlr.runtime.CommonTokenStream
-import org.antlr.runtime.TokenSource
 import org.antlr.runtime.tree.CommonTreeNodeStream
 import java.io.InputStreamReader
 import java.util.*
+
+/**
+ * The API level smali code is compiled for. This is the newest level that has its own DEX version,
+ * so the code can use every instruction, such as `invoke-polymorphic` and `invoke-custom`.
+ */
+internal const val SMALI_API_LEVEL = 35
 
 private const val METHOD_TEMPLATE = """
     .class LInlineCompiler;
@@ -47,27 +52,64 @@ class InlineSmaliCompiler {
             registers: Int,
             forStaticMethod: Boolean
         ): List<BuilderInstruction> = compileMethod(instructions, parameters, registers, forStaticMethod)
-            .instructions.map { it as BuilderInstruction }
+            .instructions.toList()
 
         /**
          * Compiles smali code for [method], with its parameters and registers.
          *
          * @param addedRegisters Registers to compile with in addition to the registers of [method].
-         * @return A method with the compiled code.
+         * @return The compiled code.
          */
-        internal fun compileMethod(instructions: String, method: MutableMethod, addedRegisters: Int = 0): Method = compileMethod(
+        internal fun compileMethod(
+            instructions: String,
+            method: MutableMethod,
+            addedRegisters: Int = 0
+        ): MutableMethodImplementation = compileMethod(
             instructions,
             method.parameters.joinToString("") { it },
             method.implementation!!.registerCount + addedRegisters,
             AccessFlags.STATIC.isSet(method.accessFlags)
         )
 
+        /**
+         * Compiles smali code for [method], or fails for registers that do not fit their instructions
+         * without the smali parser, which takes long only to tell what is wrong with the code.
+         *
+         * @throws UncompilableInstructionsException If the code can be compiled only after changing it with
+         * [TemporaryRegisters.prepare], or not at all.
+         */
+        internal fun compileFittingMethod(instructions: String, method: MutableMethod): MutableMethodImplementation {
+            val parameters = method.parameters.joinToString("") { it }
+            val registers = method.implementation!!.registerCount
+            val isStatic = AccessFlags.STATIC.isSet(method.accessFlags)
+
+            InlineSmaliAssembler.assemble(instructions, parameters, registers, isStatic)?.let { return it }
+            if (TemporaryRegisters.hasUnfitRegisters(instructions, registers - method.numberOfParameterRegisters)) {
+                throw UncompilableInstructionsException(
+                    "Registers do not fit their instructions:\n${instructions.trimIndent()}"
+                )
+            }
+            return parseMethod(instructions, parameters, registers, isStatic)
+        }
+
         private fun compileMethod(
             instructions: String,
             parameters: String,
             registers: Int,
             forStaticMethod: Boolean
-        ): Method {
+        ): MutableMethodImplementation =
+            InlineSmaliAssembler.assemble(instructions, parameters, registers, forStaticMethod)
+                ?: parseMethod(instructions, parameters, registers, forStaticMethod)
+
+        /**
+         * Compiles smali code with the smali parser, which supports all of the smali language.
+         */
+        internal fun parseMethod(
+            instructions: String,
+            parameters: String,
+            registers: Int,
+            forStaticMethod: Boolean
+        ): MutableMethodImplementation {
             val input =
                 METHOD_TEMPLATE.format(
                     Locale.ENGLISH,
@@ -81,9 +123,17 @@ class InlineSmaliCompiler {
                     instructions
                 )
             val reader = InputStreamReader(input.byteInputStream(), Charsets.UTF_8)
-            val lexer: LexerErrorInterface = smaliFlexLexer(reader, 15)
-            val tokens = CommonTokenStream(lexer as TokenSource)
-            val parser = smaliParser(tokens)
+            // Errors are part of the exception, instead of being printed where nobody reads them.
+            val errors = mutableListOf<String>()
+            fun describeErrors() = errors.joinToString("\n") + "\n" + instructions.trimIndent()
+
+            val lexer = smaliFlexLexer(reader, SMALI_API_LEVEL).apply { setSuppressErrors(true) }
+            val tokens = CommonTokenStream(lexer)
+            val parser = object : smaliParser(tokens) {
+                override fun emitErrorMessage(msg: String) {
+                    errors += msg
+                }
+            }
             val result = parser.smali_file()
             if (parser.numberOfSyntaxErrors > 0 || lexer.numberOfSyntaxErrors > 0) {
                 val temporaryRegisters = if (TemporaryRegisters.contains(instructions)) {
@@ -92,29 +142,30 @@ class InlineSmaliCompiler {
                 } else {
                     ""
                 }
+                tokens.tokens.filterIsInstance<InvalidToken>().forEach { token ->
+                    errors += "${lexer.getErrorHeader(token)} Error for input '${token.text}': ${token.message}"
+                }
                 throw IllegalStateException(
                     "Encountered ${parser.numberOfSyntaxErrors} parser syntax errors and ${lexer.numberOfSyntaxErrors} lexer syntax errors!" +
-                            temporaryRegisters
+                            "$temporaryRegisters\n${describeErrors()}"
                 )
             }
             val treeStream = CommonTreeNodeStream(result.tree)
             treeStream.tokenStream = tokens
             // The tree walker skips an instruction it cannot compile, such as one with a register
             // that does not fit its register field, so its errors must fail the compilation.
-            val errors = mutableListOf<String>()
             val dexGen = object : smaliTreeWalker(treeStream) {
                 override fun emitErrorMessage(msg: String) {
                     errors += msg
                 }
             }
-            dexGen.setDexBuilder(DexBuilder(Opcodes.getDefault()))
+            dexGen.setApiLevel(SMALI_API_LEVEL)
+            dexGen.setDexBuilder(DexBuilder(Opcodes.forApi(SMALI_API_LEVEL)))
             val classDef = dexGen.smali_file()
             if (errors.isNotEmpty()) {
-                throw UncompilableInstructionsException(
-                    "Could not compile the instructions:\n" + errors.joinToString("\n") + "\n" + instructions.trimIndent()
-                )
+                throw UncompilableInstructionsException("Could not compile the instructions:\n${describeErrors()}")
             }
-            return classDef.methods.first()
+            return classDef.methods.first().implementation as MutableMethodImplementation
         }
     }
 }

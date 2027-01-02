@@ -5,6 +5,7 @@
 
 package app.morphe.patcher.util
 
+import app.morphe.patcher.util.smali.SMALI_API_LEVEL
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
@@ -257,7 +258,8 @@ internal class RegisterShift(private val firstShiftedRegister: Int, private val 
     internal companion object {
         const val TWO_ADDRESS_SUFFIX = "/2addr"
 
-        private val opcodes = Opcodes.getDefault()
+        // The default opcodes do not have the range calls of invoke-polymorphic and invoke-custom.
+        private val opcodes = Opcodes.forApi(SMALI_API_LEVEL)
 
         fun Opcode.withSuffix(suffix: String): Opcode? = opcodes.getOpcodeByName(name + suffix)
 

@@ -9,13 +9,16 @@
 
 package app.morphe.patcher.dex
 
+import app.morphe.patcher.apk.ApkSigner
 import app.morphe.patcher.apk.ApkUtils
+import app.morphe.patcher.util.mapInParallel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.MethodHandleType
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.VersionMap
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.dexbacked.raw.HeaderItem
+import com.android.tools.smali.dexlib2.formatter.DexFormatter
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Field
 import com.android.tools.smali.dexlib2.iface.Method
@@ -55,21 +58,26 @@ object NoOpDexVerifier : DexVerifier {
 
 /**
  * Validates DEX files and APKs by shelling out to official Android SDK tools
- * and by performing cross-DEX class hierarchy verification using dexlib2.
+ * and by performing cross-DEX class hierarchy and register type verification using dexlib2.
  *
  * This is a **debugging-only** utility. The SDK-tool methods require the Android SDK
  * build-tools to be installed. The class hierarchy checks have no external
  * dependencies beyond dexlib2 (already on the classpath).
  *
+ * The register type check finds code that a device rejects with a `VerifyError`, such as a register that
+ * holds an object of the wrong class for a field or method. It reads the classes of Android from the newest
+ * platform that is installed in the Android SDK. Without one it still runs, but does not find a problem
+ * that depends on how the classes of Android are related.
+ *
  * Usage:
  * ```
  * val verifier = SdkDexVerifier(File("/path/to/android-sdk"))
- * verifier.verifyDexFile(File("classes.dex"))       // dexdump + d8
- * verifier.verifyDexDirectory(dexDir)               // dexdump + d8 + cross-DEX hierarchy checks
+ * verifier.verifyDexFile(File("classes.dex"))       // dexdump + d8 + register types
+ * verifier.verifyDexDirectory(dexDir)               // dexdump + d8 + cross-DEX hierarchy checks + register types
  * verifier.verifyApkFile(File("patched.apk"))       // aapt2 + apksigner + zipalign
  * ```
  *
- * @param androidSdkPath Root of the Android SDK (i.e. the directory containing `build-tools/`).
+ * @param androidSdkPath Root of the Android SDK (i.e. the directory containing `build-tools/` and `platforms/`).
  * @param buildToolsVersion Specific build-tools version to use, or `null` to auto-detect the latest.
  */
 class SdkDexVerifier(
@@ -108,12 +116,15 @@ class SdkDexVerifier(
     private val apksigner = resolveTool("apksigner")
     private val zipalign = resolveTool("zipalign")
 
+    private val androidJar = PlatformClasses.newestAndroidJar(androidSdkPath)
+
     // -------------------------------------------------------------------------
     // Public API
     // -------------------------------------------------------------------------
 
     /**
-     * Validate a single DEX file with both `dexdump` and `d8`.
+     * Validate a single DEX file with both `dexdump` and `d8`, and check what its registers hold.
+     * Classes that are in another DEX file are not known, so [verifyDexDirectory] can find more problems.
      *
      * @throws DexVerificationException if any check fails.
      */
@@ -121,6 +132,13 @@ class SdkDexVerifier(
         require(dexFile.isFile) { "DEX file does not exist: $dexFile" }
         verifyWithDexdump(dexFile)
         verifyWithD8(dexFile)
+
+        val classMap = DexBackedDexFile.fromInputStream(null, dexFile.inputStream().buffered())
+            .classes.associateBy { it.type }
+        val issues = withPlatformClasses { platformClasses ->
+            findRegisterTypeIssues(classMap, classMap.mapValues { dexFile.name }, platformClasses)
+        }
+        reportProblems(toolFailures = emptyList(), issues)
     }
 
     /**
@@ -150,25 +168,38 @@ class SdkDexVerifier(
         val toolFailures = dexFiles.flatMap { dexFile ->
             DexTool.values().mapNotNull { tool -> findToolFailure(tool, dexFile) }
         }
-        val hierarchyIssues = findHierarchyIssues(dexDir)
-        if (toolFailures.isEmpty() && hierarchyIssues.isEmpty()) return
+        withPlatformClasses { platformClasses ->
+            val issues = findIssues(dexDir, platformClasses)
+            if (toolFailures.isEmpty() && issues.isEmpty()) return
 
-        if (originalApk == null) {
-            reportProblems(toolFailures, hierarchyIssues)
-            return
-        }
+            if (originalApk == null) {
+                reportProblems(toolFailures, issues)
+                return
+            }
 
-        logger.info { "Verifying the original DEX files to find which problems are new" }
-        val originalDexDir = createTempDir("original-dex-verify-")
-        try {
-            extractDexFiles(originalApk, originalDexDir)
-            reportProblems(
-                findNewToolFailures(toolFailures, originalDexDir),
-                findNewHierarchyIssues(hierarchyIssues, originalDexDir)
-            )
-        } finally {
-            originalDexDir.deleteRecursively()
+            logger.info { "Verifying the original DEX files to find which problems are new" }
+            val originalDexDir = createTempDir("original-dex-verify-")
+            try {
+                extractDexFiles(originalApk, originalDexDir)
+                reportProblems(
+                    findNewToolFailures(toolFailures, originalDexDir),
+                    findNewIssues(issues, originalDexDir, platformClasses)
+                )
+            } finally {
+                originalDexDir.deleteRecursively()
+            }
         }
+    }
+
+    /** Runs [action] with the classes of Android, or null if no platform is installed in the Android SDK. */
+    private inline fun <T> withPlatformClasses(action: (PlatformClasses?) -> T): T {
+        if (androidJar != null) return PlatformClasses(androidJar).use(action)
+
+        logger.warning(
+            "No Android platform is installed in the Android SDK, so register types are not checked against the " +
+                "classes of Android"
+        )
+        return action(null)
     }
 
     /**
@@ -227,14 +258,19 @@ class SdkDexVerifier(
     /**
      * @return The [issues] that the original DEX files do not have.
      */
-    private fun findNewHierarchyIssues(issues: List<HierarchyIssue>, originalDexDir: File): List<HierarchyIssue> {
+    private fun findNewIssues(
+        issues: List<DexIssue>,
+        originalDexDir: File,
+        platformClasses: PlatformClasses?
+    ): List<DexIssue> {
         if (issues.isEmpty()) return emptyList()
 
-        val originalKeys = findHierarchyIssues(originalDexDir).mapTo(HashSet()) { it.key }
+        val methods = issues.filter { it.isRegisterType }.mapTo(HashSet()) { it.location }
+        val originalKeys = findIssues(originalDexDir, platformClasses, methods).mapTo(HashSet()) { it.key }
         val newIssues = issues.filter { it.key !in originalKeys }
         val ignoredCount = issues.size - newIssues.size
         if (ignoredCount > 0) {
-            logger.info("Ignored $ignoredCount class hierarchy issue(s) that the original app already has")
+            logger.info("Ignored $ignoredCount issue(s) that the original app already has")
         }
         return newIssues
     }
@@ -244,8 +280,8 @@ class SdkDexVerifier(
      *
      * @throws DexVerificationException with a report of every other problem, if there are any.
      */
-    private fun reportProblems(toolFailures: List<ToolFailure>, issues: List<HierarchyIssue>) {
-        val (warnings, hierarchyIssues) = issues.partition { it.isWarning }
+    private fun reportProblems(toolFailures: List<ToolFailure>, issues: List<DexIssue>) {
+        val (warnings, errors) = issues.partition { it.isWarning }
         if (warnings.isNotEmpty()) {
             logger.warning(buildString {
                 appendLine("Found ${warnings.size} use(s) of a method or field that does not exist, which fail if they are run:")
@@ -255,20 +291,25 @@ class SdkDexVerifier(
                 }
             })
         }
-        if (toolFailures.isEmpty() && hierarchyIssues.isEmpty()) return
+        if (toolFailures.isEmpty() && errors.isEmpty()) return
 
+        val (registerTypeIssues, hierarchyIssues) = errors.partition { it.isRegisterType }
         val report = buildString {
             toolFailures.forEach { appendLine(it.exception.message) }
-            if (hierarchyIssues.isNotEmpty()) {
-                appendLine("Cross-DEX class hierarchy verification found ${hierarchyIssues.size} issue(s):")
-                appendLine()
-                hierarchyIssues.forEachIndexed { i, issue ->
-                    appendLine("  ${i + 1}. ${issue.message}")
-                }
-            }
+            appendIssues("Cross-DEX class hierarchy verification", hierarchyIssues)
+            appendIssues("Register type verification", registerTypeIssues)
         }
         logger.severe(report)
         throw DexVerificationException(report)
+    }
+
+    private fun StringBuilder.appendIssues(check: String, issues: List<DexIssue>) {
+        if (issues.isEmpty()) return
+        appendLine("$check found ${issues.size} issue(s):")
+        appendLine()
+        issues.forEachIndexed { i, issue ->
+            appendLine("  ${i + 1}. ${issue.message}")
+        }
     }
 
     private fun findToolFailure(tool: DexTool, dexFile: File): ToolFailure? = try {
@@ -298,11 +339,11 @@ class SdkDexVerifier(
     }
 
     // -------------------------------------------------------------------------
-    // Cross-DEX class hierarchy verification (dexlib2-based)
+    // Cross-DEX class hierarchy and register type verification (dexlib2-based)
     // -------------------------------------------------------------------------
 
     /**
-     * Performs cross-DEX class hierarchy verification on all `.dex` files in [directory].
+     * Performs cross-DEX class hierarchy and register type verification on all `.dex` files in [directory].
      *
      * This catches errors that per-file tools (`dexdump`, `d8`) cannot detect, including:
      * - **Duplicate class definitions** across DEX files (undefined behavior in ART).
@@ -315,10 +356,17 @@ class SdkDexVerifier(
      *   doesn't exist or isn't actually an interface).
      * - **invoke-interface on non-interfaces** (an `invoke-interface` instruction targets a
      *   method whose defining class is not an interface).
+     * - **Wrong register types** (see [RegisterTypeVerifier]).
      *
+     * @param registerTypeMethods The [Caller.signature] of the methods to check the register types of,
+     * or null for all.
      * @return The issues found, which is empty if there are none.
      */
-    private fun findHierarchyIssues(directory: File): List<HierarchyIssue> {
+    private fun findIssues(
+        directory: File,
+        platformClasses: PlatformClasses?,
+        registerTypeMethods: Set<String>? = null
+    ): List<DexIssue> {
         require(directory.isDirectory) { "Not a directory: $directory" }
         val dexFiles = dexFilesIn(directory)
 
@@ -328,7 +376,7 @@ class SdkDexVerifier(
         //    Track which file each class came from for diagnostics.
         val classMap = HashMap<String, ClassDef>(65536)          // type -> ClassDef
         val classSourceMap = HashMap<String, String>(65536)      // type -> source filename
-        val errors = mutableListOf<HierarchyIssue>()
+        val errors = mutableListOf<DexIssue>()
 
         for (file in dexFiles) {
             val dex = DexBackedDexFile.fromInputStream(null, file.inputStream().buffered())
@@ -344,7 +392,7 @@ class SdkDexVerifier(
                         classMap[type] = classDef
                         val hollowFile = classSourceMap[type]
                         errors.add(
-                            HierarchyIssue(
+                            DexIssue(
                                 "DUPLICATE/HOLLOW", type, type,
                                 "Class $type has a hollowed-out definition in " +
                                     "$hollowFile and a real definition in ${file.name}. " +
@@ -354,7 +402,7 @@ class SdkDexVerifier(
                         classSourceMap[type] = file.name
                     } else if (!existingHollowed && newHollowed) {
                         errors.add(
-                            HierarchyIssue(
+                            DexIssue(
                                 "DUPLICATE/HOLLOW", type, type,
                                 "Class $type has a real definition in " +
                                     "${classSourceMap[type]} and a hollowed-out definition in ${file.name}. " +
@@ -363,7 +411,7 @@ class SdkDexVerifier(
                         )
                     } else {
                         errors.add(
-                            HierarchyIssue(
+                            DexIssue(
                                 "DUPLICATE", type, type,
                                 "Class $type is defined in both " +
                                     "${classSourceMap[type]} and ${file.name}. " +
@@ -383,7 +431,7 @@ class SdkDexVerifier(
             val superclass = classDef.superclass ?: continue // java.lang.Object has no super
             if (superclass !in classMap && !isFrameworkType(superclass)) {
                 errors.add(
-                    HierarchyIssue(
+                    DexIssue(
                         "MISSING_SUPER", type, superclass,
                         "Class $type (in ${classSourceMap[type]}) declares " +
                             "superclass $superclass which is not defined in any DEX file " +
@@ -401,7 +449,7 @@ class SdkDexVerifier(
                 if (ifaceDef == null) {
                     if (!isFrameworkType(ifaceType)) {
                         errors.add(
-                            HierarchyIssue(
+                            DexIssue(
                                 "MISSING_IFACE", type, ifaceType,
                                 "Class $type (in ${classSourceMap[type]}) declares " +
                                     "interface $ifaceType which is not defined in any DEX file."
@@ -412,7 +460,7 @@ class SdkDexVerifier(
                 }
                 if (!AccessFlags.INTERFACE.isSet(ifaceDef.accessFlags)) {
                     errors.add(
-                        HierarchyIssue(
+                        DexIssue(
                             "NOT_INTERFACE", type, ifaceType,
                             "Class $type (in ${classSourceMap[type]}) declares it " +
                                 "implements $ifaceType, but $ifaceType (in ${classSourceMap[ifaceType]}) " +
@@ -470,7 +518,43 @@ class SdkDexVerifier(
         if (errors.isEmpty()) {
             logger.info { "Cross-DEX class hierarchy verification: OK (${classMap.size} classes across ${dexFiles.size} files)" }
         }
-        return errors
+        return errors + findRegisterTypeIssues(classMap, classSourceMap, platformClasses, registerTypeMethods)
+    }
+
+    /**
+     * Checks what the registers hold in every method, and not only in the patched ones. A patch that changes
+     * a class can also break the code of another class that uses it.
+     *
+     * @param methods The [Caller.signature] of the methods to check, or null for all.
+     */
+    private fun findRegisterTypeIssues(
+        classMap: Map<String, ClassDef>,
+        classSourceMap: Map<String, String>,
+        platformClasses: PlatformClasses?,
+        methods: Set<String>? = null
+    ): List<DexIssue> {
+        if (methods?.isEmpty() == true) return emptyList()
+
+        val verifier = RegisterTypeVerifier(ClassHierarchy(classMap, platformClasses))
+        val issues = classMap.values.chunked(CLASSES_PER_TASK).mapInParallel { classDefs ->
+            classDefs.flatMap { classDef ->
+                val type = classDef.type
+                classDef.methods.flatMap { method ->
+                    val caller = Caller(method, type, classSourceMap[type])
+                    if (methods != null && caller.signature !in methods) return@flatMap emptyList()
+                    verifier.findProblems(method).map { problem ->
+                        DexIssue(
+                            REGISTER_TYPE, caller.signature, problem.cause,
+                            "In ${DexFormatter.INSTANCE.getMethodDescriptor(method)} (${classSourceMap[type]}): " +
+                                problem.description
+                        )
+                    }
+                }
+            }
+        }.flatten()
+
+        if (issues.isEmpty() && methods == null) logger.info { "Register type verification: OK" }
+        return issues
     }
 
     // -------------------------------------------------------------------------
@@ -539,12 +623,20 @@ class SdkDexVerifier(
     }
 
     /**
-     * `apksigner verify --verbose <apk>` — validates APK signature schemes and ZIP integrity.
+     * `apksigner verify --min-sdk-version <level> --verbose <apk>` - validates APK signature schemes and
+     * ZIP integrity.
+     *
+     * Without `--min-sdk-version`, an APK is verified for the oldest version it declares. Versions before
+     * Android 7 only know the v1 scheme, which Morphe does not sign with, as it does not support them.
      */
     private fun verifyWithApksigner(apkFile: File) {
         logger.fine { "Running apksigner verify on ${apkFile.name}" }
         exec(
-            listOf(apksigner.absolutePath, "verify", "--verbose", apkFile.absolutePath),
+            listOf(
+                apksigner.absolutePath, "verify",
+                "--min-sdk-version", ApkSigner.lowestSdkVersion(apkFile).toString(),
+                "--verbose", apkFile.absolutePath
+            ),
             toolName = "apksigner",
             targetName = apkFile.name
         )
@@ -606,14 +698,14 @@ class SdkDexVerifier(
     private class ToolFailure(val tool: DexTool, val dexFile: File, val exception: DexVerificationException)
 
     /**
-     * A problem of the class hierarchy.
+     * A problem of the class hierarchy or of the types of registers.
      *
      * @param kind The check that failed.
      * @param location The class or method that has the problem.
      * @param target What the class or method refers to.
      * @param description The problem in words, for the report.
      */
-    private class HierarchyIssue(kind: String, location: String, target: String, description: String) {
+    private class DexIssue(kind: String, val location: String, target: String, description: String) {
         /**
          * Is the same for the same problem before and after patching. The message is not, as it has
          * the name of the DEX file, and patched classes are written to a different DEX file.
@@ -627,6 +719,8 @@ class SdkDexVerifier(
          * of an app, and can have code for other versions that uses methods and fields this one does not have.
          */
         val isWarning = kind == "INVOKE_MISSING_METHOD" || kind == "FIELD_MISSING"
+
+        val isRegisterType = kind == REGISTER_TYPE
     }
 
     /**
@@ -647,6 +741,12 @@ class SdkDexVerifier(
          * release Morphe supports.
          */
         private const val D8_MIN_API = 26
+
+        /** The kind of the issues that [RegisterTypeVerifier] finds. */
+        private const val REGISTER_TYPE = "REGISTER_TYPE"
+
+        /** How many classes a task checks the register types of. An app has too many for a task each. */
+        private const val CLASSES_PER_TASK = 256
 
         /**
          * Well-known framework type prefixes that won't be present in the APK's DEX files.
@@ -738,7 +838,7 @@ class SdkDexVerifier(
             methodIndex: Map<String, Set<String>>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<HierarchyIssue>
+            errors: MutableList<DexIssue>
         ) {
             when (ref) {
                 is MethodReference -> validateMethodRef(ref, opcode, caller, callerType, classMap, classSourceMap, methodIndex, cache, errors)
@@ -769,11 +869,8 @@ class SdkDexVerifier(
             Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE
         )
 
-        private val INVOKE_INSTANCE_OPCODES = setOf(
-            Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE,
-            Opcode.INVOKE_SUPER, Opcode.INVOKE_SUPER_RANGE,
-            Opcode.INVOKE_DIRECT, Opcode.INVOKE_DIRECT_RANGE,
-            Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE
+        private val INVOKE_SUPER_OPCODES = setOf(
+            Opcode.INVOKE_SUPER, Opcode.INVOKE_SUPER_RANGE
         )
 
         private fun validateMethodRef(
@@ -785,7 +882,7 @@ class SdkDexVerifier(
             classSourceMap: Map<String, String>,
             methodIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<HierarchyIssue>
+            errors: MutableList<DexIssue>
         ) {
             val definingClass = ref.definingClass
             if (isFrameworkType(definingClass)) return
@@ -793,7 +890,7 @@ class SdkDexVerifier(
             val targetClassDef = classMap[definingClass]
             if (targetClassDef == null) {
                 errors.add(
-                    HierarchyIssue(
+                    DexIssue(
                         "INVOKE_MISSING_CLASS", caller.signature, methodTarget(ref),
                         "In $caller: ${opcode.name} targets " +
                             "${definingClass}->${ref.name}, but $definingClass is not " +
@@ -807,7 +904,7 @@ class SdkDexVerifier(
             if (opcode in INVOKE_INTERFACE_OPCODES) {
                 if (!AccessFlags.INTERFACE.isSet(targetClassDef.accessFlags)) {
                     errors.add(
-                        HierarchyIssue(
+                        DexIssue(
                             "INVOKE_IFACE_NOT_IFACE", caller.signature, methodTarget(ref),
                             "In $caller: invoke-interface targets " +
                                 "${definingClass}->${ref.name}, but $definingClass " +
@@ -818,25 +915,17 @@ class SdkDexVerifier(
                 }
             }
 
-            // For instance method invocations, the defining class of the method reference
-            // must be a supertype of (or the same as) the caller's class. Otherwise, the
-            // 'this' argument would fail ART's assignability check at runtime.
-            if (opcode in INVOKE_INSTANCE_OPCODES &&
-                definingClass != callerType &&
-                !isFrameworkType(callerType)
-            ) {
-                val isAssignable = isSupertypeCached(definingClass, callerType, classMap, cache)
-                if (!isAssignable) {
-                    errors.add(
-                        HierarchyIssue(
-                            "INVOKE_BAD_RECEIVER", caller.signature, methodTarget(ref),
-                            "In $caller: ${opcode.name} targets " +
-                                "${definingClass}->${ref.name}, but $definingClass is not " +
-                                "a supertype of $callerType. The 'this' argument would fail " +
-                                "ART's assignability check at runtime."
-                        )
+            // invoke-super: the defining class must be a supertype of the class of the caller. Any
+            // other invoke can be of an unrelated object.
+            if (opcode in INVOKE_SUPER_OPCODES && !isSupertype(definingClass, callerType, classMap)) {
+                errors.add(
+                    DexIssue(
+                        "INVOKE_SUPER_NOT_SUPER", caller.signature, methodTarget(ref),
+                        "In $caller: ${opcode.name} targets " +
+                            "${definingClass}->${ref.name}, but $definingClass is not " +
+                            "a supertype of $callerType. ART rejects the class at runtime."
                     )
-                }
+                )
             }
 
             // Check method existence.
@@ -845,7 +934,7 @@ class SdkDexVerifier(
 
             if (!found) {
                 errors.add(
-                    HierarchyIssue(
+                    DexIssue(
                         "INVOKE_MISSING_METHOD", caller.signature, methodTarget(ref),
                         "In $caller: ${opcode.name} targets " +
                             "${definingClass}->${ref.name}(${ref.parameterTypes.joinToString(",")})${ref.returnType}, " +
@@ -867,14 +956,14 @@ class SdkDexVerifier(
             classSourceMap: Map<String, String>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<HierarchyIssue>
+            errors: MutableList<DexIssue>
         ) {
             val definingClass = ref.definingClass
             if (isFrameworkType(definingClass)) return
 
             if (definingClass !in classMap) {
                 errors.add(
-                    HierarchyIssue(
+                    DexIssue(
                         "FIELD_MISSING_CLASS", caller.signature, fieldTarget(ref),
                         "In $caller: ${opcode.name} targets " +
                             "${definingClass}->${ref.name}:${ref.type}, but $definingClass is not " +
@@ -891,7 +980,7 @@ class SdkDexVerifier(
 
             if (!found) {
                 errors.add(
-                    HierarchyIssue(
+                    DexIssue(
                         "FIELD_MISSING", caller.signature, fieldTarget(ref),
                         "In $caller: ${opcode.name} targets " +
                             "${definingClass}->${ref.name}:${ref.type}, " +
@@ -910,7 +999,7 @@ class SdkDexVerifier(
             opcode: Opcode,
             caller: Caller,
             classMap: Map<String, ClassDef>,
-            errors: MutableList<HierarchyIssue>
+            errors: MutableList<DexIssue>
         ) {
             var typeDesc = ref.type
 
@@ -924,7 +1013,7 @@ class SdkDexVerifier(
 
             if (typeDesc !in classMap) {
                 errors.add(
-                    HierarchyIssue(
+                    DexIssue(
                         "TYPE_MISSING", caller.signature, typeDesc,
                         "In $caller: ${opcode.name} references type " +
                             "${ref.type}, but $typeDesc is not defined in any DEX file."
@@ -947,7 +1036,7 @@ class SdkDexVerifier(
             methodIndex: Map<String, Set<String>>,
             fieldIndex: Map<String, Set<String>>,
             cache: HierarchyCache,
-            errors: MutableList<HierarchyIssue>
+            errors: MutableList<DexIssue>
         ) {
             val member = ref.memberReference
             when (ref.methodHandleType) {
@@ -1030,7 +1119,6 @@ class SdkDexVerifier(
         private class HierarchyCache {
             val methods = HashMap<String, HashMap<String, Boolean>>(1024, 0.5f)
             val fields = HashMap<String, HashMap<String, Boolean>>(1024, 0.5f)
-            val supertypes = HashMap<String, HashMap<String, Boolean>>(1024, 0.5f)
         }
 
         private fun findMethodInHierarchyCached(
@@ -1061,20 +1149,6 @@ class SdkDexVerifier(
             val found = findFieldInHierarchy(startType, signature, classMap, fieldIndex)
             bySignature[signature] = found
             return found
-        }
-
-        private fun isSupertypeCached(
-            candidateSupertype: String,
-            subtype: String,
-            classMap: Map<String, ClassDef>,
-            cache: HierarchyCache
-        ): Boolean {
-            val bySubtype = cache.supertypes.getOrPut(subtype) { HashMap() }
-            bySubtype[candidateSupertype]?.let { return it }
-
-            val result = isSupertype(candidateSupertype, subtype, classMap)
-            bySubtype[candidateSupertype] = result
-            return result
         }
 
         /**
@@ -1125,9 +1199,9 @@ class SdkDexVerifier(
         }
 
         /**
-         * Returns `true` if [candidateSupertype] is in the supertype hierarchy of [subtype]
-         * (i.e., [subtype] is assignable to [candidateSupertype]). Walks superclasses and
-         * interfaces. Returns `true` for framework types that we can't inspect (conservative).
+         * Returns `true` if [candidateSupertype], a class of the app, is in the supertype hierarchy
+         * of [subtype]. Walks superclasses and interfaces. No type of the framework extends a class of
+         * the app, so the walk ends there. Returns `true` if a class is missing, which is another problem.
          */
         private fun isSupertype(
             candidateSupertype: String,
@@ -1144,10 +1218,7 @@ class SdkDexVerifier(
 
                 if (current == candidateSupertype) return true
 
-                // If we reach a framework type, assume the hierarchy is valid.
-                if (current !in classMap && isFrameworkType(current)) return true
-
-                val classDef = classMap[current] ?: continue
+                val classDef = classMap[current] ?: if (isFrameworkType(current)) continue else return true
 
                 classDef.superclass?.let { sup ->
                     if (sup !in visited) queue.add(sup)

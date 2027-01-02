@@ -16,12 +16,13 @@ import java.util.zip.ZipFile
  *
  * @param entries The entries written, by name, which the patched APK stores.
  */
-internal class ProfileEntries(val entries: Map<String, ByteArray>) {
+internal class ProfileEntries(entries: () -> Map<String, ByteArray>) {
+    /** The entries, which are made when they are first read. */
+    val entries by lazy(entries)
+
     companion object {
         /** Leaves out the profile of the input APK, for DEX files it can no longer describe. */
-        val LEFT_OUT = ProfileEntries(emptyMap())
-
-        fun of(profile: BaselineProfile) = ProfileEntries(profile.toApkEntries())
+        val LEFT_OUT = ProfileEntries { emptyMap() }
     }
 }
 

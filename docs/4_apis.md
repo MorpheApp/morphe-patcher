@@ -12,21 +12,23 @@ a fingerprint is declared.
 2. 🔄️️ Change immutable classes to mutable with `mutableClassDefBy(String)` and `mutableClassDefBy(ClassDef)`
 3. 💾 Read and write resource files with `resourceFile(String, Boolean)` and `deleteResource(String)`
 4. 📃 Read and write DOM files using `document(String)` and  `document(InputStream)`, or edit XML files without decoding them with `resourceXml(String)` and `readXml(InputStream)`
-5. 📜 List the entries of the APK being patched with `listApkEntries(String)`
+5. 📜 List the entries of the APK being patched with `listApkEntries(String)`, and read the OBB files of the app with `packageMetadata.obbFiles`
 6. 🗂️ Decode resources when they are needed with `decode(String...)` and `listDecodableFiles(String)`
-7. 🧮 Use temporary registers `t0`, `t1`, ... in injected code, use any register in any instruction, or find free registers with `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
+7. 🧮 Use temporary registers `t0`, `t1`, ... in injected code, use any register in any instruction, and keep the original parameters with `cloneParameters()`
 8. 🔬 Get the registers of an instruction with `registersUsed`
-9. ↩️ Override the return value of a method with `returnEarly()` and `returnLate()`
-10. ➕ Add a method with smali code to a class with `addMethod()`
-11. 🔌 Let extension code call obfuscated app code with `addPatchInterface()`
-12. 🔁 Change every matching instruction in all methods with `matchAllMethodIndicesForEach()`
-13. ✏️ Replace strings in all methods with `replaceStrings()`
-14. 🏷️ Insert code that jumps to existing code with `addInstructions()` and `ExternalLabel`, or runs at a branch target with `addInstructionsAtControlFlowLabel()`
-15. 🔤 Find classes by the strings they contain with `classDefByStrings(String)`
-16. 🆔 Look up resource ids with `resourceId(ResourceType, String)` and `hasResourceId(ResourceType, String)`
-17. ✅ Run extra checks while developing patches with `validate`
-18. 🔏 Keep the original signature for apps that check it with `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
-19. 🧰 Small helpers: `getReference()`, `getMutableMethod()`, `p0Register`
+9. 🧭 Find what sets or uses the value of a register with `findRegisterSource()` and `findRegisterUse()`
+10. ↩️ Override the return value of a method with `returnEarly()` and `returnLate()`
+11. ➕ Add a method with smali code to a class with `addMethod()`
+12. 🔌 Let extension code call obfuscated app code with `addPatchInterface()`
+13. 🔁 Change every matching instruction in all methods with `matchAllMethodIndicesForEach()`
+14. ✏️ Replace strings in all methods with `replaceStrings()`
+15. 🏷️ Insert code that jumps to existing code with `addInstructions()` and `ExternalLabel`, or runs at a branch target with `addInstructionsAtControlFlowLabel()`
+16. 🔤 Find classes by the strings they contain with `classDefByStrings(String)`
+17. 🆔 Look up resource ids with `resourceId(ResourceType, String)` and `hasResourceId(ResourceType, String)`
+18. ✅ Run extra checks while developing patches with `validate`
+19. 🩺 Find patched code that Android rejects with `--verify-with-sdk`
+20. 🔏 Keep the original signature for apps that check it with `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
+21. 🧰 Small helpers: `getReference()`, `getMutableMethod()`, `p0Register`
 
 ### 🧰 APIs
 
@@ -174,6 +176,7 @@ so use `resourceXml` when possible. Both can be used on the same file: `document
 execute {
     document("res/values/strings.xml").use { document ->
         val element = document.createElement("string").apply {
+            setAttribute("name", "morphe_greeting")
             textContent = "Hello, World!"
         }
         document.documentElement.appendChild(element)
@@ -215,7 +218,7 @@ A bundle can carry the OBB expansion files of an app next to its APK modules. `.
 made for this, but the files are taken from any bundle format. Patches can read every file under
 `Android/obb/` and every file with the `.obb` extension, wherever the bundle keeps them. No other file
 of the bundle is available. OBB files never become a part of the APK, so `listApkEntries(String)` and
-`get(String, Boolean)` do not see them either.
+`resourceFile(String, Boolean)` do not see them either.
 `packageMetadata.obbFiles` maps the path a file has inside the bundle to the extracted file.
 
 ```kt
@@ -390,117 +393,28 @@ since they compare numbers or objects, so the move opcode is not known.
 `addInstruction(String)` and `replaceInstruction(String)` change an instruction to a larger format or
 a range call, but fail if a register must be copied, since that adds instructions.
 
-#### 🧮 `findFreeRegister(Int, Int...)` and `getFreeRegisterProvider(Int, Int, Int...)`
+#### 🧮 Registers that keep their value
 
-`findFreeRegister` returns a register that is safe to overwrite at an index, without changing the
-register count of the method. Smali code added with `addInstructions()` can use temporary registers
-instead.
+A temporary register keeps its value only inside the code it is used in, which is enough for almost all
+patches. Find a register yourself only if the value is also needed somewhere else, such as in code added at
+another index.
 
-A register is free if no path from the index reads it before writing it. Branches, switches, gotos
-and the exception handlers of try blocks are followed. Registers written soon after the index come
-first. Long and double values are handled as register pairs, and 4-bit registers (`v0` to `v15`) are
-preferred because many instructions can only use those. If no 4-bit register is free,
-a higher register is returned.
+- `cloneParameters()` keeps the original parameters. `p0`, `p1` and so on then hold the values the method was called
+  with at any index, even if the original code overwrites its parameters. They can also be overwritten, as the
+  original code does not use them anymore. It adds `numberOfParameterRegistersLogical` instructions to the
+  start of the method.
+- `addFreeRegisters(Int)` adds registers the original code does not use, starting at the `registerCount` the method
+  had before. It returns the method and the number of instructions added to the start of the method.
+- `findFreeRegister(Int, Int...)` finds a register that can be overwritten at an index, and
+  `getFreeRegisterProvider(Int, Int, Int...)` finds several. Pass the registers the added code reads, so they are not
+  chosen. The original code can still write the register after the index, so check that it does not do so before
+  the value is used. An `IllegalArgumentException` is thrown if not enough registers are free.
 
-Pass every register the injected code reads from as an excluded register,
-so the free register does not overwrite a value the injected code needs.
-
-```kt
-import app.morphe.patcher.util.findFreeRegister
-
-execute {
-    ShowTitleFingerprint.let {
-        // The match is the move-result-object that holds the TextView.
-        val moveResult = it.instructionMatches.last()
-        val insertIndex = moveResult.index + 1
-        val viewRegister = moveResult.getInstruction<OneRegisterInstruction>().registerA
-
-        it.method.apply {
-            val freeRegister = findFreeRegister(insertIndex, viewRegister)
-
-            addInstructions(
-                insertIndex,
-                """
-                    invoke-static { v$viewRegister }, Lapp/morphe/extension/TitlePatch;->getTitle(Landroid/widget/TextView;)Ljava/lang/String;
-                    move-result-object v$freeRegister
-                    invoke-virtual { v$viewRegister, v$freeRegister }, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
-                """
-            )
-        }
-    }
-}
-```
-
-If injected code needs more than one free register, use `getFreeRegisterProvider`.
-The second parameter is the number of free registers to find, and the remaining parameters are
-the registers to exclude, the same as with `findFreeRegister`.
-Each call to `getFreeRegister()` returns a different register.
+`cloneParameters()` and `addFreeRegisters(Int)` replace the method in its class, so only change the method they
+return. Indexes found before the call, such as those of a fingerprint match, must be increased by the number of
+added instructions.
 
 ```kt
-import app.morphe.patcher.util.getFreeRegisterProvider
-
-execute {
-    SettingsFingerprint.let {
-        it.method.apply {
-            // Insert before the last instruction, which is return-void.
-            val insertIndex = implementation!!.instructions.size - 1
-            val fragmentRegister = it.instructionMatches.first()
-                .getInstruction<OneRegisterInstruction>().registerA
-
-            val registerProvider = getFreeRegisterProvider(insertIndex, 2, fragmentRegister)
-            // Non-range invoke instructions can only use 4-bit registers.
-            val screenRegister = registerProvider.getFreeRegister4Bit()
-            val preferenceRegister = registerProvider.getFreeRegister4Bit()
-
-            addInstructions(
-                insertIndex,
-                """
-                    invoke-virtual { v$fragmentRegister }, Landroidx/preference/PreferenceFragmentCompat;->getPreferenceScreen()Landroidx/preference/PreferenceScreen;
-                    move-result-object v$screenRegister
-                    invoke-static { v$screenRegister }, Lapp/morphe/extension/SettingsPatch;->createPreference(Landroidx/preference/PreferenceScreen;)Landroidx/preference/Preference;
-                    move-result-object v$preferenceRegister
-                    invoke-virtual { v$screenRegister, v$preferenceRegister }, Landroidx/preference/PreferenceScreen;->addPreference(Landroidx/preference/Preference;)Z
-                """
-            )
-        }
-    }
-}
-```
-
-The provider has these functions:
-
-- `getFreeRegister()`: Returns the next free register. Throws an `IllegalStateException` if none are left.
-- `getFreeRegister4Bit()`: Same as `getFreeRegister()`, but throws an `IllegalStateException`
-  if the next free register is not a 4-bit register. Use this if the register is used by an
-  instruction that only accepts `v0` to `v15`, such as a non-range `invoke` or `const/4`.
-- `availableCount()` and `hasFreeRegisters()`: How many free registers are left.
-- `getAllocatedFreeRegisters()`: The registers already returned by `getFreeRegister()`.
-- `getUsedAndUnAvailableRegisters()`: Every register that is not safe to use, including the
-  excluded registers and the registers already returned. This can be passed as the excluded
-  registers to a later search at a different index.
-
-`findFreeRegister` and `getFreeRegisterProvider` throw an `IllegalArgumentException` if no
-free register exists at the index.
-This can happen if every register is read before it is written. Temporary registers add registers to
-the method when needed. To add registers yourself, use `cloneParameters()` or `addFreeRegisters(Int)`.
-`cloneParameters()` is also the way to read the original value of a parameter after the method
-has overwritten its register.
-
-Both replace the method in its class with a clone that has more registers, so the original method
-must not be modified afterward and the returned method must be used instead. Instructions are added
-to the start of the clone, so instruction indexes found before cloning, such as fingerprint match
-indexes, must be increased by the number of added instructions.
-
-- `cloneParameters()`: Copies the parameters to the registers they used in the original method,
-  so the parameter registers `p0`, `p1`, etc. are free to use. The number of added instructions
-  is `numberOfParameterRegistersLogical`. This cannot be used on a static method without parameters.
-- `addFreeRegisters(Int)`: Use this if the method does not have enough parameter registers. Returns
-  the cloned method and the number of added instructions. The free registers start at the
-  `registerCount` of the original method, so they may be too large for instructions that only
-  accept 4-bit registers.
-
-```kt
-import app.morphe.patcher.util.addFreeRegisters
 import app.morphe.patcher.util.cloneParameters
 import app.morphe.patcher.util.numberOfParameterRegistersLogical
 
@@ -508,29 +422,12 @@ execute {
     val titleIndex = ShowTitleFingerprint.instructionMatches.last().index
 
     ShowTitleFingerprint.method.cloneParameters().apply {
-        // Account for the instructions added to the start of the cloned method.
-        val insertIndex = titleIndex + numberOfParameterRegistersLogical
-
-        // The original p0 value was copied to another register, so p0 is free to use.
         addInstructions(
-            insertIndex,
-            """
-                invoke-static { }, Lapp/morphe/extension/TitlePatch;->getTitle()Ljava/lang/String;
-                move-result-object p0
-                invoke-static { p0 }, Lapp/morphe/extension/TitlePatch;->logTitle(Ljava/lang/String;)V
-            """
+            titleIndex + numberOfParameterRegistersLogical,
+            // The original code overwrites p0 before this index, but here it is still 'this'.
+            "invoke-static { p0 }, Lapp/morphe/extension/TitlePatch;->onShowTitle(Ljava/lang/Object;)V"
         )
     }
-
-    val settingsIndex = SettingsFingerprint.instructionMatches.last().index
-    val firstFreeRegister = SettingsFingerprint.method.implementation!!.registerCount
-    val (clonedMethod, addedInstructions) = SettingsFingerprint.method.addFreeRegisters(3)
-
-    // Registers firstFreeRegister to firstFreeRegister + 2 are free to use.
-    clonedMethod.addInstructions(
-        settingsIndex + addedInstructions,
-        "const v$firstFreeRegister, 0x1"
-    )
 }
 ```
 
@@ -566,11 +463,11 @@ execute {
         val titleRegister = setTitleMatch.instruction.registersUsed.first()
 
         // Replace the title argument before the call.
-        // A range of one register works with any register number.
+        // The register can be above v15, as the call is then changed to a range call.
         it.method.addInstructions(
             setTitleMatch.index,
             """
-                invoke-static/range { v$titleRegister .. v$titleRegister }, Lapp/morphe/extension/TitlePatch;->getTitle(Ljava/lang/String;)Ljava/lang/String;
+                invoke-static { v$titleRegister }, Lapp/morphe/extension/TitlePatch;->getTitle(Ljava/lang/String;)Ljava/lang/String;
                 move-result-object v$titleRegister
             """
         )
@@ -580,6 +477,78 @@ execute {
 
 For a call that is not static, the first register is the instance the method is called on, and the
 parameters follow. A `long` or `double` parameter uses two registers, and both are listed.
+
+#### 🧭 `findRegisterSource()` and `findRegisterUse()`
+
+These functions follow the value of a register from a known instruction:
+
+- `findRegisterSource(Int, Int?, InstructionFilter)`: here is where the value is used, find what sets it.
+- `findRegisterUse(Int, Int?, InstructionFilter)`: here is where the value is set, find what uses it.
+
+All paths through the method are followed, with their branches, loops, switches and exception handlers.
+The order of the instructions does not matter. A value can be set after the instruction that uses it, such as
+in a loop, and a search by index can find a write of the same register that is replaced before it is used.
+Moves of the value to other registers and casts are followed as well.
+
+The filter is the same as in a fingerprint, such as `fieldAccess()`, `methodCall()` or `literal()`, without a
+location. The match has the index and the instruction, and the same helpers as a match of a fingerprint.
+
+```kt
+import app.morphe.patcher.util.findRegisterSource
+import app.morphe.patcher.util.findRegisterUse
+
+execute {
+    ShowTitleFingerprint.let {
+        // Find the field of the title, which is the second register of the call to setText().
+        val setTextCall = it.instructionMatches.last()
+        val titleField = it.method.findRegisterSource(
+            setTextCall.index,
+            setTextCall.instruction.registersUsed[1],
+            fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = "this")
+        ).fieldReference
+    }
+
+    FeatureFlagFingerprint.let {
+        // Find the call that the id of a feature flag is passed to.
+        val flagCall = it.method.findRegisterUse(
+            it.instructionMatches.first().index,
+            filter = methodCall(returnType = "Z")
+        )
+    }
+}
+```
+
+The register can be left out if it is the only register the instruction reads for `findRegisterSource()`,
+or the register the instruction writes for `findRegisterUse()`. For a method call that is its result.
+
+A value can be set in more than one place, such as in both branches of an `if`/`else`:
+
+- Sources that the filter does not match are ignored, such as a branch that sets `null`.
+- Sources that set the same value count as one, such as two reads of the same field.
+- Otherwise a `PatchException` lists the different sources. Use a filter that matches only one of them, or
+  `findAllRegisterSources()`, which returns all of them.
+
+`findRegisterUse()` also throws if more than one instruction matches, and `findAllRegisterUses()` returns all of them.
+
+All of these throw a `PatchException` if nothing matches. Each has a variant that returns null instead, such as
+`findRegisterSourceOrNull()` and `findAllRegisterSourcesOrNull()`.
+
+To change a value or add code where it is set, always use `findAllRegisterSources()`. All branches must be changed,
+also if they set the same value. Add the code from the highest index to the lowest, as added code
+moves the instructions after it.
+
+```kt
+method.findAllRegisterSources(callIndex, register, literal(1))
+    .map { it.index }
+    .sortedDescending()
+    .forEach { index -> method.addInstruction(index + 1, "const/4 v$register, 0x0") }
+```
+
+Some values are not set by an instruction that can be found this way:
+
+- A parameter has no source. Use `findAllParameterUses(Int, InstructionFilter)` to find what uses a parameter.
+- The source of a new object is its `new-instance` instruction. The call of the constructor is a use of it.
+- Only one method is searched, and values stored in fields or arrays are not followed.
 
 #### ↩️ `returnEarly()` and `returnLate()`
 
@@ -874,8 +843,8 @@ execute {
         0,
         """
             invoke-static { }, Lapp/morphe/extension/AdsPatch;->hideAds()Z
-            move-result v0
-            if-eqz v0, :show
+            move-result t0
+            if-eqz t0, :show
             return-void
             :show
             nop
@@ -883,8 +852,6 @@ execute {
     )
 }
 ```
-
-This needs a free register for `v0`, see `findFreeRegister` above.
 
 **With an `ExternalLabel`:** the added code jumps to an existing instruction instead.
 Pass an `ExternalLabel(name, instruction)`, `ExternalLabel(name, targetIndex)`, or `ExternalLabel(name, instructionMatch)`
@@ -898,8 +865,8 @@ execute {
         0,
         """
             invoke-static { }, Lapp/morphe/extension/AdsPatch;->hideAds()Z
-            move-result v0
-            if-nez v0, :skip
+            move-result t0
+            if-nez t0, :skip
         """,
         ExternalLabel("skip", method.instructions.lastIndex),
     )
@@ -949,6 +916,28 @@ invoke-static { }, Lapp/morphe/extension/AdsPatch;->onShowAds()V
 invoke-virtual { p0 }, Lcom/example/Ads;->show()V
 ```
 
+**When replacing instructions:** a branch to an instruction replaced with `replaceInstruction()` or
+`replaceInstructions()` jumps to the instruction that replaces it.
+
+**With `.catch`:** the added code can catch exceptions with `.catch` and `.catchall`, which use labels the same
+way. If the code is added inside a try block of the method, its own handlers are used first.
+
+```kt
+execute {
+    ShowAdsFingerprint.method.addInstructions(
+        0,
+        """
+            :try_start
+            invoke-static { }, Lapp/morphe/extension/AdsPatch;->onShowAds()V
+            :try_end
+            .catch Ljava/lang/Exception; {:try_start .. :try_end} :continue
+            :continue
+            nop
+        """
+    )
+}
+```
+
 #### 🔤 `classDefByStrings(String)`
 
 Returns every class that contains a string, as an exact match by default. Pass a `StringComparisonType`
@@ -987,6 +976,35 @@ required to patch the app and do not need to run every time for the end user. Fo
 - Verify that app resources used by extension code exist in the target app.
 - Verify that certain features are or are not present in the target app.
 - Other optional checks that are slow or only useful for development.
+
+#### 🩺 `--verify-with-sdk`
+
+Patching can succeed and still write code that Android rejects, and the app then crashes when it uses the
+patched class. The `--verify-with-sdk` parameter of Morphe Desktop CLI checks the patched app for this. It needs
+an Android SDK, which is found with `ANDROID_HOME` or given as `--verify-with-sdk=/path/to/sdk`.
+
+The patched DEX files are checked with:
+
+- `dexdump` and `d8` of the SDK build tools.
+- A check of the class hierarchy, such as a superclass that does not exist, or a class that is in two DEX files.
+- A check of what each register holds, with the rules Android uses. It finds what causes a `VerifyError`, such as
+  an object of the wrong class used for a field or method, a wrong argument type, a register of a `long` used as
+  an `int`, or a `move-result-object` after a method that returns nothing.
+
+A problem is reported with the method and instruction that has it, and what the register holds:
+
+```
+In Lcom/example/Player;->play(Lcom/example/Video;)V (classes2.dex): iget-object
+Lcom/example/Player;->title:Ljava/lang/String; at instruction 1 needs Lcom/example/Player; in v0,
+which holds Lcom/example/Video;.
+```
+
+Every method is checked, and not only patched ones, as changing a class can break other code that uses it.
+Problems that the original app already has are not reported.
+
+Registers are checked against the classes of Android only if the SDK has a platform installed, such as
+`platforms/android-36`. The newest installed platform is used. Without one a warning is logged, and only
+problems that do not depend on the classes of Android are found.
 
 #### 🔏 `retainOriginalV1Signature()` and `retainOriginalV2Signature()`
 
@@ -1034,5 +1052,5 @@ original signature against its files still fails, because the patched files no l
   Every index matching an instruction filter, from last to first.
 - `Fingerprint.matchSingle()`: Like `match`, but throws if more than one method matches.
   All fingerprints match as single when patching with Morphe Desktop CLI using `--validate` parameter.
-  Use `matchSingle()` for apps with no Compatibility version constrain and the fingerprint may
-  not unique match future app releases.
+  Use `matchSingle()` if the patch does not declare the app versions it is compatible with, since the
+  fingerprint may match more than one method in future app releases.

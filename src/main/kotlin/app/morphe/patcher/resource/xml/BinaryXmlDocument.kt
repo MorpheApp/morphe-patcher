@@ -16,7 +16,6 @@ import com.reandroid.arsc.chunk.xml.ResXmlElement
 import com.reandroid.arsc.chunk.xml.ResXmlStartNamespace
 import com.reandroid.arsc.chunk.xml.ResXmlTextNode
 import com.reandroid.arsc.coder.ValueCoder
-import com.reandroid.arsc.coder.XmlSanitizer
 import com.reandroid.arsc.value.DataType
 import java.io.IOException
 import java.util.IdentityHashMap
@@ -352,10 +351,7 @@ internal class BinaryElement(
      */
     private fun ResXmlAttribute.textValue(): String? {
         if (dataType != DataType.STRING) return decodeValue(true)
-        var value = dataAsString ?: return null
-        value = XmlSanitizer.escapeSpecialCharacter(value)
-        if (nameId == 0 || resolveName() == null) value = XmlSanitizer.escapeDecodedValue(value)
-        return value
+        return dataAsString?.let(::escapeString)
     }
 
     override fun setAttribute(name: String, value: String) {
@@ -440,10 +436,20 @@ internal class BinaryElement(
 
     override fun insertChild(index: Int, tag: String, init: XmlElement.() -> Unit): XmlElement {
         checkUsable()
-        val created = element.newElementAt(nodePosition(index), tag)
+        return setUp(element.newElementAt(nodePosition(index), tag), init)
+    }
+
+    // The default inserts at the number of children, which counts them all for every one that is added.
+    override fun appendChild(tag: String, init: XmlElement.() -> Unit): XmlElement {
+        checkUsable()
+        return setUp(element.newElement(tag), init)
+    }
+
+    /** Sets up [child], which was just added to this element. */
+    private fun setUp(child: ResXmlElement, init: XmlElement.() -> Unit): XmlElement {
         owner.invalidateChildIndexes(element)
         owner.changed()
-        return owner.wrap(created).also { it.init() }
+        return owner.wrap(child).also { it.init() }
     }
 
     /**

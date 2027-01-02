@@ -12,11 +12,12 @@ import app.morphe.patcher.util.isWideOperand
 import app.morphe.patcher.util.numberOfParameterRegisters
 import app.morphe.patcher.util.orderedFreeRegisters
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.patcher.util.smali.InlineSmaliAssembler.ScannedRegister
 import com.android.tools.smali.dexlib2.Format
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.ReferenceType
-import com.android.tools.smali.dexlib2.builder.BuilderInstruction
+import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.smali.smaliFlexLexer
 import com.android.tools.smali.smali.smaliParser
 import org.antlr.runtime.CommonToken
@@ -49,15 +50,9 @@ import java.util.logging.Logger
  * Registers are only added to the method for code with temporary registers.
  */
 internal object TemporaryRegisters {
-    /**
-     * The API level the inline smali compiler uses.
-     */
-    private const val API_LEVEL = 15
-
     private val temporaryRegister = Regex("^t[0-9]+$")
-    private val maybeTemporaryRegister = Regex("\\bt[0-9]")
 
-    private val opcodes = Opcodes.getDefault()
+    private val opcodes = Opcodes.forApi(SMALI_API_LEVEL)
 
     private val logger = Logger.getLogger(TemporaryRegisters::class.java.name)
 
@@ -65,10 +60,13 @@ internal object TemporaryRegisters {
      * Smali code with its temporary registers replaced.
      *
      * @param smali The smali code to compile.
+     * @param instructionStarts For each instruction of the code before it was prepared, the index in [smali]
+     *                          of the instruction, or of the first instruction added before it.
      * @param addedRegisters The number of registers to add before the parameter registers.
      */
     class Prepared internal constructor(
         val smali: String,
+        val instructionStarts: List<Int>,
         private val method: MutableMethod,
         private val addedRegisters: Int,
         private val temporaryRegisterNames: Map<Int, String>
@@ -78,19 +76,18 @@ internal object TemporaryRegisters {
          * and checks that no temporary register is read before it is written.
          * The code is compiled as if the registers were already added.
          */
-        fun compile(smali: String): List<BuilderInstruction> {
+        fun compile(smali: String): MutableMethodImplementation {
             val compiled = InlineSmaliCompiler.compileMethod(smali, method, addedRegisters)
-            if (temporaryRegisterNames.isEmpty()) {
-                return compiled.implementation!!.instructions.map { it as BuilderInstruction }
+            if (temporaryRegisterNames.isNotEmpty()) {
+                val live = RegisterLiveness(compiled, method).liveBefore(0)
+                val readFirst = temporaryRegisterNames.filterKeys { live.get(it) }.values
+                if (readFirst.isNotEmpty()) {
+                    throw PatchException(
+                        "Temporary registers are read before they are written: ${readFirst.joinToString()}"
+                    )
+                }
             }
-            val live = RegisterLiveness(compiled).liveBefore(0)
-            val readFirst = temporaryRegisterNames.filterKeys { live.get(it) }.values
-            if (readFirst.isNotEmpty()) {
-                throw PatchException(
-                    "Temporary registers are read before they are written: ${readFirst.joinToString()}"
-                )
-            }
-            return compiled.implementation!!.instructions.map { it as BuilderInstruction }
+            return compiled
         }
 
         /**
@@ -107,7 +104,15 @@ internal object TemporaryRegisters {
     /**
      * @return If [smali] uses temporary registers.
      */
-    fun contains(smali: String) = temporaryRegisterTokens(smali).isNotEmpty()
+    fun contains(smali: String) = canHaveTemporaryRegisters(smali) &&
+            (Snippet.scan(smali)?.hasTemporaryRegisters() ?: temporaryRegisterTokens(smali).isNotEmpty())
+
+    /**
+     * @return If [smali] is known to have v or p registers that do not fit their instructions, without
+     *         using the smali parser. False if only the parser can read the code.
+     */
+    fun hasUnfitRegisters(smali: String, firstParameterRegister: Int) =
+        Snippet.scan(smali)?.explicitRegistersFit(firstParameterRegister) == false
 
     /**
      * @return The number of instructions of [smali], before its temporary registers are replaced.
@@ -115,7 +120,7 @@ internal object TemporaryRegisters {
      */
     fun instructionCount(smali: String): Int =
         try {
-            Snippet.parse(smali, temporaryRegisterTokens(smali)).instructionCount
+            Snippet.of(smali).instructionCount
         } catch (e: PatchException) {
             throw PatchException("${e.message}\n${smali.trimIndent()}", e)
         }
@@ -135,6 +140,8 @@ internal object TemporaryRegisters {
      *                     registers do not fit its instructions. Registers are not added to the method
      *                     for such code, so the register numbers of its parameters stay the same.
      * @param canAddInstructions If registers can be copied with instructions added to the code.
+     * @param asOriginalInstruction If the code takes the place of the instruction at [index], and is then
+     *                              in the same try blocks, instead of going before it.
      * @return The prepared code, or null if [smali] has no temporary registers and either [fitRegisters]
      *         is false or all of its registers fit its instructions.
      * @throws PatchException If the temporary registers cannot be replaced or the registers cannot be fit.
@@ -145,19 +152,21 @@ internal object TemporaryRegisters {
         smali: String,
         externalLabelIndices: List<Int> = emptyList(),
         fitRegisters: Boolean = false,
-        canAddInstructions: Boolean = true
+        canAddInstructions: Boolean = true,
+        asOriginalInstruction: Boolean = false
     ): Prepared? {
-        val tokens = temporaryRegisterTokens(smali)
-        val hasTemporaryRegisters = tokens.isNotEmpty()
+        val scanned = if (fitRegisters || canHaveTemporaryRegisters(smali)) Snippet.scan(smali) else null
+        val tokens = if (scanned == null) temporaryRegisterTokens(smali) else emptyList()
+        val hasTemporaryRegisters = tokens.isNotEmpty() || scanned != null && scanned.hasTemporaryRegisters()
         if (!hasTemporaryRegisters && !fitRegisters) return null
 
         try {
             val firstParameterRegister = method.implementation!!.registerCount - method.numberOfParameterRegisters
-            val parsed = Snippet.parse(smali, tokens)
+            val parsed = scanned ?: Snippet.parse(smali, tokens)
             var uncopiedCalls = emptySet<Int>()
             while (true) {
                 val copies = Copies.add(parsed, firstParameterRegister, canAddInstructions, uncopiedCalls)
-                val snippet = copies?.let { Snippet.parse(it.code, temporaryRegisterTokens(it.code)) } ?: parsed
+                val snippet = copies?.let { Snippet.of(it.code) } ?: parsed
                 if (!hasTemporaryRegisters && copies == null && snippet.explicitRegistersFit(firstParameterRegister)) {
                     return null
                 }
@@ -168,6 +177,7 @@ internal object TemporaryRegisters {
                     snippet,
                     externalLabelIndices,
                     canAddRegisters = hasTemporaryRegisters,
+                    asOriginalInstruction = asOriginalInstruction,
                     copies = copies
                 )
 
@@ -183,12 +193,26 @@ internal object TemporaryRegisters {
     }
 
     /**
+     * @return False if no word of [smali] starts as a temporary register does, which is found
+     *         without reading the code as smali. Labels and names of members can also start so.
+     */
+    private fun canHaveTemporaryRegisters(smali: String): Boolean {
+        var index = smali.indexOf('t')
+        while (index >= 0) {
+            val isStart = index == 0 || smali[index - 1].let { it != '_' && !it.isLetterOrDigit() }
+            if (isStart && index + 1 < smali.length && smali[index + 1] in '0'..'9') return true
+            index = smali.indexOf('t', index + 1)
+        }
+        return false
+    }
+
+    /**
      * @return The tokens of the temporary registers in [smali].
      */
-    private fun temporaryRegisterTokens(smali: String): List<CommonToken> {
-        if (!maybeTemporaryRegister.containsMatchIn(smali)) return emptyList()
+    internal fun temporaryRegisterTokens(smali: String): List<CommonToken> {
+        if (!canHaveTemporaryRegisters(smali)) return emptyList()
 
-        val lexer = smaliFlexLexer(StringReader(smali), API_LEVEL)
+        val lexer = smaliFlexLexer(StringReader(smali), SMALI_API_LEVEL)
         val tokens = mutableListOf<CommonToken>()
         var previousType = Token.INVALID_TOKEN_TYPE
         while (true) {
@@ -238,14 +262,14 @@ internal object TemporaryRegisters {
      * @param largerFormatMaxRegister The largest register of the larger format.
      * @param wide If it is the first register of a wide value.
      */
-    private class Operand(
+    internal class Operand(
         val start: Int,
         val end: Int,
         val prefix: Char,
         val number: Int,
         val bits: Int,
         val hasLargerFormat: Boolean,
-        private val largerFormatMaxRegister: Int,
+        val largerFormatMaxRegister: Int,
         val wide: Boolean
     ) {
         val isTemporary get() = prefix == 't'
@@ -263,13 +287,25 @@ internal object TemporaryRegisters {
     }
 
     /**
+     * @param count The number of instructions before any are added.
+     * @param added The number of instructions added before and after an instruction, by the index of the instruction.
+     * @return For each instruction, the new index of the instruction, or of the first instruction added before it.
+     */
+    private fun instructionStarts(count: Int, added: Map<Int, Int>): List<Int> {
+        var start = 0
+        return List(count) { index -> start.also { start += 1 + (added[index] ?: 0) } }
+    }
+
+    /**
      * An instruction in smali code.
      *
+     * @param index The index of the instruction.
      * @param end The index after the last character of the instruction in the code.
      * @param moveOpcodes For a register list, the move opcode to copy each argument with,
      *                    or null for the second register of a wide argument. Null if unknown.
      */
-    private class Statement(
+    internal class Statement(
+        val index: Int,
         val opcode: Opcode,
         val mnemonicStart: Int,
         val mnemonicEnd: Int,
@@ -281,7 +317,7 @@ internal object TemporaryRegisters {
         val moveOpcodes: List<String?>?
     )
 
-    private class Snippet(
+    internal class Snippet(
         val code: String,
         val statements: List<Statement>,
         val instructionCount: Int,
@@ -295,10 +331,43 @@ internal object TemporaryRegisters {
                     statement.list.orEmpty().all { it.isTemporary || it.methodRegister(firstParameterRegister) < 16 }
         }
 
+        fun hasTemporaryRegisters() = statements.any { statement ->
+            (statement.registers + statement.list.orEmpty() + statement.range.orEmpty()).any { it.isTemporary }
+        }
+
         companion object {
             private const val PREFIX = ".class LTemporaryRegisters;\n.super Ljava/lang/Object;\n" +
                     ".method static parse()V\n.registers 1\n"
             private const val SUFFIX = "\n.end method\n"
+
+            fun of(code: String) = scan(code) ?: parse(code, temporaryRegisterTokens(code))
+
+            /**
+             * Reads plain code without the smali parser.
+             *
+             * @return The same as [parse], or null for code that only the parser can read.
+             */
+            fun scan(code: String): Snippet? {
+                val lines = InlineSmaliAssembler.scan(code) ?: return null
+                val instructions = lines.filter { it.opcode != null }
+                val statements = instructions.mapIndexed { index, line ->
+                    val opcode = line.opcode!!
+                    val isList = opcode.format == Format.Format35c
+                    val isRange = opcode.format == Format.Format3rc
+                    statement(
+                        index, opcode, code, line.start, line.opcodeEnd, line.end,
+                        if (isList || isRange) emptyList() else line.registers,
+                        if (isList) line.registers else null,
+                        if (isRange) line.registers else null
+                    )
+                }
+                return Snippet(
+                    code,
+                    statements,
+                    statements.size,
+                    lines.last().opcode?.canContinue() ?: true
+                )
+            }
 
             fun parse(code: String, temporaryRegisterTokens: List<CommonToken>): Snippet {
                 // Temporary registers are parsed as v registers. The register numbers do not matter here.
@@ -307,7 +376,7 @@ internal object TemporaryRegisters {
                 temporaryStarts.forEach { chars[it] = 'v' }
 
                 val source = PREFIX + String(chars) + SUFFIX
-                val lexer = smaliFlexLexer(StringReader(source), API_LEVEL)
+                val lexer = smaliFlexLexer(StringReader(source), SMALI_API_LEVEL)
                 val tokens = CommonTokenStream(lexer)
                 val parser = smaliParser(tokens)
                 val tree = parser.smali_file().tree as CommonTree
@@ -335,10 +404,11 @@ internal object TemporaryRegisters {
                         smaliParser.tokenNames[item.type].startsWith("I_STATEMENT_") -> {
                             // The label of a payload is not a jump target.
                             labelWithoutInstruction = false
-                            instructionCount++
+                            val index = instructionCount++
+                            // A payload has no opcode name and no registers.
                             val opcode = opcodes.getOpcodeByName(item.getChild(0).text) ?: return@forEach
 
-                            statements += parseStatement(item, opcode, code, temporaryStarts)
+                            statements += parseStatement(item, index, opcode, code, temporaryStarts)
                             lastInstructionContinues = opcode.canContinue()
                         }
 
@@ -353,81 +423,94 @@ internal object TemporaryRegisters {
 
             private fun parseStatement(
                 node: CommonTree,
+                index: Int,
                 opcode: Opcode,
                 code: String,
                 temporaryStarts: Set<Int>
             ): Statement {
-                fun operand(
-                    token: CommonToken,
-                    bits: Int,
-                    hasLargerFormat: Boolean,
-                    largerFormatMaxRegister: Int,
-                    wide: Boolean
-                ): Operand {
+                fun scanned(token: CommonToken): ScannedRegister {
                     val start = token.startIndex - PREFIX.length
                     val prefix = if (start in temporaryStarts) 't' else token.text[0]
-                    return Operand(
-                        start,
-                        token.stopIndex + 1 - PREFIX.length,
-                        prefix,
-                        token.text.substring(1).toInt(),
-                        bits,
-                        hasLargerFormat,
-                        largerFormatMaxRegister,
-                        wide
-                    )
+                    return ScannedRegister(start, token.stopIndex + 1 - PREFIX.length, prefix, token.text.substring(1).toInt())
                 }
 
                 val mnemonic = (node.getChild(0) as CommonTree).token as CommonToken
-                val widths = registerFieldBits(opcode.format)
-                val direct = mutableListOf<Operand>()
-                var list: List<Operand>? = null
-                var range: List<Operand>? = null
+                val direct = mutableListOf<ScannedRegister>()
+                var list: List<ScannedRegister>? = null
+                var range: List<ScannedRegister>? = null
 
                 node.childList().forEach { child ->
                     when (child.type) {
-                        smaliParser.REGISTER -> {
-                            val position = direct.size
-                            val bits = widths.getOrElse(position) { 16 }
-                            direct += operand(
-                                child.token as CommonToken,
-                                bits,
-                                hasLargerFormat(opcode, bits),
-                                // move to move/16 has 16-bit registers, while const/4 to const/16
-                                // and 2addr to three registers have 8-bit registers.
-                                if (opcode.format == Format.Format12x && opcode.name.startsWith("move")) 65535 else 255,
-                                opcode.isWideOperand(position)
-                            )
-                        }
-
-                        smaliParser.I_REGISTER_LIST -> {
-                            // invoke-custom and invoke-polymorphic have no range call this code can change to.
-                            val canUseRange = opcode.format == Format.Format35c &&
-                                    opcode.referenceType != ReferenceType.CALL_SITE
-                            list = child.registerTokens().map { token ->
-                                operand(token, 4, canUseRange, 65535, false)
-                            }
-                        }
-
-                        smaliParser.I_REGISTER_RANGE -> {
-                            range = child.registerTokens().map { token -> operand(token, 16, false, 65535, false) }
-                        }
+                        smaliParser.REGISTER -> direct += scanned(child.token as CommonToken)
+                        smaliParser.I_REGISTER_LIST -> list = child.registerTokens().map(::scanned)
+                        smaliParser.I_REGISTER_RANGE -> range = child.registerTokens().map(::scanned)
                     }
                 }
 
-                // The code of the statement, for the types of the arguments of method calls.
                 val end = node.maxStopIndex() + 1 - PREFIX.length
-                val text = code.substring(mnemonic.startIndex - PREFIX.length, end.coerceAtMost(code.length))
-                val (wideListPositions, moveOpcodes) = argumentTypes(opcode, text, list?.size ?: 0)
-
-                return Statement(
+                return statement(
+                    index,
                     opcode,
+                    code,
                     mnemonic.startIndex - PREFIX.length,
                     mnemonic.stopIndex + 1 - PREFIX.length,
                     end.coerceAtMost(code.length),
                     direct,
                     list,
-                    range,
+                    range
+                )
+            }
+
+            /**
+             * @param start The index of the first character of the instruction in the code.
+             * @param opcodeEnd The index after the last character of its opcode in the code.
+             * @param end The index after its last character in the code.
+             */
+            private fun statement(
+                index: Int,
+                opcode: Opcode,
+                code: String,
+                start: Int,
+                opcodeEnd: Int,
+                end: Int,
+                direct: List<ScannedRegister>,
+                list: List<ScannedRegister>?,
+                range: List<ScannedRegister>?
+            ): Statement {
+                fun ScannedRegister.toOperand(
+                    bits: Int,
+                    hasLargerFormat: Boolean,
+                    largerFormatMaxRegister: Int,
+                    wide: Boolean
+                ) = Operand(this.start, this.end, prefix, number, bits, hasLargerFormat, largerFormatMaxRegister, wide)
+
+                val widths = registerFieldBits(opcode.format)
+                // The arguments of invoke-custom and invoke-polymorphic are not copied to other
+                // registers, so these can only be a range call if the registers are consecutive.
+                val canUseRange = opcode.format == Format.Format35c && opcode.referenceType != ReferenceType.CALL_SITE
+                // The code of the statement has the types of the arguments of method calls.
+                val (wideListPositions, moveOpcodes) =
+                    argumentTypes(opcode, code.substring(start, end), list?.size ?: 0)
+
+                return Statement(
+                    index,
+                    opcode,
+                    start,
+                    opcodeEnd,
+                    end,
+                    direct.mapIndexed { position, register ->
+                        val bits = widths.getOrElse(position) { 16 }
+                        register.toOperand(
+                            bits,
+                            hasLargerFormat(opcode, bits),
+                            // move to move/16 has 16-bit registers, while const/4 to const/16
+                            // and 2addr to three registers have 8-bit registers.
+                            if (opcode.format == Format.Format12x && opcode.name.startsWith("move")) 65535 else 255,
+                            opcode.isWideOperand(position)
+                        )
+                    },
+                    list?.map { it.toOperand(4, canUseRange, 65535, false) },
+                    range?.map { it.toOperand(16, false, 65535, false) },
                     wideListPositions,
                     moveOpcodes
                 )
@@ -533,12 +616,14 @@ internal object TemporaryRegisters {
      * @param descriptions What each temporary register added for copies is for, by its name.
      * @param firstCopyNumber The number of the first temporary register added for copies.
      * @param copiedCalls The indices of the method calls in the code before copies whose arguments are copied.
+     * @param instructionStarts See [instructionStarts].
      */
     private class Copies(
         val code: String,
         val descriptions: Map<String, List<String>>,
         val firstCopyNumber: Int,
-        val copiedCalls: List<Int>
+        val copiedCalls: List<Int>,
+        val instructionStarts: List<Int>
     ) {
         /**
          * @return If [operand] is a copy of a method call argument.
@@ -578,6 +663,7 @@ internal object TemporaryRegisters {
                 val edits = mutableListOf<Edit>()
                 val descriptions = mutableMapOf<String, MutableList<String>>()
                 val copiedCalls = mutableListOf<Int>()
+                val addedInstructions = mutableMapOf<Int, Int>()
 
                 snippet.statements.forEachIndexed { statementIndex, statement ->
                     val opcode = statement.opcode.name
@@ -668,11 +754,18 @@ internal object TemporaryRegisters {
                         edits += Edit(statement.mnemonicStart, statement.mnemonicStart, before.toString())
                     }
                     if (after.isNotEmpty()) edits += Edit(statement.end, statement.end, after.toString())
+                    addedInstructions[statement.index] = read.size + written.size
                 }
 
                 if (edits.isEmpty()) return null
 
-                return Copies(applyEdits(snippet.code, edits), descriptions, firstCopyNumber, copiedCalls)
+                return Copies(
+                    applyEdits(snippet.code, edits),
+                    descriptions,
+                    firstCopyNumber,
+                    copiedCalls,
+                    instructionStarts(snippet.instructionCount, addedInstructions)
+                )
             }
 
             /**
@@ -742,6 +835,7 @@ internal object TemporaryRegisters {
 
     /**
      * @param canAddRegisters If registers can be added to the method when not enough registers are free.
+     * @param asOriginalInstruction If the code takes the place of the instruction at [index].
      * @param copies The copies of v and p registers added to the code, if any.
      */
     private class Allocation(
@@ -750,6 +844,7 @@ internal object TemporaryRegisters {
         private val snippet: Snippet,
         private val externalLabelIndices: List<Int>,
         private val canAddRegisters: Boolean,
+        private val asOriginalInstruction: Boolean,
         private val copies: Copies?
     ) {
         private val registerCount = method.implementation!!.registerCount
@@ -901,6 +996,7 @@ internal object TemporaryRegisters {
                 index = index,
                 numberOfFreeRegistersNeeded = blocks.sumOf { it.size },
                 registersToExclude = excluded,
+                asOriginalInstruction = asOriginalInstruction,
                 includeLiveBefore = snippet.fallsThrough,
                 alsoLiveAt = externalLabelIndices,
                 localsAtStart = localsAtStart
@@ -1059,6 +1155,7 @@ internal object TemporaryRegisters {
                 .takeIf { it >= 0 }?.let { plan.starts[it] }
 
             val edits = mutableListOf<Edit>()
+            val addedInstructions = mutableMapOf<Int, Int>()
 
             fun registerText(operand: Operand) = when (operand.prefix) {
                 // p registers are compiled with the register count after adding registers.
@@ -1114,6 +1211,7 @@ internal object TemporaryRegisters {
                         statement.moveOpcodes!![position]?.let { move -> "$move v${start + position}, ${registerText(operand)}\n" }
                     }
                     edits += Edit(statement.mnemonicStart, statement.mnemonicStart, moves.joinToString(""))
+                    addedInstructions[statement.index] = moves.size
                     "v$start .. v${start + list.size - 1}"
                 }
                 edits += Edit(list.first().start, list.last().end, listCode)
@@ -1127,7 +1225,16 @@ internal object TemporaryRegisters {
                     if (name != null) names[plan.starts[blockIndex] + position] = name
                 }
             }
-            return Prepared(code, method, plan.addedRegisters, names)
+
+            val starts = instructionStarts(snippet.instructionCount, addedInstructions)
+            return Prepared(
+                code,
+                // The code before it was prepared does not have the copies.
+                copies?.instructionStarts?.map { starts[it] } ?: starts,
+                method,
+                plan.addedRegisters,
+                names
+            )
         }
     }
 }

@@ -16,7 +16,9 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference
 import java.util.*
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 internal object InlineSmaliCompilerTest {
@@ -26,6 +28,43 @@ internal object InlineSmaliCompilerTest {
         val have = "const-string v0, \"Test\"".toInstruction()
 
         assertInstructionsEqual(want, have)
+    }
+
+    @Test
+    fun `compiles instructions added in newer Android versions`() {
+        val proto = "(I)V"
+        mapOf(
+            Opcode.INVOKE_POLYMORPHIC to
+                    "invoke-polymorphic { v0, v1 }, " +
+                    "Ljava/lang/invoke/MethodHandle;->invoke([Ljava/lang/Object;)Ljava/lang/Object;, $proto",
+            Opcode.INVOKE_POLYMORPHIC_RANGE to
+                    "invoke-polymorphic/range { v0 .. v1 }, " +
+                    "Ljava/lang/invoke/MethodHandle;->invoke([Ljava/lang/Object;)Ljava/lang/Object;, $proto",
+            Opcode.INVOKE_CUSTOM to
+                    "invoke-custom { v0 }, call_site_0(\"name\", $proto)@LFoo;->bootstrap(" +
+                    "Ljava/lang/invoke/MethodHandles\$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;" +
+                    ")Ljava/lang/invoke/CallSite;",
+            Opcode.CONST_METHOD_HANDLE to "const-method-handle v0, invoke-static@LFoo;->a(I)V",
+            Opcode.CONST_METHOD_TYPE to "const-method-type v0, $proto"
+        ).forEach { (opcode, smali) ->
+            assertEquals(opcode, smali.toInstruction().opcode)
+        }
+    }
+
+    @Test
+    fun `syntax errors name what is wrong`() {
+        fun messageOf(smali: String) = assertFailsWith<IllegalStateException> { smali.toInstruction() }.message!!
+
+        // An error of the parser, and one of the lexer.
+        val missingRegister = messageOf("const/4 v0")
+        assertContains(missingRegister, "Encountered 1 parser syntax errors and 0 lexer syntax errors!")
+        assertContains(missingRegister, "expecting COMMA")
+        assertContains(missingRegister, "const/4 v0")
+
+        val invalidString = messageOf("const-string v0, \"text")
+        assertContains(invalidString, "1 lexer syntax errors!")
+        assertContains(invalidString, "Unterminated string literal")
+        assertContains(invalidString, "const-string v0, \"text")
     }
 
     @Test

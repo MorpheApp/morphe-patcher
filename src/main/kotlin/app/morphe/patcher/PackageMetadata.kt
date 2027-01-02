@@ -18,8 +18,9 @@ import java.util.Collections
  * Metadata about a package.
  *
  * @param packageName The name of the package.
- * @param versionCode The version code of the package.
- * @param versionName The version name of the package.
+ * @param versionCode The version code of the package with `android:versionCodeMajor` in its upper bits, as
+ * Android reports it, or "0" if the manifest declares none.
+ * @param versionName The version name of the package, or an empty string if the manifest declares none.
  * @param signatureBlock The APK signature block of the package, or `null` if the package is unsigned.
  * @param obbFiles The OBB files of the bundle the package was merged from, keyed by the path they have
  * inside the bundle, such as `Android/obb/com.example/main.1.com.example.obb`. Only OBB files are included,

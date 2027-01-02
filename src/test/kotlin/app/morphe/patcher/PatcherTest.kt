@@ -10,6 +10,7 @@ package app.morphe.patcher
 
 import app.morphe.patcher.dex.DexReadWrite
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.BytecodePatch
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.Patch
@@ -55,6 +56,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.nio.file.Files
+import java.util.Collections
 import java.util.function.Supplier
 import java.util.logging.Logger
 import kotlin.test.Test
@@ -102,7 +104,7 @@ internal object PatcherTest {
             }
             every { this@mockk() } answers { callOriginal() }
             every { context.bytecodeContext.decodeOnFirstUse = any() } just runs
-            every { context.resourceContext.decodeOnFirstUse = any() } just runs
+            every { context.resourceContext.startDecodingOnFirstUse() } just runs
         }
         PatcherContext.current = patcher.context
     }
@@ -218,6 +220,30 @@ internal object PatcherTest {
             execute { executed += "2" }
             finalize { throw PatchException("-1") }
         } produces listOf("1", "2", "-2")
+    }
+
+    @Test
+    fun `errors of a patch are failures of the patch`() {
+        val executed = mutableListOf<String>()
+        val results = setOf<Patch>(
+            bytecodePatch("a") { execute { throw NoSuchMethodError("missing") } },
+            bytecodePatch("b") { execute { TODO("not done") } },
+            bytecodePatch("c") {
+                execute { executed += "c" }
+                finalize { throw StackOverflowError() }
+            },
+            bytecodePatch("d") { execute { executed += "d" } }
+        )().associateBy { it.patch.name }
+
+        assertEquals(listOf("c", "d"), executed)
+        assertEquals("missing", results.getValue("a").exception!!.message)
+        assertTrue(results.getValue("a").exception!!.cause is NoSuchMethodError)
+        assertTrue(results.getValue("b").exception!!.cause is NotImplementedError)
+        assertTrue(results.getValue("c").exception!!.cause is StackOverflowError)
+        assertNull(results.getValue("d").exception)
+
+        // Running out of memory is not a failure of the patch that was running.
+        assertThrows<OutOfMemoryError> { bytecodePatch { execute { throw OutOfMemoryError() } }() }
     }
 
     @Test
@@ -559,6 +585,45 @@ internal object PatcherTest {
                 if (matchAll) listOf("Ltarget;", "Lmutable;") else listOf("Ltarget;"),
                 matches.map { it.originalClassDef.type }
             )
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `matching all candidates on several threads finds the same as on one`(firstPerClass: Boolean) {
+        // Enough classes for several threads, some without a match and some with several.
+        val classes = dexBackedClasses(
+            *Array(200) { index ->
+                val type = "Lcandidate$index;"
+                type to List(index % 4 + 1) { methodIndex ->
+                    dexBackedMethod(
+                        type, "method$methodIndex",
+                        if ((index + methodIndex) % 3 == 0) "const/16 v0, 0x1234\nreturn-void"
+                        else "nop\nconst/16 v0, 0x1234\nconst/16 v0, 0x${if (methodIndex == 2) 7 else 77}\nreturn-void"
+                    )
+                }
+            }
+        )
+        val patchClasses = PatchClasses(classes)
+        every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
+
+        val threads = Collections.synchronizedSet(HashSet<Thread>())
+        fun find(custom: ((Method, ClassDef) -> Boolean)?) = Fingerprint(
+            filters = listOf(literal({ threads += Thread.currentThread(); 0x1234L }), literal(0x77)),
+            custom = custom
+        ).let { fingerprint ->
+            if (firstPerClass) fingerprint.matchAllClasses().map { it.type }
+            else fingerprint.matchAll().map { match ->
+                "${match.methodReference} ${match.instructionMatches.map { it.index }}"
+            }
+        }
+
+        with(patcher.context.bytecodeContext) {
+            val expected = find { _, _ -> threads += Thread.currentThread(); true }
+            assertTrue(expected.size > 100)
+            assertEquals(expected, find(null))
+            // What a patch gave as code only runs on the thread of the patch.
+            assertEquals(setOf(Thread.currentThread()), threads)
         }
     }
 
@@ -2182,6 +2247,146 @@ internal object PatcherTest {
                 2,
                 Fingerprint(classFingerprint = classFingerprint, returnType = "V").matchAll(2 .. 3).size
             )
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `a class fingerprint that does not match is not an error for optional matches`(validateFingerprints: Boolean) {
+        val patchClasses = PatchClasses(
+            dexBackedClasses(
+                "Lclass1;" to listOf(
+                    dexBackedMethod("Lclass1;", "method1", "const-string v0, \"unique\"\nreturn-void"),
+                    dexBackedMethod("Lclass1;", "method2", "return-void")
+                )
+            )
+        )
+        every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
+
+        with(patcher.context.bytecodeContext) {
+            every { validate } returns validateFingerprints
+
+            val class1 = classDefBy("Lclass1;")
+            val method1 = class1.methods.first { it.name == "method1" }
+
+            val missingClass = Fingerprint(strings = listOf("missing"))
+            val missingMethod = Fingerprint(classFingerprint = Fingerprint(strings = listOf("unique")), name = "missing")
+            listOf(
+                // The class fingerprint is named in the error, since that is the fingerprint to fix.
+                Fingerprint(classFingerprint = missingClass, name = "method1") to missingClass,
+                missingMethod to missingMethod
+            ).forEach { (fingerprint, notMatched) ->
+                assertNull(fingerprint.matchOrNull())
+                assertNull(fingerprint.matchOrNull(class1))
+                assertNull(fingerprint.matchOrNull(method1))
+                assertNull(fingerprint.methodOrNull)
+                assertNull(fingerprint.matchAllOrNull())
+                assertNull(fingerprint.matchAllClassesOrNull())
+                assertEquals(emptyList(), fingerprint.matchAll(0 .. 1))
+
+                listOf<() -> Any>(
+                    { fingerprint.match() },
+                    { fingerprint.match(class1) },
+                    { fingerprint.match(method1) },
+                    { fingerprint.matchAll() },
+                    { fingerprint.matchAll(1 .. 2) },
+                    { fingerprint.matchAllClasses() }
+                ).forEach { match ->
+                    val exception = assertThrows<PatchException> { match() }
+                    assertEquals(notMatched.patchException().message, exception.message)
+                }
+
+                // The class fingerprint is not used if the class is given.
+                assertThrows<PatchException> { fingerprint.matchAll(class1, 3 .. 3) }.let { exception ->
+                    assertTrue(fingerprint.toString() in exception.message!!)
+                }
+            }
+
+            assertTrue(patchClasses.classMap.values.none { it.classDef is MutableClass })
+        }
+    }
+
+    @Test
+    fun `matching all methods keeps the match of the class fingerprint`() {
+        val patchClasses = PatchClasses(
+            dexBackedClasses(
+                "Lclass1;" to listOf(
+                    dexBackedMethod("Lclass1;", "method1", "const-string v0, \"unique\"\nreturn-void"),
+                    dexBackedMethod("Lclass1;", "method2", "return-void")
+                )
+            )
+        )
+        every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
+
+        with(patcher.context.bytecodeContext) {
+            val classFingerprint = Fingerprint(strings = listOf("unique"))
+            val fingerprint = Fingerprint(classFingerprint = classFingerprint, returnType = "V")
+
+            val classMatch = classFingerprint.match()
+            assertEquals(2, fingerprint.matchAll().size)
+            assertEquals(2, fingerprint.matchAll(classDefBy("Lclass1;")).size)
+            assertSame(classMatch, classFingerprint.match())
+            // Nothing was changed, so the class did not have to become mutable.
+            assertFalse(classDefBy("Lclass1;") is MutableClass)
+
+            // The class is still known after a patch removes what the class fingerprint matched.
+            classFingerprint.method.replaceInstruction(0, "const-string v0, \"changed\"")
+            assertEquals(2, fingerprint.matchAll().size)
+            assertNotNull(fingerprint.matchOrNull())
+        }
+    }
+
+    @Test
+    fun `unordered strings match no matter the order they are declared in`() {
+        val patchClasses = PatchClasses(
+            dexBackedClasses(
+                "Lclass1;" to listOf(
+                    dexBackedMethod(
+                        "Lclass1;",
+                        "method1",
+                        """
+                            const-string v0, "abc"
+                            const-string v0, "other"
+                            const-string v0, "ab"
+                            const-string v0, "a"
+                            return-void
+                        """
+                    ),
+                    dexBackedMethod("Lclass1;", "method2", "const-string v0, \"abcd\"\nreturn-void")
+                )
+            )
+        )
+        every { patcher.context.bytecodeContext.patchClasses } returns patchClasses
+
+        with(patcher.context.bytecodeContext) {
+            // Each filter can only match one of the strings, if all the filters match.
+            val a = "a" to StringComparisonType.STARTS_WITH
+            val ab = "ab" to StringComparisonType.CONTAINS
+            val abc = "abc" to StringComparisonType.EQUALS
+
+            listOf(
+                listOf(a, ab, abc), listOf(a, abc, ab), listOf(ab, a, abc),
+                listOf(ab, abc, a), listOf(abc, a, ab), listOf(abc, ab, a)
+            ).forEach { strings ->
+                val match = Fingerprint(strings = strings.map { (value, comparison) -> string(value, comparison) }).match()
+
+                assertEquals("method1", match.originalMethod.name)
+                assertEquals(strings.map { it.first }, match.stringMatches.map { it.string })
+                val indexes = mapOf("abc" to 0, "ab" to 2, "a" to 3)
+                assertEquals(strings.map { indexes[it.first] }, match.stringMatches.map { it.index })
+            }
+
+            // Both filters match the only string of method2, but each filter must match a different string.
+            assertNull(Fingerprint(name = "method2", strings = listOf(string("abcd"), string("a", a.second))).matchOrNull())
+
+            // Raw strings of patches built for an old version are still matched the way they were.
+            Fingerprint.rawStringComparison = StringComparisonType.CONTAINS
+            try {
+                assertNotNull(Fingerprint(strings = listOf("abc", "ab", "a")).matchOrNull())
+                assertNull(Fingerprint(strings = listOf("a", "ab", "abc")).matchOrNull())
+            } finally {
+                Fingerprint.rawStringComparison = StringComparisonType.EQUALS
+            }
         }
     }
 

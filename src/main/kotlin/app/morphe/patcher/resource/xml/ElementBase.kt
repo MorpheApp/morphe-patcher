@@ -49,9 +49,23 @@ internal abstract class ElementBase : XmlElement {
         elementByAttributeOrNull(name, value) ?: throw PatchException("Could not find an element with $name=\"$value\"")
 
     override fun insertCopy(index: Int, source: XmlElement): XmlElement {
-        val copy = insertChild(index, source.tag) as ElementBase
-        copy.copyContentFrom(source as ElementBase)
-        return copy
+        val content = contentToCopy(source)
+        return insertChild(index, source.tag).also { (it as ElementBase).copyContentFrom(content) }
+    }
+
+    override fun appendCopy(source: XmlElement): XmlElement {
+        val content = contentToCopy(source)
+        return appendChild(source.tag).also { (it as ElementBase).copyContentFrom(content) }
+    }
+
+    /**
+     * The element to copy [source] from. If this element is part of [source], that is a copy of its own, as
+     * the content of [source] then grows while it is copied, which would never end.
+     */
+    private fun contentToCopy(source: XmlElement): ElementBase {
+        source as ElementBase
+        if (generateSequence<XmlElement>(this) { it.parent }.none { it === source }) return source
+        return TextXmlDocument.detached(source.tag).root.apply { copyContentFrom(source) }
     }
 
     override fun copyAttributesFrom(source: XmlElement) {
@@ -66,7 +80,7 @@ internal abstract class ElementBase : XmlElement {
         source.contentNodes().forEach { node ->
             when (node) {
                 is String -> appendText(node)
-                is ElementBase -> (insertChild(children.size, node.tag) as ElementBase).copyContentFrom(node)
+                is ElementBase -> (appendChild(node.tag) as ElementBase).copyContentFrom(node)
             }
         }
     }

@@ -432,11 +432,30 @@ internal fun InstructionFilter.clearEvaluatedValues() {
 }
 
 /**
+ * Whether this filter evaluated every value it was given as a lambda. A lambda can do anything, such as
+ * match another fingerprint, so several threads only use a filter once it has none left to call.
+ */
+internal val InstructionFilter.hasEvaluatedValues: Boolean
+    get() = when (this) {
+        is AnyInstruction -> filters.all { filter -> filter.hasEvaluatedValues }
+        is CheckCastFilter -> hasValues()
+        is FieldAccessFilter -> hasValues()
+        is InstanceOfFilter -> hasValues()
+        is LiteralFilter -> hasValues()
+        is MethodCallFilter -> hasValues()
+        is NewInstanceFilter -> hasValues()
+        is StringFilter -> hasValues()
+        else -> true
+    }
+
+/**
  * Evaluates a value when first needed and stores it until [clear] is called.
  */
 internal class ClearableLazy<T>(private val evaluate: () -> T) {
     @Volatile
     private var lazyValue = lazy(evaluate)
+
+    val isEvaluated get() = lazyValue.isInitialized()
 
     operator fun getValue(thisRef: Any?, property: KProperty<*>): T = lazyValue.value
 
@@ -597,6 +616,8 @@ class LiteralFilter internal constructor(
 
     internal fun clearValues() = literalValueLazy.clear()
 
+    internal fun hasValues() = literalValueLazy.isEvaluated
+
     override fun matches(
         enclosingMethod: Method,
         instruction: Instruction
@@ -748,6 +769,8 @@ class MethodCallFilter internal constructor(
         evaluatedValues = null
     }
 
+    internal fun hasValues() = evaluatedValues != null
+
     val definingClass: String?
         get() = values.definingClass
 
@@ -814,7 +837,10 @@ class MethodCallFilter internal constructor(
     }
 
     internal companion object {
-        private val regex = Regex("""^(L[^;]+;)->([^(\s]+)\(([^)]*)\)(\[?L[^;]+;|\[?[BCSIJFDZV])${'$'}""")
+        // The defining class can be an array, such as [Lcom/example/SomeEnum;->clone()Ljava/lang/Object;
+        private val regex = Regex(
+            """^(\[*L[^;]+;|\[+[BCSIJFDZ])->([^(\s]+)\(([^)]*)\)(\[*L[^;]+;|\[*[BCSIJFDZV])${'$'}"""
+        )
 
         internal fun parseJvmMethodCall(
             methodSignature: String,
@@ -1237,6 +1263,8 @@ class FieldAccessFilter internal constructor(
         evaluatedValues = null
     }
 
+    internal fun hasValues() = evaluatedValues != null
+
     val definingClass: String?
         get() = values.definingClass
 
@@ -1285,7 +1313,7 @@ class FieldAccessFilter internal constructor(
     }
 
     internal companion object {
-        private val regex = Regex("""^(L[^;]+;)->([^:]+):(\[?L[^;]+;|\[?[BCSIJFDZV])${'$'}""")
+        private val regex = Regex("""^(L[^;]+;)->([^:]+):(\[*L[^;]+;|\[*[BCSIJFDZV])${'$'}""")
 
         internal fun parseJvmFieldAccess(
             fieldSignature: String,
@@ -1664,6 +1692,8 @@ class StringFilter internal constructor(
 
     internal fun clearValues() = stringValueLazy.clear()
 
+    internal fun hasValues() = stringValueLazy.isEvaluated
+
     override fun matches(
         enclosingMethod: Method,
         instruction: Instruction
@@ -1756,6 +1786,8 @@ class NewInstanceFilter internal constructor (
         typeValueLazy.clear()
         comparisonLazy.clear()
     }
+
+    internal fun hasValues() = typeValueLazy.isEvaluated
 
     override fun matches(
         enclosingMethod: Method,
@@ -1867,6 +1899,8 @@ class InstanceOfFilter internal constructor(
         comparisonLazy.clear()
     }
 
+    internal fun hasValues() = typeValueLazy.isEvaluated
+
     override fun matches(
         enclosingMethod: Method,
         instruction: Instruction
@@ -1930,7 +1964,7 @@ fun instanceOf(
     type: String,
     comparison: StringComparisonType,
     location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
-) = CheckCastFilter({ type }, location)
+) = CheckCastFilter({ type }, location, Opcode.INSTANCE_OF)
 
 /**
  * Opcode type [Opcode.INSTANCE_OF] with a non obfuscated class type.
@@ -1946,14 +1980,19 @@ fun instanceOf(
     type: () -> String,
     comparison: StringComparisonType,
     location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
-) = CheckCastFilter(type, location)
+) = CheckCastFilter(type, location, Opcode.INSTANCE_OF)
 
 
 
+/**
+ * @param opcode [Opcode.INSTANCE_OF] only for the hidden [instanceOf] functions with a comparison.
+ *               Patches are compiled to get this class from them, so they cannot give an [InstanceOfFilter].
+ */
 class CheckCastFilter internal constructor(
     val type: () -> String,
-    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere()
-) : OpcodeFilter(Opcode.CHECK_CAST, location) {
+    location: InstructionLocation = InstructionLocation.MatchAfterAnywhere(),
+    opcode: Opcode = Opcode.CHECK_CAST
+) : OpcodeFilter(opcode, location) {
 
     private val typeValueLazy = ClearableLazy(type)
 
@@ -1972,6 +2011,8 @@ class CheckCastFilter internal constructor(
         typeValueLazy.clear()
         comparisonLazy.clear()
     }
+
+    internal fun hasValues() = typeValueLazy.isEvaluated
 
     override fun matches(
         enclosingMethod: Method,

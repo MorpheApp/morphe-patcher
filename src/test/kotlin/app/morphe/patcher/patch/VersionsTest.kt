@@ -46,9 +46,42 @@ internal class VersionsTest {
     }
 
     @Test
-    fun `pre-releases compare by their last number`() {
+    fun `numbers that do not fit in an int compare by value`() {
+        assertOlder("1.0.20251231235959", "1.0.20260101000000")
+        assertOlder("1.0.5", "1.0.20260101000000")
+        assertOlder("99999999999999999998", "99999999999999999999")
+    }
+
+    @Test
+    fun `the numbers of pre-releases compare by value`() {
         assertOlder("1.39.0-dev.4", "1.39.0-dev.10")
         assertOlder("2.0.0-alpha.1", "2.0.0-alpha.2")
+        assertOlder("2.0.0-beta9", "2.0.0-beta10")
+        assertOlder("2.0.0b9", "2.0.0b10")
+        assertOlder("2.0.0-dev.9.1", "2.0.0-dev.10.1")
+        assertOlder("2.0.0-beta", "2.0.0-beta.1")
+        assertOlder("2.0.0-beta", "2.0.0-beta2")
+    }
+
+    @Test
+    fun `the kind of a pre-release wins over its number`() {
+        assertOlder("2.0.0-alpha.3", "2.0.0-beta.1")
+        assertOlder("2.0.0-beta.2", "2.0.0-rc.1")
+        assertOlder("2.0.0-Beta.2", "2.0.0-rc.1")
+        assertOlder("2.0.0-beta.1", "2.0.0-Beta.2")
+    }
+
+    @Test
+    fun `versions have one order no matter how they are listed`() {
+        val versions = listOf(
+            "1.0-ab", "1.0-a.2", "1.0-a.10", "1.0-b.2", "1.0-b", "1.0-3", "1.0-20", "1.0-x3", "1.0", "1.0.1-a", "beta"
+        )
+        // Sorting needs the comparison to be consistent for every three versions.
+        for (a in versions) for (b in versions) for (c in versions) {
+            if (compareVersions(a, b) <= 0 && compareVersions(b, c) <= 0) {
+                assertTrue(compareVersions(a, c) <= 0, "$a <= $b <= $c")
+            }
+        }
     }
 
     @Test

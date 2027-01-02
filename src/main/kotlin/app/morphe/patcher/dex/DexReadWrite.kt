@@ -14,16 +14,13 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.VersionMap
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedMethodImplementation
 import com.android.tools.smali.dexlib2.dexbacked.raw.HeaderItem
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.DexFile
 import com.android.tools.smali.dexlib2.writer.io.FileDataStore
 import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.runBlocking
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -72,6 +69,9 @@ internal class MultidexReadResult(
 internal object DexReadWrite {
     private const val MIN_CLASSES_PER_SEGMENT = 250
     private const val MAX_THREADS = 4
+
+    /** What writing a method costs besides its code, in code units. */
+    private const val METHOD_WRITING_COST = 30
     private val DESUGAR_NAMESPACES = setOf(
         "Lj$/",
         $$"L$r8$"
@@ -125,7 +125,10 @@ internal object DexReadWrite {
         val opcodes = memoryMappedDexFiles.maxByOrNull { it.opcodes.api }?.opcodes
             ?: throw PatchException("APK contains no DEX files to patch")
 
-        val mergedClasses = memoryMappedDexFiles.flatMap { it.classes }.toSet()
+        // The set needs the type of every class. The DEX files keep the types they decoded, so they are read
+        // on all cores first.
+        val classes = memoryMappedDexFiles.mapInParallel { dex -> dex.classes.toList().onEach { it.type } }
+        val mergedClasses = classes.flatMapTo(LinkedHashSet(2 * classes.sumOf { it.size })) { it }
 
         val mergedDexFile = object : DexFile {
             override fun getClasses(): Set<ClassDef> {
@@ -444,23 +447,13 @@ internal object DexReadWrite {
         val segments = splitIntoMutableSegments(classDefs, numSegments)
         classDefs.clear()
 
-        val segmentResults = if (numSegments == 1) {
+        if (numSegments == 1) {
             logger?.info("Processing $numClasses classes (single threaded mode)")
-
-            segments.mapIndexed { index, segment ->
-                processSegment(segment, opcodes, outputDir, index, progress)
-            }
         } else {
             logger?.info("Processing $numClasses classes in parallel (${actualMaxThreads} threads)")
-
-            val dispatcher = Dispatchers.Default.limitedParallelism(numSegments)
-            runBlocking(dispatcher) {
-                segments.mapIndexed { segmentIndex, classQueue ->
-                    async {
-                        processSegment(classQueue, opcodes, outputDir, segmentIndex, progress)
-                    }
-                }.awaitAll()
-            }
+        }
+        val segmentResults = segments.withIndex().toList().mapInParallel { (segmentIndex, classQueue) ->
+            processSegment(classQueue, opcodes, outputDir, segmentIndex, progress)
         }
 
         // Rename temp files to final dex files
@@ -479,7 +472,7 @@ internal object DexReadWrite {
     }
 
     /**
-     * Splits a collection into [numSegments] independent mutable lists of roughly equal size.
+     * Splits a collection into [numSegments] independent mutable lists that take about equally long to write.
      * Unlike [List.subList], the returned lists do not share backing storage with each other
      * or the source collection, so they can be independently cleared to free memory.
      */
@@ -501,18 +494,38 @@ internal object DexReadWrite {
         }
 
         val list = collection.filter { !isDesugarLib(it) }
-        val segmentSize = list.size / requestedSegments
-        val remainder = list.size % requestedSegments
+        // The cost of the classes up to and including each class. A segment ends where its share of the total does.
+        var totalCost = 0L
+        val costs = list.mapInParallel { it.writingCost() }.map { cost -> totalCost += cost; totalCost }
         var offset = 0
 
-        for (i in 0 until requestedSegments) {
-            // Distribute the remainder across the first segments (one extra element each).
-            val size = segmentSize + if (i < remainder) 1 else 0
-            segments.add(ArrayDeque(list.subList(offset, offset + size)))
-            offset += size
+        for (i in 1..requestedSegments) {
+            var end = offset
+            while (end < list.size && costs[end] <= totalCost * i / requestedSegments) end++
+            // Empty only if a single class costs as much as a segment.
+            if (end > offset) segments.add(ArrayDeque(list.subList(offset, end)))
+            offset = end
         }
 
         return segments
+    }
+
+    /**
+     * How long writing a class takes compared to other classes, which depends on its code more than on anything
+     * else. Changed classes are often much larger than the classes patches add.
+     */
+    private fun ClassDef.writingCost(): Long {
+        var cost = 0L
+        ((this as? MutableClass)?.forWriting() ?: this).methods.forEach { method ->
+            cost += METHOD_WRITING_COST
+            when (val implementation = method.implementation) {
+                null -> {}
+                is DexBackedMethodImplementation -> cost += implementation.instructionsSize
+                // Most instructions have two code units.
+                else -> cost += 2 * implementation.instructions.count()
+            }
+        }
+        return cost
     }
 
     /**

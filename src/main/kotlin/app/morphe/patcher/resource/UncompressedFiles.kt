@@ -10,12 +10,12 @@ import com.reandroid.json.JSONObject
 /**
  * Represents the set of files that should not be compressed when building the APK.
  *
- * Parsed from `uncompressed-files.json` which ARSCLib writes during decoding.
- * The JSON contains:
+ * Read from the entries of the input APK, or parsed from `uncompressed-files.json` which ARSCLib writes
+ * while it decodes every resource. Both contain:
  * - `extensions`: file extensions (e.g. `.png`, `.webp`) that should not be compressed.
  * - `paths`: specific file paths (e.g. `lib/x86_64/libfoo.so`) that should not be compressed.
  *
- * The paths in `uncompressed-files.json` use the **original APK entry names** (often
+ * The paths use the **original APK entry names** (often
  * obfuscated, e.g. `res/-5N.png`), but callers typically query with the **on-disk alias**
  * paths that ARSCLib generates (e.g. `res/drawable-mdpi/drawable_0x7f080695.png`).
  * A [PathMap] is used to translate alias paths back to original names for lookup.
@@ -26,43 +26,34 @@ import com.reandroid.json.JSONObject
  * file extension matches one in [extensions].
  */
 internal class UncompressedFiles(
-    uncompressedFilesJson: String,
-    private val pathMap: PathMap = PathMap.EMPTY,
-    /**
-     * Paths that must be stored uncompressed regardless of what the input APK declared,
-     * used when a patch changes `android:extractNativeLibs`.
-     */
-    private val additionalPaths: Set<String> = emptySet()
+    private val paths: Set<String>,
+    private val extensions: Set<String>,
+    private val pathMap: PathMap,
+    additionalPaths: Set<String>
 ) : AbstractSet<String>() {
 
-    private val extensions: Set<String>
-    private val paths: Set<String>
+    /**
+     * @param uncompressedFilesJson The contents of `uncompressed-files.json`.
+     * @param additionalPaths Paths that must be stored uncompressed regardless of what the input APK declared,
+     * used when a patch changes `android:extractNativeLibs`.
+     */
+    constructor(
+        uncompressedFilesJson: String,
+        pathMap: PathMap = PathMap.EMPTY,
+        additionalPaths: Set<String> = emptySet()
+    ) : this(JSONObject(uncompressedFilesJson), pathMap, additionalPaths)
+
+    private constructor(json: JSONObject, pathMap: PathMap, additionalPaths: Set<String>) : this(
+        json.strings("paths").mapTo(mutableSetOf(), ::sanitizePath),
+        // Normalize: always store with leading dot.
+        json.strings("extensions").mapTo(mutableSetOf()) { if (it.startsWith(".")) it else ".$it" },
+        pathMap,
+        additionalPaths
+    )
 
     /** Sanitized once, since size, contains and iterator all consult it. */
     private val sanitizedAdditionalPaths: Set<String> by lazy {
         additionalPaths.mapTo(mutableSetOf()) { sanitizePath(it) }
-    }
-
-    init {
-        val json = JSONObject(uncompressedFilesJson)
-
-        val extensionSet = mutableSetOf<String>()
-        json.optJSONArray("extensions")?.let { array ->
-            for (i in 0 until array.length()) {
-                val ext = array.getString(i)
-                // Normalize: always store with leading dot.
-                extensionSet.add(if (ext.startsWith(".")) ext else ".$ext")
-            }
-        }
-        extensions = extensionSet
-
-        val pathSet = mutableSetOf<String>()
-        json.optJSONArray("paths")?.let { array ->
-            for (i in 0 until array.length()) {
-                pathSet.add(sanitizePath(array.getString(i)))
-            }
-        }
-        paths = pathSet
     }
 
     /**
@@ -108,6 +99,9 @@ internal class UncompressedFiles(
     }
 
     companion object {
+        private fun JSONObject.strings(name: String): List<String> =
+            optJSONArray(name)?.let { array -> List(array.length(), array::getString) }.orEmpty()
+
         /**
          * Normalize a path to use forward slashes and strip any leading slashes.
          */

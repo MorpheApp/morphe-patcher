@@ -118,6 +118,9 @@ internal constructor(
 
     override fun toString() = value.toString()
 
+    /** The [type] as it is written in code. Without the full Kotlin reflection its text ends with a note about that. */
+    internal val typeName get() = type.toString().substringBefore(" (")
+
     operator fun getValue(
         thisRef: Any?,
         property: KProperty<*>
@@ -161,7 +164,7 @@ class Options internal constructor(
         } catch (e: ClassCastException) {
             throw OptionException.InvalidValueTypeException(
                 value?.let { it::class.java.name } ?: "null",
-                option.value?.let { it::class.java.name } ?: "null"
+                option.typeName
             )
         }
     }

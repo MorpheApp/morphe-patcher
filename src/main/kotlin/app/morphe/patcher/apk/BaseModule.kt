@@ -20,10 +20,12 @@ import java.util.zip.ZipInputStream
  */
 internal class BaseModule private constructor(
     val manifest: AndroidManifestBlock,
-    private val readResources: () -> TableBlock?
+    readResources: () -> TableBlock?
 ) {
-    /** The resource table of the module, read only on request as it is by far its largest part. */
-    fun resources(): TableBlock? = readResources()
+    private val table by lazy(LazyThreadSafetyMode.NONE, readResources)
+
+    /** The resource table of the module, read once and only on request as it is by far its largest part. */
+    fun resources(): TableBlock? = table
 
     companion object {
         private const val MANIFEST = "AndroidManifest.xml"

@@ -1239,10 +1239,10 @@ sealed class PatchLoader(
         private val logger = Logger.getLogger(PatchLoader::class.java.name)
 
         /**
-         * The newest class file version patches can be compiled for, which is that of Java 17.
-         * Morphe Manager runs patches in an embedded Java 17 VM, which cannot load newer classes.
+         * The newest class file version patches can be compiled for, which is that of Java 21.
+         * Morphe Desktop runs on Java 21 or newer, and Morphe Manager runs patches in an embedded Java 25 VM.
          */
-        private const val MAX_CLASS_FILE_VERSION = 61
+        private const val MAX_CLASS_FILE_VERSION = 65
 
         /**
          * The most classes named when a bundle has classes that are too new.
@@ -1253,12 +1253,13 @@ sealed class PatchLoader(
 
         /**
          * The binary names of the classes [patchesFile] holds as class files. Classes under
-         * META-INF/versions/ are never loaded, so they are left out.
+         * META-INF/versions/ are never loaded, and a module-info is no class, so they are left out.
          */
         private fun classFileNames(patchesFile: File): List<String> = JarFile(patchesFile).use { jar ->
             jar.entries().asSequence()
                 .filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/versions/") }
                 .map { it.name.substringBeforeLast('.').replace('/', '.') }
+                .filter { it != "module-info" }
                 .toList()
         }
 
@@ -1321,27 +1322,31 @@ sealed class PatchLoader(
             }
 
             val binaryClassNames = index?.classNames ?: getBinaryClassNames(patchesFile)
-            binaryClassNames.asSequence().distinct().mapNotNull {
-                try {
-                    loadClass(it)
-                } catch (e: NoClassDefFoundError) {
-                    // Can happen under certain conditions, like loading classes with no base version.
-                    // Should be caught by filtering out classes under META-INF, but check again here
-                    // just in case.
-                    null
+            binaryClassNames.asSequence().distinct().mapNotNull { name ->
+                // An error can be of a class this one needs, such as a superclass only a newer patcher has.
+                val failure = try {
+                    return@mapNotNull loadClass(name)
                 } catch (e: ClassNotFoundException) {
-                    // An index that names a missing class is out of date, so the patches it should hold
-                    // would be missing without notice.
-                    if (index != null) {
-                        throw PatchException(
-                            "Patch bundle $bundle (${bundle.file}) names the class $it in its patch class index, " +
-                                "but has no such class",
-                            e
-                        )
-                    }
-                    // The DEX of the bundle can lack a class listed among its class files
-                    null
+                    e
+                } catch (e: NoClassDefFoundError) {
+                    e
                 }
+                // The patches the class should hold would be missing without notice. An index names only
+                // classes that hold patches, while any other class of the bundle may hold none.
+                if (index != null) {
+                    throw PatchException(
+                        "Patch bundle $bundle (${bundle.file}) names the class $name in its patch class index, " +
+                            "but the class cannot be loaded",
+                        failure
+                    )
+                }
+                logger.log(
+                    Level.WARNING,
+                    "Cannot load the class $name of patch bundle $bundle (${bundle.file}), " +
+                        "so any patches it holds are missing",
+                    failure
+                )
+                null
             }.flatMap { patchClass ->
                 (patchClass.patchFields + patchClass.patchMethods).also { patches ->
                     if (patches.isNotEmpty()) patchClass.nameUnnamedPatches()
@@ -1383,7 +1388,7 @@ sealed class PatchLoader(
             val message = buildString {
                 appendLine(
                     "Patch bundle $bundle (${bundle.file}) has classes compiled for a newer Java version than " +
-                        "Java ${javaVersion(MAX_CLASS_FILE_VERSION)}, which Morphe Manager cannot load. " +
+                        "Java ${javaVersion(MAX_CLASS_FILE_VERSION)}, which not every Morphe app can load. " +
                         "Compile the patches and the dependencies they bundle for " +
                         "Java ${javaVersion(MAX_CLASS_FILE_VERSION)} or older:"
                 )

@@ -16,10 +16,6 @@ enum class CpuArchitecture(val arch: String) {
     MIPS64("mips64");
 
     companion object {
-        fun valueOfOrNull(name: String?): CpuArchitecture? {
-            if (name == null) return null
-            return entries.firstOrNull { it.arch == name }
-                ?: runCatching { valueOf(name) }.getOrNull()
-        }
+        fun valueOfOrNull(name: String?): CpuArchitecture? = entries.firstOrNull { it.arch == name || it.name == name }
     }
 }

@@ -78,10 +78,12 @@ internal object PatchLoaderTest {
     /**
      * Calls the private PatchLoader.Companion.loadPatches function with the test patches.
      *
+     * @param classLoader The class loader to load the classes with.
      * @param getBinaryClassNames The classes to search if the patches file has no patch class index.
      */
     private fun loadPatches(
         patchesFile: File,
+        classLoader: ClassLoader = TEST_PATCHES_CLASS_LOADER,
         getBinaryClassNames: (File) -> Collection<String> = { setOf(TEST_PATCHES_CLASS) }
     ): Set<Patch> {
         // Get instance of private PatchLoader.Companion class.
@@ -100,7 +102,7 @@ internal object PatchLoaderTest {
         // Call private PatchLoader.Companion.loadPatches function.
         return loadPatchesFunction.call(
             patchLoaderCompanionObject,
-            TEST_PATCHES_CLASS_LOADER,
+            classLoader,
             setOf(patchesFile),
             getBinaryClassNames
         ).values.first()
@@ -222,15 +224,16 @@ internal object PatchLoaderTest {
     }
 
     @Test
-    fun `bundles with classes compiled for Java 17 or older load`(@TempDir tempDir: File) {
+    fun `bundles with classes compiled for Java 21 or older load`(@TempDir tempDir: File) {
         val patchesFile = bundleWithClassFileVersions(
             tempDir.resolve("patches.mpp"),
             mapOf(
                 "app/Java11.class" to 55,
                 "app/Java17.class" to 61,
+                "app/Java21.class" to 65,
                 // Never loaded.
-                "META-INF/versions/21/app/Java21.class" to 65,
-                "app/Java21.txt" to 65
+                "META-INF/versions/25/app/Java25.class" to 69,
+                "app/Java25.txt" to 69
             )
         )
 
@@ -238,20 +241,20 @@ internal object PatchLoaderTest {
     }
 
     @Test
-    fun `bundles with classes compiled for a newer Java version than 17 fail to load`(@TempDir tempDir: File) {
+    fun `bundles with classes compiled for a newer Java version than 21 fail to load`(@TempDir tempDir: File) {
         val patchesFile = tempDir.resolve("patches.mpp")
-        val versions = mapOf("app/Java17.class" to 61) + (1..12).associate { "app/Java21_$it.class" to 65 }
+        val versions = mapOf("app/Java21.class" to 65) + (1..12).associate { "app/Java25_$it.class" to 69 }
         bundleWithClassFileVersions(patchesFile, versions)
 
         val exception = assertFails { loadPatches(patchesFile) }
         val message = generateSequence(exception) { it.cause }.filterIsInstance<PatchException>().first().message!!
 
         assertTrue("Test patches ($patchesFile)" in message, "the bundle is named: $message")
-        assertTrue("Java 17 or older" in message, message)
-        assertTrue("app/Java21_1.class (Java 21, class file version 65)" in message, message)
-        assertTrue("app/Java21_10.class" in message && "app/Java21_11.class" !in message, message)
+        assertTrue("Java 21 or older" in message, message)
+        assertTrue("app/Java25_1.class (Java 25, class file version 69)" in message, message)
+        assertTrue("app/Java25_10.class" in message && "app/Java25_11.class" !in message, message)
         assertTrue("... and 2 more" in message, message)
-        assertFalse("app/Java17.class" in message, message)
+        assertFalse("app/Java21.class" in message, message)
     }
 
     /**
@@ -305,10 +308,10 @@ internal object PatchLoaderTest {
             tempDir.resolve("patches.mpp"),
             listOf("version=1", "max-class-file-version=61", "unknown-key=ignored", TEST_PATCHES_CLASS),
             // Not read, as the index declares the newest class file version.
-            mapOf("app/Java21.class" to 65)
+            mapOf("app/Java25.class" to 69)
         )
 
-        assertEquals(3, loadPatches(patchesFile, notCalled).size)
+        assertEquals(3, loadPatches(patchesFile, getBinaryClassNames = notCalled).size)
     }
 
     @Test
@@ -318,22 +321,61 @@ internal object PatchLoaderTest {
             listOf("version=1", "max-class-file-version=61", TEST_PATCHES_CLASS, "app.Missing")
         )
 
-        val exception = assertFails { loadPatches(patchesFile, notCalled) }
+        val exception = assertFails { loadPatches(patchesFile, getBinaryClassNames = notCalled) }
         val message = generateSequence(exception) { it.cause }.filterIsInstance<PatchException>().first().message!!
         assertTrue("app.Missing" in message && "patch class index" in message, message)
+    }
+
+    /**
+     * Cannot load "app.Broken", as if its superclass did not exist.
+     */
+    private val brokenClassLoader = object : ClassLoader(TEST_PATCHES_CLASS_LOADER) {
+        override fun loadClass(name: String): Class<*> {
+            if (name == "app.Broken") throw NoClassDefFoundError("app/MissingSuperclass")
+            return super.loadClass(name)
+        }
+    }
+
+    @Test
+    fun `bundles with a patch class index that names a class that cannot be loaded fail to load`(@TempDir tempDir: File) {
+        val patchesFile = bundleWithIndex(
+            tempDir.resolve("patches.mpp"),
+            listOf("version=1", "max-class-file-version=61", TEST_PATCHES_CLASS, "app.Broken")
+        )
+
+        val exception = assertFails { loadPatches(patchesFile, brokenClassLoader, notCalled) }
+        val patchException = generateSequence(exception) { it.cause }.filterIsInstance<PatchException>().first()
+        assertTrue("app.Broken" in patchException.message!!, patchException.message)
+        assertEquals("app/MissingSuperclass", patchException.cause?.message)
+    }
+
+    @Test
+    fun `classes that cannot be loaded are logged if the bundle has no patch class index`(@TempDir tempDir: File) {
+        val patchesFile = bundleWithClassFileVersions(tempDir.resolve("patches.mpp"), mapOf("app/Java17.class" to 61))
+
+        val warnings = warningsOf(Logger.getLogger(PatchLoader::class.java.name)) {
+            val patches = loadPatches(patchesFile, brokenClassLoader) {
+                listOf("app.Broken", "app.Missing", TEST_PATCHES_CLASS)
+            }
+            assertEquals(3, patches.size)
+        }.filter { "Cannot load" in it }
+
+        assertEquals(2, warnings.size, warnings.toString())
+        assertTrue("app.Broken" in warnings[0] && "$patchesFile" in warnings[0], warnings[0])
+        assertTrue("app.Missing" in warnings[1] && "$patchesFile" in warnings[1], warnings[1])
     }
 
     @Test
     fun `bundles with a patch class index of classes too new fail to load`(@TempDir tempDir: File) {
         val patchesFile = bundleWithIndex(
             tempDir.resolve("patches.mpp"),
-            listOf("version=1", "max-class-file-version=65", TEST_PATCHES_CLASS),
-            mapOf("app/Java21.class" to 65)
+            listOf("version=1", "max-class-file-version=69", TEST_PATCHES_CLASS),
+            mapOf("app/Java25.class" to 69)
         )
 
-        val exception = assertFails { loadPatches(patchesFile, notCalled) }
+        val exception = assertFails { loadPatches(patchesFile, getBinaryClassNames = notCalled) }
         val message = generateSequence(exception) { it.cause }.filterIsInstance<PatchException>().first().message!!
-        assertTrue("app/Java21.class (Java 21, class file version 65)" in message, message)
+        assertTrue("app/Java25.class (Java 25, class file version 69)" in message, message)
     }
 
     @Test

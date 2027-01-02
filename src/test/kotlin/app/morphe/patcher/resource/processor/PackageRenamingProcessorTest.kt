@@ -338,6 +338,7 @@ internal object PackageRenamingProcessorTest {
         )
 
         processor.renameDeclarations(publicXmlManager)
+        processor.renamePackageInfo()
         val modifiedFiles = processor.process()
         publicXmlManager.close()
 

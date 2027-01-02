@@ -135,11 +135,12 @@ class FreeRegisterProvider internal constructor(
      * @throws IllegalStateException if no free 4-bit registers are available.
      */
     fun getFreeRegister4Bit(): Int {
-        val register = getFreeRegister()
-        if (register >= 16) {
+        // The 4-bit registers are first.
+        val register = freeRegisters.firstOrNull()
+        if (register != null && register >= 16) {
             throw IllegalStateException("Lowest free register is: $register")
         }
-        return register
+        return getFreeRegister()
     }
 
     /**
@@ -708,8 +709,8 @@ private fun Method.getBranchTargetInstructionIndex(
         IF_EQZ, IF_NEZ, IF_LTZ, IF_GEZ, IF_GTZ, IF_LEZ,
         // Switch opcodes target the payload that holds the case targets.
         PACKED_SWITCH, SPARSE_SWITCH -> {
-            // The code offset of a builder instruction added twice, as addInstructionsAtControlFlowLabel
-            // does for a moment, is from its last location. The label of the target is right for both.
+            // The code offset of a builder instruction is from the location it was added at last,
+            // so the label of the target is used, which is also right for an instruction added twice.
             if (instruction is BuilderOffsetInstruction) return instruction.target.location.index
 
             val offset = (instruction as OffsetInstruction).codeOffset
@@ -777,6 +778,49 @@ val Instruction.registersUsed: List<Int>
  */
 internal val Instruction.registersAccessed: List<Int>
     get() = registersUsed + wideRegisterOperands.map { it + 1 }
+
+/**
+ * Copies [registersAccessed] to [destination] from [start], without a list for each instruction.
+ *
+ * @return The end of the copied registers.
+ */
+internal fun Instruction.copyRegistersAccessed(destination: IntArray, start: Int): Int {
+    var end = start
+    when (this) {
+        is FiveRegisterInstruction -> {
+            val count = registerCount
+            if (count > 0) destination[end++] = registerC
+            if (count > 1) destination[end++] = registerD
+            if (count > 2) destination[end++] = registerE
+            if (count > 3) destination[end++] = registerF
+            if (count > 4) destination[end++] = registerG
+        }
+
+        is ThreeRegisterInstruction -> {
+            destination[end++] = registerA
+            destination[end++] = registerB
+            destination[end++] = registerC
+        }
+
+        is TwoRegisterInstruction -> {
+            destination[end++] = registerA
+            destination[end++] = registerB
+        }
+
+        is OneRegisterInstruction -> destination[end++] = registerA
+        is RegisterRangeInstruction -> {
+            val first = startRegister
+            for (register in first until first + registerCount) destination[end++] = register
+        }
+    }
+
+    val used = end - start
+    val opcode = opcode
+    for (position in 0 until minOf(used, 3)) {
+        if (opcode.isWideOperand(position)) destination[end++] = destination[start + position] + 1
+    }
+    return end
+}
 
 /**
  * Register lists of method calls are not included, as they list both registers of a wide value.

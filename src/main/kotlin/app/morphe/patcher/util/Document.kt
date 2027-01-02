@@ -11,12 +11,15 @@ import java.io.Closeable
 import java.io.File
 import java.io.InputStream
 import java.io.Writer
+import java.util.concurrent.ConcurrentHashMap
 import javax.xml.parsers.DocumentBuilderFactory
 
 class Document private constructor(
     document: Document,
     private val file: File?
 ) : Document by document, Closeable {
+    private var closed = false
+
     init {
         normalize()
     }
@@ -27,23 +30,30 @@ class Document private constructor(
         readerCount.merge(file, 1, Int::plus)
     }
 
+    /**
+     * Writes the document to the file it was read from, if it was read from one. Closing it again does nothing.
+     *
+     * @throws IllegalStateException If another instance is reading the file, as the changes of one would then
+     * replace those of the other. This instance is closed without being written.
+     */
     override fun close() {
-        file?.let {
-            if (readerCount[it]!! > 1) {
-                throw IllegalStateException(
-                    "Two or more instances are currently reading $it." +
-                        "To be able to close this instance, no other instances may be reading $it at the same time."
-                )
-            } else {
-                readerCount.remove(it)
-            }
+        if (file == null || closed) return
+        closed = true
 
-            it.utf8Writer().use { writer -> XmlWriter(writer).writeDocument(this) }
+        // An instance that cannot be written no longer counts either, so that the file can be opened again.
+        val otherInstances = readerCount.computeIfPresent(file) { _, count -> if (count > 1) count - 1 else null }
+        if (otherInstances != null) {
+            throw IllegalStateException(
+                "Two or more instances are currently reading $file. " +
+                    "To be able to close this instance, no other instances may be reading $file at the same time."
+            )
         }
+
+        file.utf8Writer().use { writer -> XmlWriter(writer).writeDocument(this) }
     }
 
     private companion object {
-        private val readerCount = mutableMapOf<File, Int>()
+        private val readerCount = ConcurrentHashMap<File, Int>()
 
         fun parse(inputStream: InputStream): Document =
             DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(inputStream).apply {

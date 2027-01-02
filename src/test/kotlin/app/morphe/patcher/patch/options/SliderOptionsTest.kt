@@ -17,6 +17,9 @@ import app.morphe.patcher.patch.floatSliderOption
 import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.intRangeOption
 import app.morphe.patcher.patch.intSliderOption
+import org.junit.jupiter.api.assertDoesNotThrow
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -134,6 +137,40 @@ internal object SliderOptionsTest {
         assertEquals(0.7f, option.value)
 
         assertFailsWith<OptionException.ValueValidationException> { option.value = 0.75f }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "0, 1, 0.1",
+        "0.25, 8, 0.05",
+        "0, 100, 0.01",
+        "0, 1000, 0.1",
+        "-100, 100, 0.1",
+        "100, 101, 0.01",
+        "1, 2, 0.001"
+    )
+    fun `every position of a float slider is accepted`(min: String, max: String, step: String) {
+        val option = floatSliderOption("fine", min.toFloat(), max.toFloat(), step = step.toFloat())
+        val range = floatRangeOption("fineRange", min.toFloat(), max.toFloat(), step = step.toFloat())
+        val positions = ((max.toBigDecimal() - min.toBigDecimal()) / step.toBigDecimal()).toInt()
+
+        for (position in 0..positions) {
+            val exact = min.toBigDecimal() + step.toBigDecimal() * position.toBigDecimal()
+            // As typed, and as a slider computes it.
+            val computed = min.toFloat() + position * step.toFloat()
+            listOf(exact.toFloat(), computed.coerceAtMost(max.toFloat())).forEach { value ->
+                assertDoesNotThrow({ "position $position, value $value" }) {
+                    option.value = value
+                    range.value = listOf(min.toFloat(), value)
+                }
+            }
+
+            // Halfway to the next position.
+            if (position < positions) {
+                val between = (exact + step.toBigDecimal() * "0.5".toBigDecimal()).toFloat()
+                assertFailsWith<OptionException.ValueValidationException>("value $between") { option.value = between }
+            }
+        }
     }
 
     @Test

@@ -13,6 +13,8 @@ import com.reandroid.arsc.value.DataType
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.logging.Level
+import java.util.logging.Logger
 
 /**
  * Reads which [FormFactor] an original app is built for, so that the patches offered for it can
@@ -21,6 +23,8 @@ import java.io.IOException
  * Only the manifest is read, which keeps it cheap even for the largest apps.
  */
 object ApkFormFactor {
+    private val logger = Logger.getLogger(ApkFormFactor::class.java.name)
+
     // android:required, absent from the public constants of ARSCLib.
     private const val ID_REQUIRED = 0x0101028e
 
@@ -58,7 +62,12 @@ object ApkFormFactor {
      */
     @JvmStatic
     fun narrowing(declared: Set<FormFactor>, file: File): FormFactor? =
-        if (declared.size <= 1) null else runCatching { of(file) }.getOrNull()
+        if (declared.size <= 1) null else try {
+            of(file)
+        } catch (exception: Exception) {
+            logger.log(Level.WARNING, "Could not read the form factor of $file", exception)
+            null
+        }
 
     internal fun of(manifest: AndroidManifestBlock): FormFactor {
         val root = manifest.manifestElement ?: return FormFactor.MOBILE

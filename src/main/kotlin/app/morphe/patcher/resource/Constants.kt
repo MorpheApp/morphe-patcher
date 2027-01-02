@@ -5,10 +5,6 @@
 
 package app.morphe.patcher.resource
 
-internal val resourceToTagOverrideMapping = mapOf(
-    "string-array" to "array"
-)
-
 /**
  * The types Android has a resource directory for, besides `values`. A new file of a type that is not listed is
  * given no id, and so cannot be encoded.

@@ -5,14 +5,11 @@
 
 package app.morphe.patcher.util
 
+import app.morphe.patcher.util.FreeRegisterProvider.Companion.writeOpcodes
 import app.morphe.patcher.util.FreeRegisterProvider.Companion.readModifyWriteOpcodes
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
-import com.android.tools.smali.dexlib2.builder.BuilderSwitchPayload
 import com.android.tools.smali.dexlib2.iface.Method
-import com.android.tools.smali.dexlib2.iface.instruction.Instruction
-import com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.SwitchPayload
+import com.android.tools.smali.dexlib2.iface.MethodImplementation
 import java.util.BitSet
 
 /**
@@ -21,11 +18,14 @@ import java.util.BitSet
  * the exception handlers of the try blocks around instructions that can throw.
  *
  * A register that is not live can be overwritten without changing what the method does.
+ *
+ * @param implementation The instructions, which can also be code that is not added to [method] yet.
  */
-internal class RegisterLiveness(method: Method) {
-    private val implementation = requireNotNull(method.implementation) {
-        "Method has no implementation: $method"
-    }
+internal class RegisterLiveness(private val implementation: MethodImplementation, method: Method) {
+    constructor(method: Method) : this(
+        requireNotNull(method.implementation) { "Method has no implementation: $method" },
+        method
+    )
 
     val registerCount = implementation.registerCount
 
@@ -36,129 +36,142 @@ internal class RegisterLiveness(method: Method) {
 
     val instructionCount get() = codeOffsets.size
 
-    /**
-     * A try block as instruction indices. [endIndex] is exclusive.
-     */
-    private class TryRange(val startIndex: Int, val endIndex: Int, val handlerIndices: IntArray)
+    private val tryRanges: List<ControlFlowGraph.TryRange>
 
-    private val tryRanges: List<TryRange>
+    /** The number of longs that hold a bit for each register. */
+    private val wordCount: Int
 
-    private val liveIn: Array<BitSet>
+    /** The registers that are live before each instruction, as [wordCount] longs for each of them. */
+    private val liveIn: LongArray
 
     init {
-        val instructions = implementation.instructions.toList()
-        val count = instructions.size
-        codeOffsets = IntArray(count)
-        var codeUnitCount = 0
-        for (i in 0 until count) {
-            codeOffsets[i] = codeUnitCount
-            codeUnitCount += instructions[i].codeUnits
-        }
-        // The end of the code is also an index, for try blocks that end with the method.
-        val indexByCodeOffset = IntArray(codeUnitCount + 1) { -1 }
-        for (i in 0 until count) indexByCodeOffset[codeOffsets[i]] = i
-        indexByCodeOffset[codeUnitCount] = count
+        val graph = ControlFlowGraph(implementation, method)
+        codeOffsets = graph.codeOffsets
+        tryRanges = graph.tryRanges
 
-        fun indexAt(codeOffset: Int): Int {
-            val index = indexByCodeOffset.getOrElse(codeOffset) { -1 }
-            check(index >= 0) {
-                "No instruction starts at code offset $codeOffset in method: $method"
+        val flow = Flow(graph, registerCount)
+        wordCount = flow.wordCount
+        liveIn = flow.liveBeforeInstructions()
+    }
+
+    /**
+     * What each instruction reads and writes, and what is live as the instructions of the graph run.
+     *
+     * Each loop is in a function of its own. The JIT compiler of a JVM compiles a function once more for each of its
+     * loops that runs long, and always compiles the loops after it as well. As a single function, this took longer to
+     * compile than almost all other code that runs while patching an app.
+     */
+    private class Flow(private val graph: ControlFlowGraph, registerCount: Int) {
+        private val instructions = graph.instructions
+        private val count = instructions.size
+
+        /** The registers each instruction accesses, one after another, and where those of an instruction start. */
+        private var accessed = IntArray(count * 3 + MAX_INSTRUCTION_REGISTERS)
+        private val accessedStart = IntArray(count + 1)
+
+        init {
+            readAccessedRegisters()
+        }
+
+        val wordCount = maxOf(registerCount - 1, highestAccessedRegister()) / Long.SIZE_BITS + 1
+
+        /** The registers each instruction reads, and those it only writes, as [wordCount] longs for each of them. */
+        private val uses = LongArray(count * wordCount)
+        private val defines = LongArray(count * wordCount)
+
+        init {
+            for (i in 0 until count) readUsesAndDefines(i, opcodeProperties[instructions[i].opcode.ordinal])
+        }
+
+        private fun readAccessedRegisters() {
+            var accessedCount = 0
+            for (i in 0 until count) {
+                if (accessedCount + MAX_INSTRUCTION_REGISTERS > accessed.size) {
+                    accessed = accessed.copyOf(accessed.size * 2)
+                }
+                accessedStart[i] = accessedCount
+                accessedCount = instructions[i].copyRegistersAccessed(accessed, accessedCount)
             }
-            return index
+            accessedStart[count] = accessedCount
+        }
+
+        private fun highestAccessedRegister(): Int {
+            var highest = -1
+            for (position in 0 until accessedStart[count]) highest = maxOf(highest, accessed[position])
+            return highest
+        }
+
+        private fun readUsesAndDefines(index: Int, properties: Int) {
+            // The register that is only written, and the last one that is with it if the value is wide.
+            var firstWritten = -1
+            var lastWritten = -1
+            if (properties and WRITES != 0) {
+                firstWritten = instructions[index].writeRegister!!
+                lastWritten = if (properties and SETS_WIDE != 0) firstWritten + 1 else firstWritten
+                for (register in firstWritten..lastWritten) defines.setRegister(index, register)
+            }
+            var firstListed = false
+            var lastListed = false
+            for (position in accessedStart[index] until accessedStart[index + 1]) {
+                val register = accessed[position]
+                // A register listed more than once is also read, such as in int-to-long v0, v0.
+                when (register) {
+                    firstWritten -> if (firstListed) uses.setRegister(index, register) else firstListed = true
+                    lastWritten -> if (lastListed) uses.setRegister(index, register) else lastListed = true
+                    else -> uses.setRegister(index, register)
+                }
+            }
+        }
+
+        private fun LongArray.setRegister(index: Int, register: Int) {
+            val word = index * wordCount + register / Long.SIZE_BITS
+            this[word] = this[word] or (1L shl register)
         }
 
         /**
-         * @return The index of the instruction the branch or switch instruction at [index] jumps to.
+         * @return The registers that are live before each instruction, as [wordCount] longs for each of them.
          */
-        fun targetIndex(index: Int): Int {
-            val instruction = instructions[index]
-            // addInstructionsAtControlFlowLabel adds the same instruction a second time for a moment,
-            // and the code offset of a builder instruction is from the location it was added at last.
-            // The label of the target is right for both.
-            if (instruction is BuilderOffsetInstruction) return instruction.target.location.index
-            return indexAt(codeOffsets[index] + (instruction as OffsetInstruction).codeOffset)
+        fun liveBeforeInstructions(): LongArray {
+            // What is live before the instructions that can run next is live before an instruction, unless it writes it.
+            val live = LongArray(count * wordCount)
+            do {
+                var changed = false
+                for (i in count - 1 downTo 0) if (updateLive(live, i)) changed = true
+            } while (changed)
+            return live
         }
 
-        tryRanges = implementation.tryBlocks.map { tryBlock ->
-            TryRange(
-                indexAt(tryBlock.startCodeAddress),
-                indexAt(tryBlock.startCodeAddress + tryBlock.codeUnitCount),
-                tryBlock.exceptionHandlers.map { indexAt(it.handlerCodeAddress) }.distinct().toIntArray()
-            )
-        }
-
-        val uses = arrayOfNulls<BitSet>(count)
-        val defines = arrayOfNulls<BitSet>(count)
-        val successors = arrayOfNulls<IntArray>(count)
-        val handlers = arrayOfNulls<IntArray>(count)
-
-        for (i in 0 until count) {
-            val instruction = instructions[i]
-            val opcode = instruction.opcode
-            if (opcode in payloadOpcodes) continue
-
-            val accessed = instruction.registersAccessed
-            val read = BitSet()
-            val written = BitSet()
-            val writeRegister = instruction.writeRegister
-            if (writeRegister != null && opcode !in readModifyWriteOpcodes) {
-                written.set(writeRegister)
-                if (opcode.setsWideRegister()) written.set(writeRegister + 1)
-                // A register listed more than once is also read, such as in int-to-long v0, v0.
-                accessed.forEach { register ->
-                    if (!written.get(register) || accessed.count { it == register } > 1) read.set(register)
-                }
-            } else {
-                accessed.forEach { read.set(it) }
-            }
-            uses[i] = read
-            defines[i] = written
-
-            successors[i] = when {
-                instruction.isReturnInstruction -> IntArray(0)
-                instruction.isUnconditionalBranchInstruction -> intArrayOf(targetIndex(i))
-                instruction.isConditionalBranchInstruction -> intArrayOf(targetIndex(i), i + 1)
-                instruction.isSwitchInstruction -> {
-                    val payload = instructions[targetIndex(i)] as SwitchPayload
-                    val caseIndices = if (payload is BuilderSwitchPayload) {
-                        payload.switchElements.map { it.target.location.index }
-                    } else {
-                        // Case offsets are relative to the switch instruction, not the payload.
-                        payload.switchElements.map { indexAt(codeOffsets[i] + it.offset) }
-                    }
-                    (caseIndices + (i + 1)).distinct().toIntArray()
-                }
-                else -> intArrayOf(i + 1)
-            }.filter { it < count }.toIntArray()
-
-            if (opcode.canThrow()) {
-                handlers[i] = tryRanges
-                    .filter { i >= it.startIndex && i < it.endIndex }
-                    .flatMap { it.handlerIndices.asList() }
-                    .distinct()
-                    .toIntArray()
-            }
-        }
-
-        liveIn = Array(count) { BitSet() }
-        var changed = true
-        while (changed) {
-            changed = false
-            for (i in count - 1 downTo 0) {
-                val read = uses[i] ?: continue
-                val live = BitSet()
-                successors[i]!!.forEach { live.or(liveIn[it]) }
-                live.andNot(defines[i]!!)
-                live.or(read)
+        /**
+         * @return If other registers are live before the instruction at [index] than before this.
+         */
+        private fun updateLive(live: LongArray, index: Int): Boolean {
+            val targets = graph.targets(index)
+            val handlers = graph.handlers(index)
+            var changed = false
+            for (word in 0 until wordCount) {
+                val position = index * wordCount + word
+                var registers = if (graph.continues(index)) live[position + wordCount] else 0L
+                if (targets != null) registers = registers or liveBeforeAny(live, targets, word)
+                registers = registers and defines[position].inv() or uses[position]
                 // An instruction that throws does not write its register.
-                handlers[i]?.forEach { live.or(liveIn[it]) }
-                if (live != liveIn[i]) {
-                    liveIn[i] = live
+                if (handlers != null) registers = registers or liveBeforeAny(live, handlers, word)
+                if (registers != live[position]) {
+                    live[position] = registers
                     changed = true
                 }
             }
+            return changed
+        }
+
+        private fun liveBeforeAny(live: LongArray, indices: IntArray, word: Int): Long {
+            var registers = 0L
+            for (index in indices) registers = registers or live[index * wordCount + word]
+            return registers
         }
     }
+
+    private fun liveInOf(index: Int): BitSet =
+        BitSet.valueOf(liveIn.copyOfRange(index * wordCount, (index + 1) * wordCount))
 
     /**
      * @return The registers that are live before the instruction at [index].
@@ -168,7 +181,7 @@ internal class RegisterLiveness(method: Method) {
         require(index in 0..instructionCount) {
             "Index out of bounds: $index instruction count: $instructionCount"
         }
-        return if (index == instructionCount) BitSet() else liveIn[index].clone() as BitSet
+        return if (index == instructionCount) BitSet() else liveInOf(index)
     }
 
     /**
@@ -193,7 +206,7 @@ internal class RegisterLiveness(method: Method) {
                 true -> replacing
                 null -> added || replacing
             }
-            if (inBlock) range.handlerIndices.forEach { live.or(liveIn[it]) }
+            if (inBlock) range.handlerIndices.forEach { live.or(liveInOf(it)) }
         }
         return live
     }
@@ -206,10 +219,21 @@ internal class RegisterLiveness(method: Method) {
         liveBefore(index).apply { or(liveAtHandlersOfInsertion(index, asOriginalInstruction)) }
 
     private companion object {
-        val payloadOpcodes: Set<Opcode> = setOf(
-            Opcode.PACKED_SWITCH_PAYLOAD,
-            Opcode.SPARSE_SWITCH_PAYLOAD,
-            Opcode.ARRAY_PAYLOAD
-        )
+        /** More than any instruction accesses: 255 registers of a call, and the second registers of wide values. */
+        const val MAX_INSTRUCTION_REGISTERS = 264
+
+        /** Writes its first register without reading it. */
+        const val WRITES = 1
+
+        /** Writes a wide value. */
+        const val SETS_WIDE = 1 shl 1
+
+        /** What the flow of registers needs to know of each opcode, by the ordinal of the opcode. */
+        val opcodeProperties = Opcode.entries.map { opcode ->
+            var properties = 0
+            if (opcode in writeOpcodes && opcode !in readModifyWriteOpcodes) properties = properties or WRITES
+            if (opcode.setsWideRegister()) properties = properties or SETS_WIDE
+            properties
+        }.toIntArray()
     }
 }

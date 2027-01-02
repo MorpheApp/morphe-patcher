@@ -11,8 +11,9 @@ import java.util.Locale
  * The device an app is patched for, which decides the config splits of a [SplitArchive] it needs.
  * Splits for anything left empty or null are all kept.
  *
- * @param supportedAbis The ABIs the device runs, most preferred first. Only the ABI split of the
- *   first one is needed.
+ * @param supportedAbis The ABIs the device runs, most preferred first. Only the ABI splits of the
+ *   first one the archive has a split for are needed. Every ABI split is kept if it has none for any
+ *   of them.
  * @param localeTags The system locales of the device as BCP 47 tags, such as `en-US`.
  * @param densityDpi The screen density of the device in dpi.
  */
@@ -21,24 +22,28 @@ class TargetDevice @JvmOverloads constructor(
     val localeTags: List<String> = emptyList(),
     val densityDpi: Int? = null
 ) {
-    private val abiTokens = supportedAbis.firstOrNull()?.let(Abi::tokensOf).orEmpty()
-
     private val localeTokens = localeTags.map(Locale::forLanguageTag).flatMapTo(mutableSetOf(), ::tokensOf)
 
     /** The config splits among [moduleNames] the device has no use for. */
     internal fun unneeded(moduleNames: List<String>): Set<String> {
+        val abi = abiIn(moduleNames)
         val density = densityDpi?.let { densityIn(moduleNames, bucketOf(it)) }
         return moduleNames.filterTo(LinkedHashSet()) { name ->
-            if (Abi.namedIn(name) != null) {
-                val lower = name.lowercase(Locale.ROOT)
-                return@filterTo abiTokens.isNotEmpty() && abiTokens.none { it in lower }
-            }
+            Abi.namedIn(name)?.let { return@filterTo abi != null && it != abi }
+
             configQualifiers(name).any { qualifier ->
                 if (qualifier in DENSITIES) return@any density != null && qualifier != density
                 val locale = parseLocale(qualifier) ?: return@any false
                 localeTokens.isNotEmpty() && !locale.matches(localeTokens)
             }
         }
+    }
+
+    // The ABI the device prefers of those the modules have, as a device runs an app that lacks its first
+    // ABI with the next one. Without any, leaving out the splits would leave the app without native code
+    private fun abiIn(moduleNames: List<String>): String? {
+        val available = moduleNames.mapNotNullTo(mutableSetOf(), Abi::namedIn)
+        return supportedAbis.map { it.lowercase(Locale.ROOT) }.firstOrNull { it in available }
     }
 
     // The bucket of densityDpi the modules have, else the nearest lower one, else the nearest higher one
@@ -69,6 +74,11 @@ class TargetDevice @JvmOverloads constructor(
             480 to "xxhdpi"
         )
 
+        // Language codes that were replaced, to the current ones. Config splits are named after the old
+        // codes, as resource directories are, while Locale has either, depending on the platform. Android
+        // takes Tagalog and Filipino for the same language
+        val OBSOLETE_LANGUAGES = mapOf("in" to "id", "iw" to "he", "ji" to "yi", "tl" to "fil")
+
         fun bucketOf(dpi: Int) = DENSITY_BUCKETS.firstOrNull { (maxDpi, _) -> dpi <= maxDpi }?.second ?: "xxxhdpi"
 
         fun configQualifiers(moduleName: String): List<String> {
@@ -86,12 +96,14 @@ class TargetDevice @JvmOverloads constructor(
             val region = parts.getOrNull(1)
                 ?.removePrefix("r")
                 ?.takeIf { it.length in 2..3 && it.all(Char::isLetterOrDigit) }
-            return LocaleQualifier(language, region)
+            return LocaleQualifier(currentLanguage(language), region)
         }
+
+        fun currentLanguage(language: String) = OBSOLETE_LANGUAGES[language] ?: language
 
         // Language, language with region and language with script, in every spelling a split name uses
         fun tokensOf(locale: Locale): Set<String> {
-            val language = locale.language.lowercase(Locale.ROOT).ifBlank { return emptySet() }
+            val language = currentLanguage(locale.language.lowercase(Locale.ROOT).ifBlank { return emptySet() })
             val region = locale.country.lowercase(Locale.ROOT)
             val script = locale.script.lowercase(Locale.ROOT)
             return buildSet {

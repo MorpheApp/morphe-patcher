@@ -224,6 +224,33 @@ internal class BaselineProfileTest {
         assertFailsWith<IllegalArgumentException> { BaselineProfile.read(profileWithHeader(methodCount = 40)) }
     }
 
+    @Test
+    fun `inline caches of hot methods are skipped`() {
+        val body = LittleEndianOutput()
+            // The hot methods 2 and 5, of which the first has four inline caches.
+            .u16(3).u16(1).u32(HOT_REGION_SIZE).u32(1).u32(8).bytes("key".toByteArray())
+            .u16(2).u16(4)
+            .u16(10).u8(2).u8(0).u8(2).u16(7).u16(8).u8(1).u8(0) // Classes of two DEX files, of the second none.
+            .u16(11).u8(6) // Types that are missing.
+            .u16(12).u8(7) // Too many types.
+            .u16(13).u8(0) // No type.
+            .u16(3).u16(0)
+            .u16(4) // The class.
+            .bytes(byteArrayOf(0b0000_0001, 0b0000_0100))
+        val inflated = body.toByteArray()
+        val deflated = ProfileCompression.deflate(inflated)
+        val profile = LittleEndianOutput().bytes("pro\u0000010\u0000".toByteArray())
+            .u8(1).u32(inflated.size).u32(deflated.size).bytes(deflated).toByteArray()
+
+        val dex = BaselineProfile.read(profile).dexFiles.single()
+
+        assertEquals(listOf(4), dex.classes.toList())
+        assertEquals(
+            mapOf(0 to STARTUP, 2 to (HOT or POST_STARTUP), 5 to HOT),
+            dex.methods.toList().zip(dex.methodFlags.map { it.toInt() }).toMap()
+        )
+    }
+
     // region Input
 
     private fun inputApk(checksumOffset: Int = 0): File {
@@ -360,6 +387,11 @@ internal class BaselineProfileTest {
         return LittleEndianOutput().bytes(byteArrayOf('p'.code.toByte(), 'r'.code.toByte(), 'o'.code.toByte(), 0))
             .bytes(byteArrayOf('0'.code.toByte(), '1'.code.toByte(), '0'.code.toByte(), 0))
             .u8(1).u32(body.size).u32(deflated.size).bytes(deflated).toByteArray()
+    }
+
+    private companion object {
+        /** The size of the hot methods and their inline caches. */
+        const val HOT_REGION_SIZE = 4 + 11 + 3 * 3 + 4
     }
 
     private fun dexProfile(name: String, checksum: Int, methodCount: Int, classes: IntArray, methods: Map<Int, Int>): DexProfile {

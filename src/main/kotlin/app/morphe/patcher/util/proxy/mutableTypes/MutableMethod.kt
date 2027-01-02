@@ -9,6 +9,8 @@
 package app.morphe.patcher.util.proxy.mutableTypes
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.util.ControlFlowGraph
+import app.morphe.patcher.util.PatchClasses
 import app.morphe.patcher.util.RegisterLiveness
 import app.morphe.patcher.util.RegisterShift
 import app.morphe.patcher.util.RegisterShiftException
@@ -19,6 +21,7 @@ import com.android.tools.smali.dexlib2.HiddenApiRestriction
 import com.android.tools.smali.dexlib2.base.reference.BaseMethodReference
 import com.android.tools.smali.dexlib2.builder.BuilderDebugItem
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
+import com.android.tools.smali.dexlib2.builder.BuilderTryBlock
 import com.android.tools.smali.dexlib2.builder.Label
 import com.android.tools.smali.dexlib2.builder.MethodLocation
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
@@ -27,6 +30,7 @@ import com.android.tools.smali.dexlib2.builder.debug.BuilderRestartLocal
 import com.android.tools.smali.dexlib2.builder.debug.BuilderStartLocal
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.MethodImplementation
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 class MutableMethod(method: Method) :
@@ -78,6 +82,51 @@ class MutableMethod(method: Method) :
         get() = liveness ?: RegisterLiveness(this).also { liveness = it }
 
     /**
+     * This method, or [sourceMethod] if the instructions are still the same. Reading the instructions
+     * of it does not create the mutable implementation.
+     */
+    internal val readableMethod: Method
+        get() = if (isImplementationCreated) this else sourceMethod
+
+    /**
+     * The value of [controlFlowGraph], or null if it was not made since the last change
+     * of the instructions or catch blocks.
+     */
+    private var graph: ControlFlowGraph? = null
+
+    /**
+     * Which instructions can run after each other. It is kept until the instructions or catch blocks change.
+     */
+    internal val controlFlowGraph: ControlFlowGraph
+        get() = graph ?: ControlFlowGraph(
+            requireNotNull(readableMethod.implementation) { "Method has no implementation: $this" },
+            this
+        ).also { graph = it }
+
+    /**
+     * The values of the instructions that [PatchClasses] looks classes up by, or null if they were not
+     * collected since the last change of the instructions.
+     */
+    internal var indexValues: PatchClasses.ClassIndexValues? = null
+
+    /**
+     * The instructions added since the last [takeAddedInstructions], or null if none.
+     */
+    private var addedInstructions: ArrayList<Instruction>? = null
+
+    /**
+     * The instructions that were added since the last call. Some can be removed from the method already.
+     */
+    internal fun takeAddedInstructions(): List<Instruction> =
+        addedInstructions.orEmpty().also { addedInstructions = null }
+
+    /**
+     * The class of [PatchClasses] that has the values of the instructions of this method in its indexes,
+     * except for those of [takeAddedInstructions], or null if this method did not change since it was indexed.
+     */
+    internal var indexedFor: PatchClasses.ClassDefWrapper? = null
+
+    /**
      * The mutable classes this method was added to, which are told when the instructions change.
      * A class this method was removed from is kept, which only makes it check its methods again.
      */
@@ -87,19 +136,29 @@ class MutableMethod(method: Method) :
         if (owners.none { it === owner }) owners += owner
     }
 
+    private fun instructionAdded(instruction: Instruction) = instructionsAdded(listOf(instruction))
+
+    private fun instructionsAdded(instructions: List<Instruction>) {
+        (addedInstructions ?: ArrayList<Instruction>().also { addedInstructions = it }) += instructions
+        instructionsChanged()
+    }
+
     private fun instructionsChanged() {
         val stamp = ChangeStamps.next()
         instructionsChangeStamp = stamp
         liveness = null
+        graph = null
+        indexValues = null
         owners.forEach { owner -> owner.methodsChanged(stamp) }
     }
 
     /**
-     * Catch blocks change which registers are live, but not the instructions,
+     * Catch blocks change which registers are live and the paths through the method, but not the instructions,
      * so the instructions keep their change stamp.
      */
     private fun catchBlocksChanged() {
         liveness = null
+        graph = null
     }
 
     /**
@@ -118,17 +177,23 @@ class MutableMethod(method: Method) :
 
         override fun addInstruction(index: Int, instruction: BuilderInstruction) {
             super.addInstruction(index, instruction)
-            instructionsChanged()
+            instructionAdded(instruction)
         }
 
         override fun addInstruction(instruction: BuilderInstruction) {
             super.addInstruction(instruction)
-            instructionsChanged()
+            instructionAdded(instruction)
+        }
+
+        override fun insertInstructions(index: Int, instructions: List<BuilderInstruction>) {
+            if (instructions.isEmpty()) return
+            super.insertInstructions(index, instructions)
+            instructionsAdded(instructions)
         }
 
         override fun replaceInstruction(index: Int, replacementInstruction: BuilderInstruction) {
             super.replaceInstruction(index, replacementInstruction)
-            instructionsChanged()
+            instructionAdded(replacementInstruction)
         }
 
         override fun removeInstruction(index: Int) {
@@ -165,6 +230,60 @@ class MutableMethod(method: Method) :
             super.addCatch(startLabel, endLabel, handlerLabel)
             catchBlocksChanged()
         }
+
+        /**
+         * The try blocks of code added to the method, with the code added last first.
+         */
+        private val innerTryBlocks = mutableListOf<List<BuilderTryBlock>>()
+
+        /**
+         * See [MutableMethod.addInnerTryBlocks].
+         */
+        fun addInnerTryBlocks(tryBlocks: List<BuilderTryBlock>) {
+            innerTryBlocks.add(0, tryBlocks)
+            catchBlocksChanged()
+        }
+
+        /**
+         * The first try block that catches the type of an exception handles it, so inner try blocks are first.
+         */
+        override fun getTryBlocks(): List<BuilderTryBlock> {
+            val tryBlocks = super.getTryBlocks()
+            if (innerTryBlocks.isEmpty()) return tryBlocks
+
+            return (innerTryBlocks + listOf(tryBlocks)).fold(emptyList()) { inner, outer ->
+                // No exception gets past an inner try block that catches every type. A DEX file
+                // can also have only one handler for every type for an instruction.
+                val catchAll = inner.filter { it.exceptionHandler.exceptionType == null }
+                inner + outer.flatMap { it.outside(catchAll) }
+            }
+        }
+    }
+
+    /**
+     * @return The parts of this try block that are in none of the [others].
+     */
+    private fun BuilderTryBlock.outside(others: List<BuilderTryBlock>) =
+        others.fold(listOf(this)) { parts, other ->
+            parts.flatMap { part ->
+                if (other.end.codeAddress <= part.start.codeAddress || other.start.codeAddress >= part.end.codeAddress) {
+                    return@flatMap listOf(part)
+                }
+                listOf(part.start to other.start, other.end to part.end)
+                    .filter { (start, end) -> start.codeAddress < end.codeAddress }
+                    .map { (start, end) ->
+                        BuilderTryBlock(start, end, exceptionHandler.exceptionTypeReference, exceptionHandler.handler)
+                    }
+            }
+        }
+
+    /**
+     * Adds the try blocks of code that was added to this method. The code can be in other try blocks
+     * of this method, which only handle the exceptions that the added try blocks do not catch.
+     */
+    internal fun addInnerTryBlocks(tryBlocks: List<BuilderTryBlock>) {
+        if (tryBlocks.isEmpty()) return
+        checkNotNull(_implementation) { "Method has no implementation: $this" }.addInnerTryBlocks(tryBlocks)
     }
 
     /**

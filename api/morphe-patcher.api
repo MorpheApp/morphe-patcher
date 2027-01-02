@@ -906,6 +906,7 @@ public final class app/morphe/patcher/patch/BytecodePatchBuilder : app/morphe/pa
 }
 
 public final class app/morphe/patcher/patch/BytecodePatchContext : app/morphe/patcher/patch/PatchContext, java/io/Closeable {
+	public static final field FEW_CORES I
 	public final fun classDefBy (Ljava/lang/String;)Lcom/android/tools/smali/dexlib2/iface/ClassDef;
 	public final fun classDefBy (Lkotlin/jvm/functions/Function1;)Lcom/android/tools/smali/dexlib2/iface/ClassDef;
 	public final fun classDefByOrNull (Ljava/lang/String;)Lcom/android/tools/smali/dexlib2/iface/ClassDef;
@@ -1414,6 +1415,7 @@ public final class app/morphe/patcher/patch/PatchUtilsKt {
 	public static final fun formFactorsOf (Ljava/lang/Iterable;Ljava/lang/String;)Ljava/util/Set;
 	public static final fun mostCommonCompatibleVersions (Ljava/util/Set;Ljava/util/Set;Z)Ljava/util/Map;
 	public static synthetic fun mostCommonCompatibleVersions$default (Ljava/util/Set;Ljava/util/Set;ZILjava/lang/Object;)Ljava/util/Map;
+	public static final fun namedDependencies (Lapp/morphe/patcher/patch/Patch;)Ljava/util/Set;
 	public static final fun narrowingFormFactor (Ljava/lang/Iterable;Ljava/lang/String;Ljava/io/File;)Lapp/morphe/patcher/patch/FormFactor;
 	public static final fun setOptions (Ljava/util/Set;Ljava/util/Map;)V
 	public static final fun supports (Lapp/morphe/patcher/patch/Patch;Ljava/lang/String;Ljava/lang/String;)Z
@@ -1797,6 +1799,29 @@ public final class app/morphe/patcher/util/PatchInterfacesKt {
 	public static synthetic fun addPatchInterface$default (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;Ljava/lang/String;Ljava/lang/String;Lcom/android/tools/smali/dexlib2/iface/reference/FieldReference;Ljava/util/List;ILjava/lang/Object;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
 	public static synthetic fun addPatchInterface$default (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;Ljava/lang/String;Ljava/lang/String;Lcom/android/tools/smali/dexlib2/iface/reference/MethodReference;Ljava/util/List;ILjava/lang/Object;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
 	public static synthetic fun addPatchInterface$default (Lapp/morphe/patcher/util/proxy/mutableTypes/MutableClass;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lapp/morphe/patcher/util/proxy/mutableTypes/MutableMethod;
+}
+
+public final class app/morphe/patcher/util/RegisterTracerKt {
+	public static final fun findAllParameterUses (Lcom/android/tools/smali/dexlib2/iface/Method;ILapp/morphe/patcher/InstructionFilter;)Ljava/util/List;
+	public static synthetic fun findAllParameterUses$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Ljava/util/List;
+	public static final fun findAllParameterUsesOrNull (Lcom/android/tools/smali/dexlib2/iface/Method;ILapp/morphe/patcher/InstructionFilter;)Ljava/util/List;
+	public static synthetic fun findAllParameterUsesOrNull$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Ljava/util/List;
+	public static final fun findAllRegisterSources (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;)Ljava/util/List;
+	public static synthetic fun findAllRegisterSources$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Ljava/util/List;
+	public static final fun findAllRegisterSourcesOrNull (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;)Ljava/util/List;
+	public static synthetic fun findAllRegisterSourcesOrNull$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Ljava/util/List;
+	public static final fun findAllRegisterUses (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;)Ljava/util/List;
+	public static synthetic fun findAllRegisterUses$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Ljava/util/List;
+	public static final fun findAllRegisterUsesOrNull (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;)Ljava/util/List;
+	public static synthetic fun findAllRegisterUsesOrNull$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Ljava/util/List;
+	public static final fun findRegisterSource (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;)Lapp/morphe/patcher/Match$InstructionMatch;
+	public static synthetic fun findRegisterSource$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Lapp/morphe/patcher/Match$InstructionMatch;
+	public static final fun findRegisterSourceOrNull (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;)Lapp/morphe/patcher/Match$InstructionMatch;
+	public static synthetic fun findRegisterSourceOrNull$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Lapp/morphe/patcher/Match$InstructionMatch;
+	public static final fun findRegisterUse (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;)Lapp/morphe/patcher/Match$InstructionMatch;
+	public static synthetic fun findRegisterUse$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Lapp/morphe/patcher/Match$InstructionMatch;
+	public static final fun findRegisterUseOrNull (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;)Lapp/morphe/patcher/Match$InstructionMatch;
+	public static synthetic fun findRegisterUseOrNull$default (Lcom/android/tools/smali/dexlib2/iface/Method;ILjava/lang/Integer;Lapp/morphe/patcher/InstructionFilter;ILjava/lang/Object;)Lapp/morphe/patcher/Match$InstructionMatch;
 }
 
 public final class app/morphe/patcher/util/proxy/mutableTypes/MutableAnnotation : com/android/tools/smali/dexlib2/base/BaseAnnotation {

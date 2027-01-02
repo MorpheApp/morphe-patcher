@@ -131,22 +131,10 @@ internal class ValuesXmlDocument(
         }
 
         // Adding a resource does not need the others, which a large strings file has thousands of.
-        override fun appendChild(tag: String, init: XmlElement.() -> Unit): XmlElement {
-            if (fullyLoaded) return super.appendChild(tag, init)
-            checkUsable()
-            val element = createElement(tag)
+        override fun appendNode(element: TreeElement) {
             element.parentElement = this
             rawNodes() += element
             onChanged(this)
-            element.init()
-            return element
-        }
-
-        override fun appendCopy(source: XmlElement): XmlElement {
-            if (fullyLoaded) return super.appendCopy(source)
-            val copy = appendChild(source.tag) as ElementBase
-            copy.copyContentFrom(source as ElementBase)
-            return copy
         }
     }
 
@@ -211,7 +199,8 @@ internal class ValuesXmlDocument(
             nodes += loaded.getValue(name)
         }
 
-        current.forEach { node -> if (node !in nodes && (node !is TreeElement || node.parentElement != null)) nodes += node }
+        val listed = nodes.toHashSet()
+        current.forEach { node -> if (node !in listed && (node !is TreeElement || node.parentElement != null)) nodes += node }
     }
 
     override fun onChanged(element: TreeElement) {

@@ -11,10 +11,12 @@ package app.morphe.patcher.util
 import app.morphe.patcher.PatcherProgress
 import app.morphe.patcher.PatcherTask
 import app.morphe.patcher.dex.CachingDexBackedDexFile
+import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.runTask
 import app.morphe.patcher.util.proxy.mutableTypes.ChangeStamps
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.Format
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.ReferenceType
@@ -40,9 +42,9 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.Callable
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ForkJoinPool
 import java.util.concurrent.ForkJoinTask
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 import java.util.logging.Logger
 import java.util.stream.Collectors
@@ -189,7 +191,7 @@ internal class PatchClasses internal constructor(
             val cachedValues = state?.changedMethodsValues
             if (cachedValues != null && state.changedMethodsValuesFor === changedMethods) return cachedValues
 
-            return collectIndexValues(classDef, changedMethods).also { values ->
+            return collectChangedIndexValues(classDef, changedMethods).also { values ->
                 state?.changedMethodsValues = values
                 state?.changedMethodsValuesFor = changedMethods
             }
@@ -354,6 +356,17 @@ internal class PatchClasses internal constructor(
 
         fun canBe(method: Int) = (method and mask) == value
 
+        /**
+         * The index of the first of [methods] from [start] on for which [canBe] is true, or [end].
+         */
+        fun indexOfNext(methods: IntArray, start: Int, end: Int): Int {
+            val mask = mask
+            val value = value
+            var i = start
+            while (i < end && (methods[i] and mask) != value) i++
+            return i
+        }
+
         companion object {
             private const val NAME_SHIFT = 20
             private const val RETURN_TYPE_SHIFT = 12
@@ -440,18 +453,22 @@ internal class PatchClasses internal constructor(
             return false
         }
 
+        /**
+         * This goes over every method of the app, so the loop only reads the methods,
+         * and looks for the class of a method once the method can be the declared one.
+         */
         fun addClassesDeclaring(declaration: MethodDeclaration, result: MutableList<ClassDefWrapper>) {
+            val methods = methods
+            val end = start(size)
+            var slot = 0
             var i = 0
-            for (slot in 0 until size) {
-                val end = ends[slot]
-                while (i < end) {
-                    if (declaration.canBe(methods[i])) {
-                        result += classes[slot]!!
-                        break
-                    }
-                    i++
-                }
-                i = end
+            while (true) {
+                i = declaration.indexOfNext(methods, i, end)
+                if (i == end) return
+
+                while (ends[slot] <= i) slot++
+                result += classes[slot]!!
+                i = ends[slot]
             }
         }
     }
@@ -619,6 +636,8 @@ internal class PatchClasses internal constructor(
             stamps[index] = stamp
             return true
         }
+
+        operator fun contains(index: Int) = stamps[index] == stamp
     }
 
     /**
@@ -629,7 +648,8 @@ internal class PatchClasses internal constructor(
      * @param typeHashes Sorted hashes of referenced types, can have duplicates. See [getIndexedClassesReferencingType].
      * @param memberNameHashes Sorted hashes of referenced field and method names, can have duplicates.
      * @param literalHashes Sorted hashes of literals, can have duplicates.
-     * @param declaredMethods The methods of an immutable class, see [MethodDeclaration], or null if the class is mutable.
+     * @param declaredMethods The methods of an immutable class, see [MethodDeclaration], or null if the class is mutable
+     *                        or the values are only of its changed methods.
      * @param mutableMethods The methods of a mutable class, or null if the class is immutable.
      * @param changeStamp The [ChangeStamps] stamp before the values of a mutable class were collected.
      */
@@ -806,6 +826,35 @@ internal class PatchClasses internal constructor(
         }
 
         /**
+         * Collects the literals and references of any instructions.
+         */
+        fun addInstructions(instructions: Iterable<Instruction>) {
+            instructions.forEach { instruction ->
+                if (instruction is WideLiteralInstruction) literalHashes.add(instruction.wideLiteral.hashCode())
+                addReference(instruction)
+            }
+        }
+
+        /**
+         * What was collected since [clear].
+         */
+        fun toValues(
+            classDef: ClassDef,
+            declaredMethods: IntArray? = null,
+            mutableMethods: Set<Method>? = null,
+            changeStamp: Long = 0
+        ) = ClassIndexValues(
+            classDef,
+            if (strings.isEmpty()) emptyList() else ArrayList(strings),
+            typeHashes.toSortedArray(),
+            memberNameHashes.toSortedArray(),
+            literalHashes.toSortedArray(),
+            declaredMethods,
+            mutableMethods,
+            changeStamp
+        )
+
+        /**
          * Collects the reference of any instruction.
          */
         fun addReference(instruction: Instruction) {
@@ -846,16 +895,55 @@ internal class PatchClasses internal constructor(
     }
 
     /**
-     * The indexes of the instruction values.
+     * Classes by the values of their instructions.
      */
-    private class IndexBuilder(classCount: Int) {
-        private val initialCapacity = initialHashIndexCapacity(classCount)
-
+    private open class ValueIndexes(initialCapacity: Int) {
         // Default 0.75f load factor works well and a lower value does not improve patching time.
         val strings = HashMap<String, List<ClassDefWrapper>>()
         val types = HashIndex(initialCapacity)
         val memberNames = HashIndex(initialCapacity)
         val literals = HashIndex(initialCapacity)
+
+        /**
+         * Adds the values of a class. A class whose values are added more than once can be in a list repeatedly.
+         */
+        open fun add(wrapper: ClassDefWrapper, values: ClassIndexValues) {
+            addStrings(wrapper, values)
+            types.addAll(values.typeHashes, wrapper)
+            memberNames.addAll(values.memberNameHashes, wrapper)
+            literals.addAll(values.literalHashes, wrapper)
+        }
+
+        protected fun addStrings(wrapper: ClassDefWrapper, values: ClassIndexValues) {
+            values.strings.forEach { string ->
+                // A class that already holds the string is always the last class of the list.
+                when (val existing = strings[string]) {
+                    null -> strings[string] = Collections.singletonList(wrapper)
+                    is ArrayList<*> -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val list = existing as ArrayList<ClassDefWrapper>
+                        if (list[list.lastIndex] !== wrapper) {
+                            list.add(wrapper)
+                        }
+                    }
+                    else -> {
+                        val first = existing[0]
+                        if (first !== wrapper) {
+                            strings[string] = ArrayList<ClassDefWrapper>(4).apply {
+                                add(first)
+                                add(wrapper)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The indexes of the instruction values.
+     */
+    private class IndexBuilder(classCount: Int) : ValueIndexes(initialHashIndexCapacity(classCount)) {
         val declaredMethods = DeclaredMethodIndex(classCount)
 
         /**
@@ -866,12 +954,9 @@ internal class PatchClasses internal constructor(
         /**
          * Adds the values of a class to the indexes. Classes are added in class map order.
          */
-        fun add(wrapper: ClassDefWrapper, values: ClassIndexValues) {
+        override fun add(wrapper: ClassDefWrapper, values: ClassIndexValues) {
             addIndexed(wrapper, values)
-            addStrings(wrapper, values)
-            types.addAll(values.typeHashes, wrapper)
-            memberNames.addAll(values.memberNameHashes, wrapper)
-            literals.addAll(values.literalHashes, wrapper)
+            super.add(wrapper, values)
         }
 
         /**
@@ -907,31 +992,6 @@ internal class PatchClasses internal constructor(
             val classMethods = values.declaredMethods
             if (classMethods != null) declaredMethods.add(wrapper, classMethods) else undeclaredClasses += wrapper
         }
-
-        private fun addStrings(wrapper: ClassDefWrapper, values: ClassIndexValues) {
-            values.strings.forEach { string ->
-                // A class that already holds the string is always the last class of the list.
-                when (val existing = strings[string]) {
-                    null -> strings[string] = Collections.singletonList(wrapper)
-                    is ArrayList<*> -> {
-                        @Suppress("UNCHECKED_CAST")
-                        val list = existing as ArrayList<ClassDefWrapper>
-                        if (list[list.lastIndex] !== wrapper) {
-                            list.add(wrapper)
-                        }
-                    }
-                    else -> {
-                        val first = existing[0]
-                        if (first !== wrapper) {
-                            strings[string] = ArrayList<ClassDefWrapper>(4).apply {
-                                add(first)
-                                add(wrapper)
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     /**
@@ -943,6 +1003,17 @@ internal class PatchClasses internal constructor(
      * Instructions indexes, or null if not yet built.
      */
     private var indexBuilder: IndexBuilder? = null
+
+    /**
+     * Classes by the values of the instructions that patches added after the class was indexed. The values of
+     * instructions that were removed again are kept, so a class can be a false positive.
+     */
+    private var addedValues = ValueIndexes(MIN_HASH_INDEX_CAPACITY)
+
+    /**
+     * The [ChangeStamps] stamp of the last change that [addedValues] has.
+     */
+    private var addedValuesStamp = 0L
 
     /**
      * Total time spent building the instruction indexes.
@@ -982,6 +1053,8 @@ internal class PatchClasses internal constructor(
         cancelBuildingIndexes()
         stringMap = null
         indexBuilder = null
+        addedValues = ValueIndexes(MIN_HASH_INDEX_CAPACITY)
+        addedValuesStamp = 0
         mutableWrappers.clear()
         classMap.values.forEach { wrapper ->
             if (wrapper.classDef is MutableClass) {
@@ -1058,10 +1131,19 @@ internal class PatchClasses internal constructor(
     /**
      * Instruction indexes that are built in the background, see [startBuildingIndexes].
      */
-    private class IndexBuild(
-        val builder: ForkJoinTask<IndexBuilder>,
-        val canceled: AtomicBoolean
-    )
+    private class IndexBuild(private val otherWork: CompletableFuture<*>) {
+        lateinit var builder: ForkJoinTask<IndexBuilder>
+
+        /** Whether something waits for the indexes. */
+        @Volatile
+        var isNeeded = false
+
+        @Volatile
+        var isCanceled = false
+
+        /** Whether to use all cores, instead of leaving them to the other work. */
+        val useAllCores get() = isNeeded || otherWork.isDone
+    }
 
     private var indexBuild: IndexBuild? = null
 
@@ -1076,17 +1158,20 @@ internal class PatchClasses internal constructor(
      *
      * The classes are indexed as they are now. The indexes of a class that is made mutable or is replaced until
      * they are built are handled as those of a class that is after they are built.
+     *
+     * @param otherWork Work that patches wait for first. Until it ends, or something waits for the indexes, they
+     * are built on a single thread to leave the other cores to that work.
      */
-    internal fun startBuildingIndexes() {
+    internal fun startBuildingIndexes(otherWork: CompletableFuture<*> = CompletableFuture.completedFuture(null)) {
         // A mutable class can change while it is indexed.
         if (indexBuilder != null || indexBuild != null || mutableWrappers.isNotEmpty()) return
         if (Runtime.getRuntime().availableProcessors() < 2) return
 
         val wrappers = classMap.values.toList()
         val classDefs = wrappers.map { it.classDef }
-        val canceled = AtomicBoolean()
-        val builder = ForkJoinPool.commonPool().submit(Callable { buildIndexes(wrappers, classDefs, canceled) })
-        indexBuild = IndexBuild(builder, canceled)
+        val build = IndexBuild(otherWork)
+        build.builder = ForkJoinPool.commonPool().submit(Callable { buildIndexes(wrappers, classDefs, build) })
+        indexBuild = build
     }
 
     /**
@@ -1097,7 +1182,7 @@ internal class PatchClasses internal constructor(
         val build = indexBuild ?: return
         indexBuild = null
         classesToIndex.clear()
-        build.canceled.set(true)
+        build.isCanceled = true
         try {
             build.builder.join()
         } catch (_: CancellationException) {
@@ -1113,8 +1198,9 @@ internal class PatchClasses internal constructor(
         val build = indexBuild
         val builder = if (build == null) {
             val wrappers = classMap.values.toList()
-            buildIndexes(wrappers, wrappers.map { it.classDef }, canceled = null)
+            buildIndexes(wrappers, wrappers.map { it.classDef }, build = null)
         } else {
+            build.isNeeded = true
             val builder = build.builder.join()
             indexBuild = null
             // Mostly the classes of extensions.
@@ -1136,7 +1222,7 @@ internal class PatchClasses internal constructor(
     private fun buildIndexes(
         wrappers: List<ClassDefWrapper>,
         classDefs: List<ClassDef>,
-        canceled: AtomicBoolean?
+        build: IndexBuild?
     ): IndexBuilder {
         logger.info("Building instruction indexes for ${wrappers.size} classes...")
         val builder = IndexBuilder(wrappers.size)
@@ -1144,15 +1230,19 @@ internal class PatchClasses internal constructor(
         // Scanning the instructions is the costly part and reads each class on its own, so it runs
         // in parallel, a chunk at a time to bound memory, while the indexes are filled in class order.
         progress.runTask(PatcherTask.INDEXING_CLASSES, wrappers.size.toLong()) { task ->
-            for (start in wrappers.indices step INDEX_CHUNK_SIZE) {
-                if (canceled?.get() == true) throw CancellationException()
+            var start = 0
+            while (start < wrappers.size) {
+                if (build?.isCanceled == true) throw CancellationException()
 
-                val end = minOf(start + INDEX_CHUNK_SIZE, wrappers.size)
-                val values = IntStream.range(start, end).parallel()
+                val useAllCores = build?.useAllCores ?: true
+                val end = minOf(start + if (useAllCores) INDEX_CHUNK_SIZE else SMALL_INDEX_CHUNK_SIZE, wrappers.size)
+                val indices = IntStream.range(start, end)
+                val values = (if (useAllCores) indices.parallel() else indices)
                     .mapToObj { i -> collectIndexValues(classDefs[i]) }
                     .collect(Collectors.toList())
                 builder.addAll(wrappers.subList(start, end), values)
                 task.advance((end - start).toLong())
+                start = end
             }
         }
         builder.trim()
@@ -1166,6 +1256,31 @@ internal class PatchClasses internal constructor(
         getClassesByReferenceMap() // Load reference map if needed.
         return indexBuilder!!
     }
+
+    /**
+     * [addedValues] with every change until now.
+     */
+    private fun getAddedValues(): ValueIndexes {
+        getIndexBuilder()
+
+        val stamp = ChangeStamps.current
+        if (stamp != addedValuesStamp) {
+            mutableWrappers.forEach { wrapper ->
+                val classDef = wrapper.classDef as MutableClass
+                if (classDef.methodsChangeStamp > addedValuesStamp) {
+                    addedValues.add(wrapper, collectAddedValues(wrapper, classDef))
+                }
+            }
+            addedValuesStamp = stamp
+        }
+        return addedValues
+    }
+
+    /**
+     * Classes by the strings that patches added after the class was indexed. Can contain false positives
+     * and classes that were replaced.
+     */
+    internal fun getClassesByAddedStrings(): Map<String, List<ClassDefWrapper>> = getAddedValues().strings
 
     /**
      * Classes with the string, without classes that were replaced in the class map.
@@ -1238,13 +1353,32 @@ internal class PatchClasses internal constructor(
      * A condition of the instruction values that a class must satisfy.
      *
      * @param indexedClasses The indexed classes that can satisfy the condition.
+     * @param changedClasses The classes that an instruction added by a patch lets satisfy the condition, or a part
+     *                       of it, with false positives. Null if this is not known, and then all changed classes
+     *                       are checked.
      * @param isSatisfiedBy If the instruction values of some methods can satisfy the condition.
      *                      Like the indexed classes, it can be true for values that do not.
      */
     internal class IndexCondition(
         val indexedClasses: List<ClassDefWrapper>,
+        val changedClasses: Collection<ClassDefWrapper>? = null,
         val isSatisfiedBy: (ClassIndexValues) -> Boolean
     )
+
+    internal fun typeCondition(type: String) = IndexCondition(
+        getIndexedClassesReferencingType(type),
+        getAddedValues().types[type.hashCode()].orEmpty()
+    ) { it.hasType(type) }
+
+    internal fun memberNameCondition(name: String) = IndexCondition(
+        getIndexedClassesReferencingMemberName(name),
+        getAddedValues().memberNames[name.hashCode()].orEmpty()
+    ) { it.hasMemberName(name) }
+
+    internal fun literalCondition(literal: Long) = IndexCondition(
+        getIndexedClassesContainingLiteral(literal),
+        getAddedValues().literals[literal.hashCode()].orEmpty()
+    ) { it.hasLiteral(literal) }
 
     /**
      * Classes that can satisfy all the conditions, in class map order.
@@ -1260,22 +1394,40 @@ internal class PatchClasses internal constructor(
     /**
      * Classes that can satisfy all the conditions, in class map order.
      *
+     * @param declaration What the method that satisfies the conditions declares, or null if it is not looked up.
      * @return The indexed classes that can satisfy all conditions, and the mutable classes
      *         with changed methods that can satisfy all conditions.
      */
-    internal fun candidateConditionClasses(conditions: List<IndexCondition>): Candidates {
-        val result = ArrayList<ClassDefWrapper>(conditions.minOf { it.indexedClasses.size } + mutableWrappers.size)
-        addIndexedClassesInAll(conditions.map { it.indexedClasses }, result)
+    internal fun candidateConditionClasses(
+        conditions: List<IndexCondition>,
+        declaration: MethodDeclaration? = null
+    ): Candidates {
+        @Suppress("NAME_SHADOWING")
+        val declaration = declaration?.takeUnless { it.isAny }
+        val indexedClasses = conditions.mapTo(ArrayList()) { it.indexedClasses }
+        if (declaration != null) indexedClasses += getIndexedClassesDeclaring(declaration)
+        val result = ArrayList<ClassDefWrapper>(indexedClasses.minOf { it.size } + mutableWrappers.size)
+        addIndexedClassesInAll(indexedClasses, result)
+
+        // An indexed class that is not in the result lacks something of a condition, which only an instruction
+        // added by a patch can have, so other changed classes do not have to be checked. It can also lack the
+        // declaration, which a changed method can have without an added instruction.
+        val changedClasses = if (declaration != null || conditions.any { it.changedClasses == null }) {
+            mutableWrappers
+        } else {
+            conditions.flatMapTo(LinkedHashSet()) { it.changedClasses!! }
+        }
 
         var changedMethods = emptyMap<ClassDefWrapper, List<Method>>()
-        if (mutableWrappers.isNotEmpty()) {
-            val indexed = HashSet(result)
+        if (changedClasses.isNotEmpty()) {
+            val indexed = ordinalsOf(result)
             changedMethods = HashMap()
-            mutableWrappers.forEach { wrapper ->
-                if (indexed.contains(wrapper)) return@forEach
+            changedClasses.forEach { wrapper ->
+                if (wrapper.replaced || wrapper.ordinal in indexed) return@forEach
 
                 val methods = wrapper.changedMethods()
                 if (methods.isEmpty()) return@forEach
+                if (declaration != null && methods.none { declaration.canBe(MethodDeclaration.of(it)) }) return@forEach
 
                 // The indexes show the class cannot satisfy a condition with its other methods,
                 // so only the changed methods can satisfy all conditions.
@@ -1330,13 +1482,25 @@ internal class PatchClasses internal constructor(
         if (smallest.isEmpty()) return
 
         val maximumSize = CANDIDATE_INTERSECTION_SIZE_FACTOR * smallest.size
-        val others = indexedClasses.mapNotNull { classes ->
-            if (classes === smallest || classes.size > maximumSize) null else HashSet(classes)
-        }
+        var inAll = smallest.filter { wrapper -> !wrapper.replaced }
+        indexedClasses.forEach { classes ->
+            if (classes === smallest || classes.size > maximumSize || inAll.isEmpty()) return@forEach
 
-        smallest.filterTo(result) { wrapper ->
-            !wrapper.replaced && others.all { it.contains(wrapper) }
+            val ordinals = ordinalsOf(classes)
+            inAll = inAll.filter { wrapper -> wrapper.ordinal in ordinals }
         }
+        result += inAll
+    }
+
+    /**
+     * The [ClassDefWrapper.ordinal] of each class, which is a lot faster to look a class up in than a set of
+     * the classes. A class that replaced another one has the same ordinal, so of these only one can be looked up.
+     *
+     * @return A set that is only valid until the next call on this thread.
+     */
+    private fun ordinalsOf(classes: Collection<ClassDefWrapper>): IndexSet = threadLocalOrdinals.get().apply {
+        clear(nextOrdinal)
+        classes.forEach { wrapper -> add(wrapper.ordinal) }
     }
 
     /**
@@ -1350,13 +1514,11 @@ internal class PatchClasses internal constructor(
     }
 
     /**
-     * Indexed classes with a method that can be the declared method, or null if every method can be.
-     * Includes the indexed classes whose methods are not known, such as classes that were mutable when indexed.
+     * Indexed classes with a method that can be the declared method. Includes the indexed classes whose methods
+     * are not known, such as classes that were mutable when indexed.
      * Like the other lists of the indexes, the classes are as they were indexed, see [candidateConditionClasses].
      */
-    internal fun getIndexedClassesDeclaring(declaration: MethodDeclaration): List<ClassDefWrapper>? {
-        if (declaration.isAny) return null
-
+    private fun getIndexedClassesDeclaring(declaration: MethodDeclaration): List<ClassDefWrapper> {
         val builder = getIndexBuilder()
         val declaring = ArrayList<ClassDefWrapper>()
         builder.declaredMethods.addClassesDeclaring(declaration, declaring)
@@ -1409,7 +1571,12 @@ internal class PatchClasses internal constructor(
 
         private const val INDEX_CHUNK_SIZE = 4096
 
+        /** The classes to index on a single thread before looking again whether to use all cores. */
+        private const val SMALL_INDEX_CHUNK_SIZE = 256
+
         private val EMPTY_INT_ARRAY = IntArray(0)
+
+        private val threadLocalOrdinals = ThreadLocal.withInitial { IndexSet() }
 
         private val threadLocalCollector = ThreadLocal.withInitial { ClassIndexCollector() }
 
@@ -1421,12 +1588,14 @@ internal class PatchClasses internal constructor(
          *
          * @param mutableMethods See [ClassIndexValues.mutableMethods].
          * @param changeStamp See [ClassIndexValues.changeStamp].
+         * @param declarations Whether to collect [ClassIndexValues.declaredMethods].
          */
         fun collectIndexValues(
             classDef: ClassDef,
             methods: Iterable<Method>,
             mutableMethods: Set<Method>? = null,
-            changeStamp: Long = 0
+            changeStamp: Long = 0,
+            declarations: Boolean = mutableMethods == null
         ): ClassIndexValues {
             val dexFile = (classDef as? DexBackedClassDef)?.dexFile as? CachingDexBackedDexFile
             val decoder = dexFile?.let { DexReferenceDecoder(it) }
@@ -1434,7 +1603,7 @@ internal class PatchClasses internal constructor(
             collector.clear(dexFile)
 
             methods.forEach { method ->
-                if (mutableMethods == null) {
+                if (declarations) {
                     if (decoder != null && method is DexBackedMethod && method.dexFile === dexFile) {
                         collector.addDeclaredMethod(method, decoder)
                     } else {
@@ -1450,26 +1619,75 @@ internal class PatchClasses internal constructor(
                     return@forEach
                 }
 
-                implementation.instructions.forEach { instruction ->
-                    if (instruction is WideLiteralInstruction) {
-                        collector.literalHashes.add(instruction.wideLiteral.hashCode())
-                    }
-                    collector.addReference(instruction)
-                }
+                collector.addInstructions(implementation.instructions)
             }
 
-            val collectedStrings = if (collector.strings.isEmpty()) emptyList() else ArrayList(collector.strings)
-
-            return ClassIndexValues(
+            return collector.toValues(
                 classDef,
-                collectedStrings,
-                collector.typeHashes.toSortedArray(),
-                collector.memberNameHashes.toSortedArray(),
-                collector.literalHashes.toSortedArray(),
-                if (mutableMethods == null) collector.declaredMethods.toArray() else null,
+                if (declarations) collector.declaredMethods.toArray() else null,
                 mutableMethods,
                 changeStamp
             )
+        }
+
+        /**
+         * The index values of the instructions that were added to the methods of a class since the last call.
+         * All instructions of a method that is new to the class were added.
+         */
+        fun collectAddedValues(wrapper: ClassDefWrapper, classDef: MutableClass): ClassIndexValues {
+            val collector = threadLocalCollector.get()
+            collector.clear(null)
+
+            wrapper.changedMethods().forEach { method ->
+                method as MutableMethod
+                val added = method.takeAddedInstructions()
+                val isIndexed = when (method.indexedFor) {
+                    wrapper -> true
+                    null -> (method.sourceMethod as? DexBackedMethod)?.classDef
+                        ?.let { it === wrapper.indexedClassDef } == true
+                    else -> false
+                }
+                collector.addInstructions(if (isIndexed) added else method.instructionsOrNull.orEmpty())
+                method.indexedFor = wrapper
+            }
+            return collector.toValues(classDef)
+        }
+
+        /**
+         * The index values of the changed [methods] of [classDef]. The values of each mutable method are kept
+         * until its instructions change, as a patch mostly changes one of many changed methods of a class.
+         */
+        fun collectChangedIndexValues(classDef: ClassDef, methods: List<Method>): ClassIndexValues {
+            val values = methods.map { method ->
+                if (method !is MutableMethod) return collectIndexValues(classDef, methods, declarations = false)
+
+                method.indexValues ?: collectIndexValues(classDef, listOf(method), declarations = false)
+                    .also { method.indexValues = it }
+            }
+            if (values.size == 1) return values[0]
+
+            return ClassIndexValues(
+                classDef,
+                values.flatMap { it.strings },
+                values.mergeSorted { it.typeHashes },
+                values.mergeSorted { it.memberNameHashes },
+                values.mergeSorted { it.literalHashes },
+                null,
+                null,
+                0
+            )
+        }
+
+        private inline fun List<ClassIndexValues>.mergeSorted(hashes: (ClassIndexValues) -> IntArray): IntArray {
+            val merged = IntArray(sumOf { hashes(it).size })
+            var size = 0
+            forEach { values ->
+                hashes(values).let { array ->
+                    array.copyInto(merged, size)
+                    size += array.size
+                }
+            }
+            return merged.apply { sort() }
         }
     }
 

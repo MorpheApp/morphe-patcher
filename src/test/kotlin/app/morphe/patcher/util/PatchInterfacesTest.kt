@@ -9,6 +9,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.patcher.util.smali.SMALI_API_LEVEL
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
@@ -25,8 +26,10 @@ import com.android.tools.smali.smali.smaliFlexLexer
 import com.android.tools.smali.smali.smaliParser
 import com.android.tools.smali.smali.smaliTreeWalker
 import org.antlr.runtime.CommonTokenStream
+import org.antlr.runtime.Token
 import org.antlr.runtime.tree.CommonTreeNodeStream
 import java.io.StringReader
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -98,6 +101,11 @@ class PatchInterfacesTest {
             .class public Lapp/Parent;
             .super Landroid/app/Activity;
             .field public time:J
+            .field public static shared:Ljava/lang/Object;
+            .method public static stop()V
+                .registers 0
+                return-void
+            .end method
         """
     )
 
@@ -261,6 +269,34 @@ class PatchInterfacesTest {
     }
 
     @Test
+    fun `registers are counted as the smali lexer reads them`() {
+        fun lexerCount(smali: String): Int {
+            val lexer = smaliFlexLexer(StringReader(smali), SMALI_API_LEVEL)
+            val tokens = generateSequence { lexer.nextToken().takeIf { it.type != Token.EOF } }
+                .filter { it.channel != Token.HIDDEN_CHANNEL }.toList()
+            return tokens.indices.filter { index ->
+                tokens[index].type == smaliParser.REGISTER && tokens[index].text[0] == 'v' &&
+                    tokens.getOrNull(index - 1)?.type !in setOf(smaliParser.ARROW, smaliParser.COLON)
+            }.maxOfOrNull { tokens[it].text.substring(1).toInt() + 2 } ?: 0
+        }
+
+        val random = Random(1)
+        fun number() = random.nextInt(60)
+        val fragments = listOf<() -> String>(
+            { "v${number()}" }, { "{ v${number()}, p${number()} }" }, { "{v${number()} .. v${number()}}" },
+            { ":v${number()}" }, { ": v${number()}" }, { "La/v${number()}/b;->v${number()}(ILv${number()};)V" },
+            { "La; -> v${number()} : I" }, { "->v${number()}:I" }, { "vv${number()}" }, { "v${number()}a" }, { "v" },
+            { "\"v${number()} \\\" v${number()} # v${number()}\"" }, { "# v${number()}:\n" }, { "# \" v${number()}\n" },
+            { "0x${number()}" }, { "move/from16" }, { "const-string" }, { "," }, { "\n" }, { ".local" }, { "-v${number()}" }
+        )
+        repeat(5000) {
+            val smali = List(1 + random.nextInt(12)) { fragments.random(random)() }
+                .joinToString(if (random.nextBoolean()) " " else "\n    ")
+            assertEquals(lexerCount(smali), localRegisterCount(smali), smali)
+        }
+    }
+
+    @Test
     fun `overloaded interface method needs parameters`() {
         val target = targetClass()
         val resolver = resolver(target)
@@ -373,6 +409,26 @@ class PatchInterfacesTest {
         )
 
         assertEquals(listOf(Opcode.INVOKE_VIRTUAL, Opcode.RETURN_VOID), method.opcodes())
+    }
+
+    @Test
+    fun `members are found in the parent if the reference names the class that inherits them`() {
+        val target = targetClass()
+        val resolver = resolver(target)
+
+        val stop = target.addPatchInterface(
+            resolver, INTERFACE, "patch_stop", targetReference("stop", listOf(), "V"), null
+        )
+        val time = target.addPatchInterface(
+            resolver, INTERFACE, "patch_getTime", ImmutableFieldReference(TARGET, "time", "J"), null
+        )
+        val shared = target.addPatchInterface(
+            resolver, INTERFACE, "patch_getShared", ImmutableFieldReference(TARGET, "shared", "Ljava/lang/Object;"), null
+        )
+
+        assertEquals(listOf(Opcode.INVOKE_STATIC, Opcode.RETURN_VOID), stop.opcodes())
+        assertEquals(listOf(Opcode.IGET_WIDE, Opcode.RETURN_WIDE), time.opcodes())
+        assertEquals(listOf(Opcode.SGET_OBJECT, Opcode.RETURN_OBJECT), shared.opcodes())
     }
 
     @Test

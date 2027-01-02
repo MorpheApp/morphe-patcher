@@ -85,7 +85,7 @@ private fun Patch.setOptions(values: Map<OptionKey, OptionValue>) = values.forEa
     val option = options[optionKey]
     val value = optionValue?.let {
         coerceOptionValue(option.type, it) ?: return@setOption logger.warning(
-            "Could not set option \"$optionKey\" of the \"$name\" patch, as it does not take \"$it\" as ${option.type}"
+            "Could not set option \"$optionKey\" of the \"$name\" patch, as it does not take \"$it\" as ${option.typeName}"
         )
     }
 
@@ -94,6 +94,14 @@ private fun Patch.setOptions(values: Map<OptionKey, OptionValue>) = values.forEa
     } catch (e: OptionException) {
         logger.warning("Could not set option value for the \"$name\" patch: ${e.message}")
     }
+}
+
+/**
+ * The patches with a name that this patch depends on, directly or through other patches. They are
+ * executed together with this patch, even if they are not selected themselves.
+ */
+fun Patch.namedDependencies(): Set<Patch> = buildSet {
+    dependencies.forEachRecursively { if (it.name != null) add(it) }
 }
 
 /**

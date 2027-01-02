@@ -505,7 +505,6 @@ class TemporaryRegistersTest {
             returnType = "I"
         )
 
-        // The if-eqz is added twice for a moment, and its target must still be found.
         method.addInstructionsAtControlFlowLabel(
             2,
             """
@@ -953,6 +952,34 @@ class TemporaryRegistersTest {
         assertEquals(listOf(18, 19), method.registersAt(2))
         assertEquals(listOf(16, 17), method.registersAt(3))
         assertEquals(20, method.implementation!!.registerCount)
+    }
+
+    @Test
+    fun `calls to method handles and call sites can use temporary and consecutive registers`() {
+        val calls = mapOf(
+            "invoke-polymorphic" to
+                    "Ljava/lang/invoke/MethodHandle;->invoke([Ljava/lang/Object;)Ljava/lang/Object;, (I)V",
+            "invoke-custom" to
+                    "call_site_0(\"name\", (Ljava/lang/invoke/MethodHandle;I)V)@LFoo;->bootstrap(" +
+                    "Ljava/lang/invoke/MethodHandles\$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;" +
+                    ")Ljava/lang/invoke/CallSite;"
+        )
+        calls.forEach { (mnemonic, reference) ->
+            val method = methodWithoutAnyFreeRegister()
+            method.addInstructions(1, "$mnemonic { v16, v17 }, $reference")
+            assertEquals("$mnemonic/range", method.opcodes()[1].name)
+            assertEquals(listOf(16, 17), method.registersAt(1))
+
+            val withFreeRegisters = methodWithHighParameters()
+            withFreeRegisters.addInstructions(0, "const/4 t0, 0x1\n$mnemonic { v3, t0 }, $reference")
+            assertEquals(mnemonic, withFreeRegisters.opcodes()[1].name)
+            assertEquals(listOf(3) + withFreeRegisters.registersAt(0), withFreeRegisters.registersAt(1))
+
+            // The types of the arguments are not known, so the arguments cannot be copied.
+            assertFailsWith<PatchException> {
+                methodWithHighParameters().addInstructions(0, "$mnemonic { v3, p1 }, $reference")
+            }
+        }
     }
 
     @Test
